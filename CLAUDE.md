@@ -9,4 +9,4 @@ Read `docs/architecture.md` first; `CONTRIBUTING.md` has the rules that apply to
   that reset settings or make a speaker unreachable.
 - Do not weaken `PanelAuth`, `SpeakerAPI.validate` or the update signature check; `Tests/` covers them.
 - The web panel is plain scripts that share one global scope and load in the order listed in `web/index.html`.
-  A top-level statement may only use names declared in the same or an earlier script.
+  A top-level statement may only use names declared in the same or an earlier script; `scripts/test.sh` checks this.

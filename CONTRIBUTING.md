@@ -12,7 +12,7 @@ remove anything private (addresses, serial numbers, names) before attaching it.
 
 ```bash
 scripts/build-app.sh --debug   # build the app
-scripts/test.sh                # unit tests
+scripts/test.sh                # unit tests, then the panel scripts load in page order
 ```
 
 - Read [docs/architecture.md](docs/architecture.md) first.

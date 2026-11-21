@@ -70,7 +70,7 @@ final class PanelBridge: HTTPHandling, @unchecked Sendable {
         case req.path.hasPrefix("/static/"):
             serveStatic(req, res)
         case req.path.hasPrefix("/css/") || req.path.hasPrefix("/js/")
-            || req.path.hasPrefix("/fonts/") || req.path.hasPrefix("/brand/"):
+            || req.path.hasPrefix("/fonts/"):
             serveAsset(req.path, res)
         case req.path.hasPrefix("/p/"):
             await proxy(req, res)
