@@ -1,0 +1,21 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0          # the build number is the commit count
+      - name: Unit tests
+        run: scripts/test.sh
+      - name: Build the app
+        run: scripts/build-app.sh --debug

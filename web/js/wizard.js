@@ -1,0 +1,226 @@
+// The pairing wizard.
+'use strict';
+
+// ---------- pairing wizard ----------
+const wiz = { a:null, b:null, sideA:null, base:'Beolab 8', vol:50, step:1, abort:false, running:false, opener:null };
+const TEST_VOL = 50;   // overlay volume for test sounds (0–100); files are peak-normalised
+let INFO = {}; fetch('/info').then(r => r.json()).then(i => { INFO = i; TIME_UTC = !!i.utc; tickClock(); for(const sp of speakers.values()) fillMediaSelects(sp.el); log(`server build ${i.build}; test sounds ${i.media_base? 'served from '+i.media_base : 'unavailable (media server off) — using cloud TTS'}`); }).catch(()=>{});
+async function openWizard(preselect){
+  wiz.step = 1; wiz.sideA = null; wiz.opener = document.activeElement; $$('section.win, #grid').forEach(el => el.inert = true);   // Tab stays inside the modal (the header remains reachable)
+  $('#wiz').classList.add('on'); wizSteps(); $('#wizbody').innerHTML = '<p class="sub">Checking the speakers…</p>';
+  // The association cached at load can be minutes old. Read it fresh, or the wizard offers a speaker that is still (half) paired
+  // and posts a second association against it.
+  await refreshAssociations(); if(!$('#wiz').classList.contains('on')) return;
+  const cands = standaloneOnline(); wiz.a = preselect && cands.includes(preselect)? preselect : cands[0] || null; wiz.b = cands.find(s => s!==wiz.a) || null;
+  renderWiz(); $('#wizbody').querySelector('select, input, button')?.focus();
+}
+async function refreshAssociations(){
+  await Promise.all([...speakers.values()].filter(s => !s.via && s.online && s.loaded).map(async s => {
+    try { s.assoc = await s.readD('speakerlink/association'); if(s.assoc?.type!=='standalone') await s.readD('speakerlink/secondaries'); } catch {} }));
+}
+// A primary whose association is not standalone: "already paired" when its secondary is connected, "stuck" when it never joined.
+function renderUnpairOffer(body, prim){
+  const serial = prim.assoc?.secondary?.serialNumber? String(prim.assoc.secondary.serialNumber) : null;
+  // a card that has loaded carries the real name; an offline card that never loaded is still named by its address
+  const cards = serial? [...speakers.values()].filter(s => String(s.serial)===serial && (s.via===prim.ip || !s.via)) : [];
+  const other = (cards.find(s => s.via && s.loaded) || cards.find(s => s.loaded))?.name || 'the other speaker';
+  const joined = !!serial && (prim.d['speakerlink/secondaries']||[]).some(x => String(x.serialNumber)===serial);
+  body.innerHTML = `<p class="lead">${joined? `<b>${esc(prim.name)}</b> and <b>${esc(other)}</b> are already paired.` : `<b>${esc(prim.name)}</b> is set up as a pair, but <b>${esc(other)}</b> never joined it.`}</p>
+    <p class="sub">Press Unpair. The wizard continues on its own when both speakers are back.</p>
+    <div class="row"><button class="big" id="wunpair">Unpair</button><button class="ghost" onclick="wizClose()">Cancel</button></div><div class="prog" id="wprog"></div>`;
+  $('#wunpair').onclick = () => unpairThenContinue(prim, serial, other);
+}
+async function unpairThenContinue(prim, serial, other){
+  const prog = $('#wprog'), btn = $('#wunpair'); if(wiz.running || !prog) return;
+  wiz.running = true; wiz.abort = false; const gen = RESET_GEN; btn.disabled = true;
+  const alive = () => !wiz.abort && gen===RESET_GEN && document.contains(prog);
+  const line = (t, cls) => { const d = document.createElement('div'); prog.appendChild(d); set(d, t, cls); return d; };
+  const set = (d, t, cls) => { d.className = cls; d.textContent = `${hms()}  ${t}`; };
+  try {
+    let l = line('Unpairing…', 'run'); log(`pairing: unpair ${prim.name} (${prim.ip}) before pairing again`);
+    const ok = await prim.unpair(); if(!alive()) return;
+    if(!ok){ set(l, 'Unpairing failed. Press Unpair to try again.', 'bad'); btn.disabled = false; return; }
+    set(l, `${prim.name} is no longer paired`, 'ok');
+    let back = null;
+    if(serial){
+      l = line(`Waiting for ${other} to reconnect to your Wi-Fi…`, 'run');
+      back = await waitForStandalone(serial, alive, s => set(l, `Waiting for ${other} to reconnect to your Wi-Fi… ${s} s`, 'run'));
+      if(!alive()) return;
+      if(!back){ set(l, `${other} did not come back within 2 minutes. Switch it off and on, then press Pair speakers… again.`, 'bad'); return; }
+      set(l, `${back.name} is back on your Wi-Fi`, 'ok');
+    }
+    await sleep(700); if(!alive()) return;
+    const cands = standaloneOnline(); wiz.a = cands.includes(prim)? prim : cands[0] || null; wiz.b = back && cands.includes(back)? back : cands.find(s => s!==wiz.a) || null;
+    wiz.running = false; wiz.step = 1; renderWiz();
+  } finally { wiz.running = false; }
+}
+// After an unpair the secondary rejoins the home Wi-Fi, possibly at a new address: wait for a standalone card with its serial,
+// and if none shows up on a known address within 20 s, find it with a network scan.
+async function waitForStandalone(serial, alive, tick){
+  const t0 = Date.now(); let scanned = false;
+  while(alive() && Date.now()-t0 < 120000){
+    const sp = [...speakers.values()].find(s => !s.via && String(s.serial)===serial && s.online && s.loaded);
+    if(sp){ try { sp.assoc = await sp.readD('speakerlink/association'); } catch {} if(sp.assoc?.type==='standalone') return sp; }
+    if(!sp && !scanned && Date.now()-t0 > 20000){ scanned = true; const ip = await findIpBySerial(serial, alive);
+      if(ip && !speakers.has(ip)){ for(const [b, s] of [...speakers]) if(!s.via && String(s.serial)===serial) removeSpeaker(b); addSpeaker(ip); log(`pairing: serial ${serial} found at ${ip}`, 'g'); } }
+    tick(Math.round((Date.now()-t0)/1000)); await sleep(3000);
+  }
+  return null;
+}
+async function findIpBySerial(serial, alive){
+  const ctl = new AbortController(); INFLIGHT.add(ctl);
+  try {
+    const r = await fetch('/scan/stream', { signal: ctl.signal }); if(!r.ok || !r.body) return null;
+    const reader = r.body.getReader(), dec = new TextDecoder(); let buf = '';
+    while(alive()){ const { value, done } = await reader.read(); if(done) break; buf += dec.decode(value, { stream:true }); let i;
+      while((i = buf.indexOf('\n')) >= 0){ const s = buf.slice(0, i).trim(); buf = buf.slice(i+1); let ev; try { ev = JSON.parse(s); } catch { continue; }
+        if(ev.ev==='found' && ev.api==='ok' && String(ev.serial)===serial){ ctl.abort('found'); return ev.ip; } } }
+    return null;
+  } catch { return null; } finally { INFLIGHT.delete(ctl); }
+}
+function closeWizard(){ $('#wiz').classList.remove('on'); $$('section.win, #grid').forEach(el => el.inert = false); wiz.opener?.focus?.(); }
+// ×, Esc and the backdrop go through here: a running pairing asks first, then aborts exactly like Reset UI
+function wizClose(){ if(wiz.running){ if(!confirm('Pairing is in progress. Cancel it and close? Every request in flight on this page is aborted.')) return; wiz.abort = true; resetAll(); } closeWizard(); }
+function wizSteps(){ $$('#wiz .steps span').forEach(s => { const n = +s.dataset.step; s.className = n===wiz.step? 'on' : n<wiz.step? 'done' : ''; }); }
+// Test sound: a clip the speaker fetches from this Mac. Only when the app's test-sound listener is off does
+// it fall back to the speaker's own text-to-speech, which B&O renders online; the log says so.
+async function say(sp, text, letter){
+  if(INFO.media_base){ const has = f => (INFO.media_files||[]).includes(f); const spoken = letter==='A'? 'speaker-a.wav' : letter==='B'? 'speaker-b.wav' : 'speaker-c.wav'; const file = has(spoken)? spoken : (letter==='A'? 'beep-a.wav' : letter==='B'? 'beep-b.wav' : 'beep-c.wav');
+    return api(sp.base, 'POST', 'overlay/play', { uri:{ location:`${INFO.media_base}/${file}` }, volumeAbsolute: wiz.vol }, 30000); }
+  log(`${sp.name}: the test-sound listener is off; using the speaker's online text-to-speech instead`, 'w');
+  return api(sp.base, 'POST', 'overlay/play', { textToSpeech:{ text, lang:'en-us' }, volumeAbsolute: wiz.vol }, 30000);
+}
+function renderWiz(){
+  wizSteps(); const body = $('#wizbody'); const cands = standaloneOnline(); scheduleAlign();
+  if(wiz.step===1){
+    if(cands.length < 2){
+      const prim = [...speakers.values()].find(s => !s.via && s.online && s.loaded && s.assoc && s.assoc.type!=='standalone');
+      if(prim){ renderUnpairOffer(body, prim); return; }
+      body.innerHTML = `<p>Pairing needs two speakers that are switched on and not paired. Found: ${cands.length}.</p><div class="row"><button class="ghost" onclick="wizClose()">Close</button></div>`; return; }
+    const opts = sel => cands.map(s => `<option value="${esc(s.base)}"${sel===s?' selected':''}>${esc(s.name)} · ${esc(s.ip)}</option>`).join('');
+    body.innerHTML = `<p>Pick the two speakers. Then the wizard plays a voice test on each so you can say which one stands on the <b>left</b>.</p>
+      <div class="row"><label>Speaker A</label><select id="wa">${opts(wiz.a)}</select></div>
+      <div class="row"><label>Speaker B</label><select id="wb">${opts(wiz.b)}</select></div>
+      <div class="row"><label>Pair name</label><input type="text" id="wname" value="${esc(wiz.base)}" style="width:200px"> <span class="sub">speakers become “${esc(wiz.base)} Left” and “${esc(wiz.base)} Right”</span></div>
+      <div class="row"><label>Test volume</label><input type="number" id="wvol" min="5" max="60" value="${wiz.vol}"></div>
+      <div class="row"><button class="big" id="wnext">Play test on A →</button><button class="ghost" onclick="wizClose()">Cancel</button></div>`;
+    $('#wnext').onclick = async () => { wiz.a = speakers.get($('#wa').value); wiz.b = speakers.get($('#wb').value); wiz.base = $('#wname').value.trim() || 'Beolab 8'; wiz.vol = +$('#wvol').value || 25;
+      if(wiz.a===wiz.b){ alert('Pick two different speakers'); return; } wiz.step = 2; renderWiz(); };
+  } else if(wiz.step===2 || wiz.step===3){
+    const sp = wiz.step===2? wiz.a : wiz.b, other = wiz.step===2? wiz.b : wiz.a, letter = wiz.step===2? 'A' : 'B';
+    const guess = wiz.step===3 ? (wiz.sideA==='left'? 'right' : 'left') : null;
+    body.innerHTML = `<p>Playing on <b>${esc(sp.name)}</b> (${esc(sp.ip)}): ${INFO.media_base && !(INFO.media_files||[]).includes('speaker-a.wav')? (letter==='A'? '<b>one beep</b>' : '<b>two beeps</b>') : `<b>“This is speaker ${letter}”</b>`}${guess? ` Since A is ${wiz.sideA}, B should be the <b>${guess}</b> one — confirm what you hear.` : ' Which side is it on, as you face the speakers?'}</p>
+      <div class="row"><span id="wsay" class="st pending" style="display:inline">sending voice test…</span><button class="sm ghost" id="wagain">Play again</button></div>
+      <div class="row" style="gap:16px;margin-top:14px">
+        <button class="side" data-side="left"><b>◀ LEFT</b>this one is on the left</button>
+        <button class="side" data-side="right"><b>RIGHT ▶</b>this one is on the right</button>
+        <button class="ghost" id="wback">← Back</button></div>`;
+    const play = async () => { const s = $('#wsay'); s.className = 'st pending'; s.dataset.since = Date.now(); s.dataset.base = 'sending test sound…'; s.textContent = 'sending test sound…';
+      try { await say(sp, `This is speaker ${letter}. Speaker ${letter}.`, letter); s.className = 'st ok'; s.textContent = `${INFO.media_base? ((INFO.media_files||[]).includes('speaker-a.wav')? `“This is speaker ${letter}”` : (letter==='A'?'one beep':'two beeps')) : 'voice'} sent at ${hms()} — listen`; }
+      catch(e){ s.className = 'st fail'; s.textContent = 'test sound failed: '+e.message; } };
+    play(); $('#wagain').onclick = play; $('#wback').onclick = () => { wiz.step--; renderWiz(); };
+    $$('[data-side]', body).forEach(b => b.onclick = () => { const side = b.dataset.side;
+      if(wiz.step===2){ wiz.sideA = side; wiz.step = 3; } else { if(side===wiz.sideA){ if(!confirm('You marked both speakers as ' + side + '. Swap A?')) return; wiz.sideA = side==='left'? 'right':'left'; } wiz.step = 4; } renderWiz(); });
+  } else if(wiz.step===4){
+    const left = wiz.sideA==='left'? wiz.a : wiz.b, right = wiz.sideA==='left'? wiz.b : wiz.a;
+    const nl = `${wiz.base} Left`, nr = `${wiz.base} Right`;
+    const renames = [[left, nl], [right, nr]].filter(([s, n]) => s.name!==n).map(([s, n]) => `${esc(s.name)} → ${esc(n)}`);
+    body.innerHTML = `<p class="lead">Pair <b>${esc(nl)}</b> on your left with <b>${esc(nr)}</b> on your right?</p>
+      <p class="sub" id="wnote">${renames.length? `Renames ${renames.join(' and ')}. ` : ''}Takes up to two minutes. Keep this window open. Nothing has changed yet.</p>
+      <details><summary>What happens</summary><ol class="plan">
+        ${renames.length? `<li>Rename ${renames.join(', ')}, read back.</li>` : ''}
+        <li>On ${esc(left.ip)}: POST <code>speakerlink/association</code> {type: stereo, name: “${esc(wiz.base)}”, primary: left, secondary: s/n ${esc(right.serial||'?')} right}. The left speaker becomes the primary.</li>
+        <li>The right speaker leaves the home Wi-Fi and joins the primary’s own network (SpeakerLink-${esc(left.serial||'?')}); the panel then reaches it through the primary.</li>
+        <li>Done when the right speaker answers through the primary as secondary with its clock in sync (up to 90 s).</li></ol></details>
+      <div class="row"><button class="big" id="wgo">Pair now</button><button class="ghost" id="wback">← Back</button><button class="ghost" onclick="wizClose()">Cancel</button></div><div class="prog" id="wprog"></div>`;
+    $('#wback').onclick = () => { wiz.step = 3; renderWiz(); };
+    $('#wgo').onclick = () => runPairing(left, right);
+  } else {
+    body.innerHTML = `<div class="prog" id="wprog"></div><p class="sub" style="margin-top:12px">Check it: <b>Say “Left”</b> and <b>Say “Right”</b> in the Stereo pair window must come from your left and your right.</p><div class="row"><button class="big" onclick="wizClose()">Done</button></div>`;
+  }
+}
+async function runPairing(left, right){
+  if(wiz.running) return;
+  const prog = $('#wprog'); if(!prog) return;
+  wiz.running = true; wiz.abort = false; const gen = RESET_GEN;
+  // alive(): not cancelled (Cancel button, wizard × / Esc, Reset UI) and the progress list is still the one on screen (wizard not closed and reopened meanwhile)
+  const alive = () => !wiz.abort && gen===RESET_GEN && document.contains(prog);
+  const set = (d, t, cls) => { d.className = cls; d.textContent = `${hms()}  ${t}`; };
+  const line = (t, cls='') => { const d = document.createElement('div'); prog.appendChild(d); set(d, t, cls); log(`pairing: ${t}`, cls==='bad'?'e':cls==='ok'?'g':''); return d; };
+  let ghosts = [];   // Back and the plan's own Cancel: hidden while running, so there is one Cancel and no Back into a half-done pairing
+  const bail = () => { const g = $('#wgo'); if(g) g.disabled = false; $('#wcancel')?.remove(); ghosts.forEach(b => b.hidden = false); return false; };
+  const stop = () => { if(document.contains(prog)) line('Cancelled. Nothing more is sent.', 'bad'); return bail(); };
+  try {
+  prog.innerHTML = '';   // a retry starts with a clean list
+  const go = $('#wgo'); if(go) go.disabled = true;
+  ghosts = go? [...go.parentElement.querySelectorAll('button.ghost')] : []; ghosts.forEach(b => b.hidden = true);
+  const note = $('#wnote'); if(note) note.textContent = 'Takes up to two minutes. Keep this window open.';
+  if(!$('#wcancel')){ const cancel = document.createElement('button'); cancel.id = 'wcancel'; cancel.className = 'sm danger'; cancel.textContent = 'Cancel'; cancel.onclick = () => { wiz.abort = true; resetAll(); }; go?.after(cancel); }
+  const nl = `${wiz.base} Left`, nr = `${wiz.base} Right`;
+  // The plan was drawn from cached state: re-read both associations and send nothing if either speaker got paired meanwhile.
+  let l = line('Checking both speakers…', 'run');
+  try { left.assoc = await left.readD('speakerlink/association'); right.assoc = await right.readD('speakerlink/association'); }
+  catch(e){ if(!alive()) return stop(); set(l, `Could not reach a speaker: ${e.message}`, 'bad'); return bail(); }
+  if(!alive()) return stop();
+  if(left.assoc?.type!=='standalone' || right.assoc?.type!=='standalone'){ wiz.running = false; wiz.step = 1; renderWiz(); return false; }   // step 1 offers to unpair
+  set(l, 'Both speakers are ready', 'ok');
+  for(const [sp, n] of [[left, nl], [right, nr]]){
+    if(sp.name===n) continue;   // already named: no write
+    l = line(`Renaming ${sp.name} to ${n}…`, 'run'); const ok = await sp.rename(n); if(!alive()) return stop();
+    if(!ok){ set(l, `Could not rename ${sp.name}. Nothing is paired.`, 'bad'); return bail(); }
+    set(l, `Renamed to ${n}`, 'ok'); }
+  const body = { type:'stereo', name: wiz.base, primary:{ channel:'left', name:'Left' }, secondary:{ channel:'right', serialNumber:String(right.serial) } };
+  l = line(`Linking ${nr} to ${nl}…`, 'run'); log(`pairing: POST speakerlink/association on ${left.ip}: ${j(body)}`);
+  try { await left.call('POST', 'speakerlink/association', body, 25000); }
+  catch(e){ if(!alive()) return stop(); set(l, `Linking failed: ${e.message}. Nothing is paired.`, 'bad'); return bail(); }
+  if(!alive()) return stop();
+  set(l, 'Link requested', 'ok');
+  // Joined = the primary knows the secondary at a real address. Straight after the POST it already lists the serial with
+  // ipAddress 0.0.0.0 and health "unknown", and keeps doing so if the secondary never comes: that entry alone is not a join.
+  l = line(`Waiting for ${nr} to join…`, 'run');
+  const t0 = Date.now(); let joined = false;
+  while(Date.now()-t0 < 90000 && alive()){ await sleep(4000); if(!alive()) break;
+    set(l, `Waiting for ${nr} to join… ${Math.round((Date.now()-t0)/1000)} s`, 'run');
+    try { const a = await left.readD('speakerlink/association'); left.assoc = a; const st = await left.readD('speakerlink/status'); const secs = await left.readD('speakerlink/secondaries') || [];
+      const m = (st.speakers||[]).find(x => String(x.serialNumber)===String(right.serial));
+      log(`pairing: ${Math.round((Date.now()-t0)/1000)} s: association ${a.type}, status ${st.type}, member ${m? `${m.ipAddress} health ${m.health}` : 'none'}, secondaries ${secs.length}`);
+      joined = a.type==='stereo' && (secs.some(x => String(x.serialNumber)===String(right.serial)) || !!(m?.ipAddress && m.ipAddress!=='0.0.0.0'));
+      if(joined) break; } catch {} }
+  if(!alive()) return stop();
+  if(!joined){ set(l, `${nr} did not join within 90 s.`, 'bad'); return pairFailed(left, right, prog); }
+  set(l, `${nr} joined`, 'ok');
+  left.discoverSecondaries();
+  // clockSync lives in speakerlink/status.roleInfo. speakerlink/role has no such field: reading it there always gave "?",
+  // and the line kept spinning after DONE.
+  l = line('Checking that both play in sync…', 'run');
+  let role = null, clock = null;
+  for(let i=0; i<10 && alive(); i++){ await sleep(i? 4000 : 1500); if(!alive()) break;
+    try { const r = await api(`${left.ip}/proxy/${right.serial}`, 'GET', 'speakerlink/status', undefined, 6000); role = r.roleInfo?.role || null; clock = r.roleInfo?.clockSync || null; if(role==='secondary' && clock==='good') break; } catch {} }
+  if(!alive()) return stop();
+  if(role!=='secondary'){ set(l, `${nr} does not answer through ${nl}.`, 'bad'); return pairFailed(left, right, prog); }
+  set(l, clock==='good'? 'In sync' : `Joined; sync still settling (${clock||'unknown'})`, 'ok');
+  line(`Paired. ${nl} plays left, ${nr} plays right.`, 'ok');
+  log(`pairing: DONE “${wiz.base}” — ${nl} (${left.ip}, primary) + ${nr} (s/n ${right.serial}, via primary); channels ${left.assoc?.primary?.channel}/${left.assoc?.secondary?.channel}`, 'g');
+  $('#wcancel')?.remove();
+  wiz.step = 5; wizSteps(); const old = prog.cloneNode(true); renderWiz(); $('#wprog')?.replaceWith(old);
+  refreshAll(); suggestPairing();
+  } finally { wiz.running = false; }
+}
+// A failed join leaves the left speaker set up as a pair. Undo is offered only while the right speaker still answers on the home
+// Wi-Fi: undoing while it is between networks would leave it searching for a primary that no longer exists.
+async function pairFailed(left, right, prog){
+  $('#wcancel')?.remove(); $('#wgo')?.remove();
+  let onWifi = false; try { await api(right.base, 'GET', 'state', undefined, 3000); onWifi = true; } catch {}
+  if(!document.contains(prog)) return false;
+  const note = document.createElement('p'), row = document.createElement('div'); note.className = 'sub'; note.style.marginTop = '10px'; row.className = 'row';
+  if(onWifi){
+    note.textContent = `${right.name} never left your Wi-Fi, so the pair is not working. Undo it, then try again.`;
+    const undo = document.createElement('button'); undo.className = 'big'; undo.textContent = 'Undo and try again';
+    undo.onclick = async () => { undo.disabled = true; undo.textContent = 'Undoing…'; const ok = await left.unpair(); if(!document.contains(undo)) return;
+      if(ok){ wiz.step = 4; renderWiz(); } else { undo.disabled = false; undo.textContent = 'Undo failed. Try again'; } };
+    row.append(undo);
+  } else note.textContent = `${right.name} left your Wi-Fi but does not answer through ${left.name} yet. Wait a minute, then open Pair speakers… again: it shows whether the pair works and offers to unpair if not.`;
+  const close = document.createElement('button'); close.className = 'ghost'; close.textContent = 'Close'; close.onclick = wizClose; row.append(close);
+  prog.after(note, row);
+  return false;
+}

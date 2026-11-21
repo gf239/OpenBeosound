@@ -1,0 +1,468 @@
+import Combine
+import AppKit
+import Foundation
+import SwiftUI
+
+/// Owns the app: the two in-process listeners (panel and test sounds), the menu bar presence, and
+/// the three windows (control, full panel, settings).
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    private let settings = Settings.shared
+    private let model = PairModel.shared
+    private let scan = ScanModel.shared
+    private let settingsRouter = SettingsRouter()
+
+    private var panelServer: HTTPServer?
+    private var mediaServer: HTTPServer?
+    private var panelBridge: PanelBridge?
+    private var panelPort: UInt16 = 0
+    private var mediaPort: UInt16 = 0
+
+    private var statusItem: NSStatusItem?
+    private let popover = NSPopover()
+    private var popoverHost: NSViewController?          // kept only so the popover's controller outlives setup
+    private var panelWindow: PanelWindowController?
+    private var controlWindow: SimpleWindowController?
+    private var settingsWindow: NSWindowController?
+    private var volumeObserver: Task<Void, Never>?
+    private var settingsObserver: AnyCancellable?
+    private var lastPopoverHeight: Int?
+
+    // — launch ————————————————————————————————————————————————
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        applyAppearance()
+        applyActivationPolicy()
+        // Settings are written straight into the store; the app reacts here so a change in the
+        // window takes effect at once, without a relaunch.
+        settingsObserver = settings.objectWillChange.sink { [weak self] _ in
+            DispatchQueue.main.async {
+                self?.applyAppearance()
+                self?.applyActivationPolicy()
+                self?.applyMediaBase()
+            }
+        }
+        buildMenu()
+        installStatusItem()
+
+        // The listeners bind in the background so a network still coming up at login cannot hold back
+        // the menu bar icon. Only what needs their ports (the media base, and a window to open at launch)
+        // waits for them.
+        Task { @MainActor in
+            await startServers()
+            model.mediaBase = mediaBaseURL()
+            switch settings.startMode {
+            case .menuBar: break                 // the status item is the whole UI until the user asks for more
+            case .control: showControlWindow()
+            case .full:    showFullPanel()
+            }
+        }
+
+        model.start()
+        if settings.speakers.isEmpty {
+            // Nothing saved yet: sweep once so macOS asks for local network access now, and so the
+            // speakers are simply there the first time the user opens the app.
+            scanAndAdd()
+        }
+        observeVolumeForMenuBar()
+
+        Task { await Updater.shared.checkIfDue() }
+        Updater.shared.startSchedule()
+        AppLog.shared.add("OpenBeosound \(Version.stamp) started", .good)
+
+        // The app is useless while macOS withholds local network access, and the system's own error
+        // for it says "the Internet connection appears to be offline", so it is worth saying plainly.
+        Task { @MainActor in
+            // Wait long enough for the first real speaker requests to have been tried and answered;
+            // warning about a permission that is actually granted is worse than not warning at all.
+            try? await Task.sleep(nanoseconds: 8_000_000_000)
+            guard LocalNetwork.shouldAnnounce() else { return }
+            NSApp.activate(ignoringOtherApps: true)
+            let a = NSAlert()
+            a.messageText = "OpenBeosound needs local network access"
+            a.informativeText = "Your speakers are on this network, and macOS has not allowed OpenBeosound to reach them yet. Turn OpenBeosound on in System Settings > Privacy & Security > Local Network, then use Refresh now."
+            a.alertStyle = .warning
+            a.addButton(withTitle: "Open System Settings")
+            a.addButton(withTitle: "Later")
+            if a.runModal() == .alertFirstButtonReturn, let url = LocalNetwork.settingsURL {
+                NSWorkspace.shared.open(url)
+            }
+        }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        model.stop()
+        volumeObserver?.cancel()
+        panelServer?.stop()
+        mediaServer?.stop()
+    }
+
+    /// Clicking the Dock icon (when there is one) reopens whatever mode the user prefers.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag { settings.startMode == .full ? showFullPanel() : showControlWindow() }
+        return true
+    }
+
+    func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool { true }
+
+    // — listeners ————————————————————————————————————————————————
+
+    /// Two listeners, both inside this process: one on loopback for the panel and its API calls,
+    /// one on the LAN serving only the test-sound files, because the speakers fetch those themselves.
+    private func startServers() async {
+        // Generating the clips means running the speech synthesiser once per sentence: seconds of work
+        // on a first launch, with no business delaying the menu bar icon. The panel's /info route
+        // generates anything still missing on demand.
+        Task.detached(priority: .utility) {
+            let files = MediaKit.ensureFiles()
+            AppLog.shared.add("test sounds ready: \(files.count) file(s)")
+        }
+
+        // Media listener first: the native test sounds do not depend on the web panel, so a bundling
+        // problem with index.html (below) must not also take down the unrelated speaker test feature.
+        let media = HTTPServer(port: UInt16(settings.mediaPort), loopbackOnly: false, handler: MediaBridge())
+        media.onRequest = { req, status in
+            MediaLog.shared.add(remote: req.remote, path: req.path, status: status)
+        }
+        do {
+            mediaPort = try await media.start()
+            mediaServer = media
+        } catch {
+            AppLog.shared.add("could not start the test-sound listener on port \(settings.mediaPort): \(error.localizedDescription). Change the port in Settings.", .error)
+        }
+
+        guard let web = Bundle.main.resourceURL?.appendingPathComponent("web"),
+              FileManager.default.fileExists(atPath: web.appendingPathComponent("index.html").path) else {
+            AppLog.shared.add("the panel is missing from the app bundle (Resources/web) — the full panel will not load", .error)
+            return
+        }
+        let bridge = PanelBridge(webRoot: web)
+        bridge.mediaListenerUp = mediaServer != nil
+        bridge.mediaBase = mediaBaseURL()
+        panelBridge = bridge
+        let panel = HTTPServer(port: 0, loopbackOnly: true, handler: bridge)
+        do {
+            panelPort = try await panel.start()
+            bridge.auth.port = panelPort
+            panelServer = panel
+            AppLog.shared.add("panel listener on 127.0.0.1:\(panelPort)", .info)
+        } catch {
+            AppLog.shared.add("could not start the panel listener: \(error.localizedDescription)", .error)
+        }
+        if mediaServer != nil {
+            AppLog.shared.add("test sounds served on \(mediaBaseURL() ?? "?")", .info)
+        }
+    }
+
+    /// nil (not a substituted "127.0.0.1") when there is no override and no LAN address yet — a
+    /// speaker on the network could never reach loopback, so callers should fail fast and say why
+    /// rather than silently point the test clips at an address that will never answer.
+    private func mediaBaseURL() -> String? {
+        guard mediaPort != 0 else { return nil }
+        var host = settings.mediaHostOverride.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !host.isEmpty && (host.contains("://") || host.contains(":") || host.contains(" ")) {
+            AppLog.shared.add("LAN address override '\(host)' is not a bare host or IP — using the detected address instead", .error)
+            host = ""
+        }
+        if host.isEmpty {
+            guard let lan = Scanner.lanIP() else { return nil }
+            host = lan
+        }
+        return "http://\(host):\(mediaPort)/static"
+    }
+
+    /// Opens a session on the panel listener; see PanelAuth.
+    private var panelURL: URL? {
+        panelPort == 0 ? nil : panelBridge?.auth.sessionURL
+    }
+
+    // — menu bar ————————————————————————————————————————————————
+
+    private func installStatusItem() {
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        if let button = item.button {
+            if let icon = NSImage(named: "MenuBarIcon") ?? Bundle.main.image(forResource: "MenuBarIcon") {
+                icon.isTemplate = true                       // macOS recolours it for the light and dark menu bar
+                icon.size = NSSize(width: 18, height: 18)
+                button.image = icon
+            } else {
+                button.title = "OB"
+            }
+            button.imagePosition = .imageLeading
+            button.target = self
+            button.action = #selector(statusItemClicked(_:))
+            button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+            button.toolTip = "OpenBeosound"
+        }
+        statusItem = item
+
+        popover.behavior = .transient
+        popover.animates = true
+        var view = ControlView(model: model, compact: true)
+        view.onOpenFullPanel = { [weak self] in self?.popover.performClose(nil); self?.showFullPanel() }
+        view.onOpenSettings = { [weak self] in self?.popover.performClose(nil); self?.showSettings() }
+        let host = NSHostingController(rootView: view.tinted())
+        // Do not let the content drive the popover's size: that is what pushed its top off screen.
+        host.sizingOptions = []
+        popoverHost = host
+        popover.contentViewController = host
+    }
+
+    @objc private func statusItemClicked(_ sender: NSStatusBarButton) {
+        let rightClick = NSApp.currentEvent?.type == .rightMouseUp
+            || NSApp.currentEvent?.modifierFlags.contains(.control) == true
+        if rightClick { showStatusMenu(sender) } else { togglePopover(sender) }
+    }
+
+    private func togglePopover(_ sender: NSStatusBarButton) {
+        if popover.isShown {
+            popover.performClose(nil)
+        } else {
+            model.refreshNow()
+            popover.contentSize = popoverSize(anchoredTo: sender)
+            popover.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
+            popover.contentViewController?.view.window?.makeKey()
+        }
+    }
+
+    /// A popover hangs below the menu bar, so its height must fit the space that is actually there.
+    /// Anything taller is slid upward by AppKit until its top disappears behind the menu bar, which is
+    /// exactly what the user saw. The natural height is measured from the content itself rather than
+    /// guessed, then clamped to the screen; whatever does not fit scrolls.
+    private func popoverSize(anchoredTo button: NSStatusBarButton) -> NSSize {
+        let width: CGFloat = 340
+        let screen = button.window?.screen ?? NSScreen.main
+        let available = (screen?.visibleFrame.height ?? 800) - 24
+
+        let probe = NSHostingView(rootView: ControlView(model: model, compact: true, scrolls: false))
+        probe.frame = NSRect(x: 0, y: 0, width: width, height: 4000)
+        probe.layoutSubtreeIfNeeded()
+        let natural = max(probe.fittingSize.height, 200)
+
+        let height = min(natural, available)
+        if lastPopoverHeight != Int(height) {
+            AppLog.shared.add("popover: content \(Int(natural)) pt, screen allows \(Int(available)) pt, showing \(Int(height)) pt")
+            lastPopoverHeight = Int(height)
+        }
+        return NSSize(width: width, height: height)
+    }
+
+    private func showStatusMenu(_ sender: NSStatusBarButton) {
+        let menu = NSMenu()
+        let header = NSMenuItem(title: statusMenuHeader, action: nil, keyEquivalent: "")
+        header.isEnabled = false
+        menu.addItem(header)
+        menu.addItem(.separator())
+        if let version = Updater.shared.availableVersion {
+            menu.addItem(withTitle: "Update to \(version)…", action: #selector(checkForUpdates), keyEquivalent: "").target = self
+            menu.addItem(.separator())
+        }
+        menu.addItem(withTitle: "Control window", action: #selector(showControlWindow), keyEquivalent: "1").target = self
+        menu.addItem(withTitle: "Full panel", action: #selector(showFullPanel), keyEquivalent: "2").target = self
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Refresh now", action: #selector(refreshNow), keyEquivalent: "r").target = self
+        menu.addItem(withTitle: "Reset (cancel all requests)", action: #selector(resetAll), keyEquivalent: "").target = self
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Settings…", action: #selector(showSettings), keyEquivalent: ",").target = self
+        menu.addItem(withTitle: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: "").target = self
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Quit OpenBeosound", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        statusItem?.menu = menu
+        sender.performClick(nil)          // shows the menu at the status item
+        statusItem?.menu = nil            // and hands the button back to the popover for the next left click
+    }
+
+    /// Falls back to the saved list, not straight to "No speakers", when every saved speaker is
+    /// simply offline — role/side are only assigned to speakers that have answered at least once.
+    private var statusMenuHeader: String {
+        if let name = model.pairName { return name }
+        if let name = model.primary?.name { return name }
+        if let first = model.speakers.first {
+            return (first.name.isEmpty ? first.base : first.name) + " (offline)"
+        }
+        return "No speakers"
+    }
+
+    /// The status item can carry the pair's volume, so the user can see it without opening anything.
+    /// This is also the app's only steady heartbeat, so it doubles as the place that notices a LAN
+    /// address becoming available after launch (Wi-Fi joining late, a login-item start before
+    /// networking is up) — see applyMediaBase.
+    private func observeVolumeForMenuBar() {
+        volumeObserver = Task { [weak self] in
+            while !Task.isCancelled {
+                await MainActor.run {
+                    guard let self, let button = self.statusItem?.button else { return }
+                    let wanted: String
+                    if self.settings.showVolumeInMenuBar, let p = self.model.primary, p.online {
+                        wanted = p.muted ? " muted" : " \(p.volume)"
+                    } else {
+                        wanted = ""
+                    }
+                    if button.title != wanted { button.title = wanted }   // an unchanged title still forces a relayout
+                    self.applyMediaBase()
+                }
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+            }
+        }
+    }
+
+    // — windows ————————————————————————————————————————————————
+
+    @objc func showFullPanel() {
+        guard let url = panelURL else {
+            alert("The panel listener did not start", "Without it the full panel cannot load. The reason is in ~/Library/Logs/OpenBeosound.log.")
+            return
+        }
+        // No onClose: the controller is designed to outlive its window (see PanelWindowController)
+        // so the web view stays loaded and reopening is instant, with the scan results still there.
+        if panelWindow == nil {
+            panelWindow = PanelWindowController(url: url)
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        panelWindow?.show()
+    }
+
+    @objc func showControlWindow() {
+        if controlWindow == nil {
+            var view = ControlView(model: model, compact: false)
+            view.onOpenFullPanel = { [weak self] in self?.showFullPanel() }
+            view.onOpenSettings = { [weak self] in self?.showSettings() }
+            controlWindow = SimpleWindowController(content: NSHostingView(rootView: view.tinted()))
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        controlWindow?.show()
+    }
+
+    @objc func showSettings() { openSettings(pane: nil) }
+
+    /// Opens Settings, on a given tab when the caller has one in mind ("Check for Updates…" → Updates).
+    func openSettings(pane: SettingsView.Pane?) {
+        if settingsWindow == nil {
+            var view = SettingsView(settings: settings, updater: Updater.shared, model: model, scan: scan, router: settingsRouter)
+            view.onRescan = { [weak self] in self?.scanAndAdd() }
+            view.onAddSpeaker = { [weak self] base in self?.addSpeaker(base) }
+            view.onRemoveSpeaker = { [weak self] base in self?.removeSpeaker(base) }
+            view.onRegenerateSounds = {
+                // Off the main thread: seven sentences through the synthesiser would freeze the window.
+                _ = await Task.detached(priority: .userInitiated) { MediaKit.ensureFiles(force: true) }.value
+                AppLog.shared.add("test sounds regenerated", .good)
+            }
+            let host = NSHostingController(rootView: view.tinted())
+            let window = NSWindow(contentViewController: host)
+            window.title = "OpenBeosound Settings"
+            window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
+            window.setContentSize(NSSize(width: 600, height: 600))
+            window.contentMinSize = NSSize(width: 560, height: 470)
+            window.center()
+            window.isReleasedWhenClosed = false
+            window.backgroundColor = Theme.creamNS
+            window.titlebarAppearsTransparent = true
+            settingsWindow = NSWindowController(window: window)
+        }
+        if let pane { settingsRouter.pane = pane }
+        NSApp.activate(ignoringOtherApps: true)
+        settingsWindow?.showWindow(nil)
+        settingsWindow?.window?.makeKeyAndOrderFront(nil)
+    }
+
+    // — actions ————————————————————————————————————————————————
+
+    @objc private func refreshNow() { model.refreshNow() }
+    @objc private func resetAll() { model.reset() }
+    @objc private func checkForUpdates() {
+        openSettings(pane: .updates)
+        Task { await Updater.shared.check(manual: true) }
+    }
+
+    private func addSpeaker(_ base: String) {
+        let clean = base.trimmingCharacters(in: .whitespaces)
+        guard SpeakerAPI.validate(base: clean), !settings.speakers.contains(clean) else { return }
+        settings.speakers.append(clean)
+        model.refreshNow()
+    }
+
+    private func removeSpeaker(_ base: String) {
+        settings.speakers.removeAll { $0 == base }
+        model.refreshNow()
+    }
+
+    /// Sweeps the subnet and saves every speaker that answers. The sweep itself, its progress and what
+    /// it met are the ScanModel's, which the Settings window shows; this only starts it.
+    private func scanAndAdd() {
+        scan.start(cidr: settings.scanCIDR)
+    }
+
+    // — chrome ————————————————————————————————————————————————
+
+    /// The LAN address the speakers fetch test clips from follows the override in Settings at once.
+    /// The port is bound at launch and stays; the window says so next to it.
+    private func applyMediaBase() {
+        let base = mediaBaseURL()
+        guard base != model.mediaBase else { return }
+        model.mediaBase = base
+        panelBridge?.mediaBase = base
+        if let base { AppLog.shared.add("test sounds served on \(base)", .info) }
+    }
+
+    /// Light, Dark or System. Every theme colour is dynamic, and the web panel's own stylesheet
+    /// follows prefers-color-scheme, so this one line changes both modes at once.
+    func applyAppearance() {
+        let wanted = settings.appearance.nsAppearance
+        if NSApp.appearance?.name != wanted?.name { NSApp.appearance = wanted }
+    }
+
+    /// Menu-bar-only hides the Dock icon; the switch takes effect immediately, without a restart.
+    func applyActivationPolicy() {
+        let wanted: NSApplication.ActivationPolicy = settings.menuBarOnly ? .accessory : .regular
+        guard NSApp.activationPolicy() != wanted else { return }
+        NSApp.setActivationPolicy(wanted)
+        // AppKit does not reliably bring the menu bar/Dock icon frontmost after switching to .regular
+        // until the app is activated again; switching to .accessory needs no such nudge.
+        if wanted == .regular { NSApp.activate(ignoringOtherApps: true) }
+    }
+
+    private func alert(_ title: String, _ text: String) {
+        let a = NSAlert()
+        a.messageText = title
+        a.informativeText = text
+        a.alertStyle = .warning
+        a.runModal()
+    }
+
+    /// A minimal main menu so the standard shortcuts (copy, paste, close, quit) work in the windows.
+    private func buildMenu() {
+        let main = NSMenu()
+        let appItem = NSMenuItem()
+        main.addItem(appItem)
+        let appMenu = NSMenu()
+        appMenu.addItem(withTitle: "About OpenBeosound", action: #selector(showSettings), keyEquivalent: "").target = self
+        appMenu.addItem(.separator())
+        appMenu.addItem(withTitle: "Settings…", action: #selector(showSettings), keyEquivalent: ",").target = self
+        appMenu.addItem(withTitle: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: "").target = self
+        appMenu.addItem(.separator())
+        appMenu.addItem(withTitle: "Hide OpenBeosound", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        appMenu.addItem(withTitle: "Quit OpenBeosound", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appItem.submenu = appMenu
+
+        let editItem = NSMenuItem()
+        main.addItem(editItem)
+        let edit = NSMenu(title: "Edit")
+        edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        editItem.submenu = edit
+
+        let windowItem = NSMenuItem()
+        main.addItem(windowItem)
+        let window = NSMenu(title: "Window")
+        window.addItem(withTitle: "Control window", action: #selector(showControlWindow), keyEquivalent: "1").target = self
+        window.addItem(withTitle: "Full panel", action: #selector(showFullPanel), keyEquivalent: "2").target = self
+        window.addItem(.separator())
+        window.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        window.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        windowItem.submenu = window
+        NSApp.mainMenu = main
+        NSApp.windowsMenu = window
+    }
+}

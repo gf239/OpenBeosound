@@ -1,0 +1,630 @@
+import AppKit
+import Foundation
+import SwiftUI
+
+/// Which tab the Settings window shows. It lives outside the view so the app can open a tab from a
+/// menu — "Check for Updates…" lands on Updates — after the window already exists.
+@MainActor
+final class SettingsRouter: ObservableObject {
+    @Published var pane: SettingsView.Pane = .speakers
+}
+
+/// The settings window's content. Hosted in a plain NSWindow by the app, so there is no Settings scene here.
+struct SettingsView: View {
+    @ObservedObject var settings: Settings
+    @ObservedObject var updater: Updater
+    @ObservedObject var model: PairModel
+    @ObservedObject var scan: ScanModel
+    @ObservedObject var router: SettingsRouter
+    var onRescan: (() -> Void)?
+    var onAddSpeaker: ((String) -> Void)?
+    var onRemoveSpeaker: ((String) -> Void)?
+    /// Runs off the main thread; the button reads "Regenerating…" until it returns.
+    var onRegenerateSounds: (() async -> Void)?
+    /// Read fresh on every body evaluation (a plain getifaddrs call, not network I/O) rather than
+    /// captured once when the window is built, so it still matches reality after the network changes
+    /// while Settings stays open across a whole session.
+    private var detectedLANIP: String { Scanner.lanIP() ?? "" }
+    private var detectedCIDR: String { Scanner.localCIDR() ?? "" }
+
+    enum Pane: String, CaseIterable, Identifiable {
+        case speakers, modes, sound, behaviour, updates, about
+        var id: String { rawValue }
+        var label: String {
+            switch self {
+            case .speakers: return "Speakers"
+            case .modes: return "Modes"
+            case .sound: return "Sound tests"
+            case .behaviour: return "Behaviour"
+            case .updates: return "Updates"
+            case .about: return "About"
+            }
+        }
+    }
+
+    init(settings: Settings, updater: Updater, model: PairModel, scan: ScanModel, router: SettingsRouter) {
+        _settings = ObservedObject(wrappedValue: settings)
+        _updater = ObservedObject(wrappedValue: updater)
+        _model = ObservedObject(wrappedValue: model)
+        _scan = ObservedObject(wrappedValue: scan)
+        _router = ObservedObject(wrappedValue: router)
+    }
+    @State private var newSpeaker = ""
+    @State private var speakerError: String?
+    @State private var voices: [String] = []
+    @State private var voicesRequested = false
+    @State private var loginError: String?
+    @State private var loginEnabled = false   // cached: settings.startsAtLogin is a synchronous XPC call
+    @State private var regenerating = false
+    @State private var voicesLoaded = false
+    @State private var showUninstall = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Picker("Settings section", selection: $router.pane) {
+                ForEach(Pane.allCases) { p in Text(p.label).tag(p) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .padding(12)
+            Divider().overlay(Theme.line)
+            ScrollView {
+                content.padding(16).frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .frame(minWidth: 560, idealWidth: 600, minHeight: 470, idealHeight: 600)
+        .background(Theme.cream)
+        .onAppear {
+            loginEnabled = settings.startsAtLogin
+            loadVoices()
+        }
+    }
+
+    /// `say -v ?` takes a moment, so it runs off the main thread: the window must open at once.
+    private func loadVoices() {
+        guard !voicesRequested else { return }
+        voicesRequested = true
+        Task.detached(priority: .userInitiated) {
+            let list = MediaKit.voices()
+            await MainActor.run { voices = list; voicesLoaded = true }
+        }
+    }
+
+    @ViewBuilder private var content: some View {
+        switch router.pane {
+        case .speakers: speakersPane
+        case .modes: modesPane
+        case .sound: soundPane
+        case .behaviour: behaviourPane
+        case .updates: updatesPane
+        case .about: aboutPane
+        }
+    }
+
+    // MARK: - Speakers
+
+    private var speakersPane: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            CardBox {
+                VStack(alignment: .leading, spacing: 8) {
+                    heading("Saved speakers")
+                    if settings.speakers.isEmpty && discovered.isEmpty {
+                        note("None yet. Add an address below, or scan the network.")
+                    }
+                    ForEach(settings.speakers, id: \.self) { base in speakerRow(base, removable: true) }
+                    ForEach(discovered, id: \.base) { s in speakerRow(s.base, removable: false) }
+                    if !discovered.isEmpty {
+                        note("The secondary of a stereo pair leaves the Wi-Fi and is reached through its primary. It is found from the primary and is not saved.")
+                    }
+                }
+            }
+            CardBox {
+                VStack(alignment: .leading, spacing: 8) {
+                    heading("Add by address")
+                    HStack(spacing: 8) {
+                        TextField("192.168.1.20", text: $newSpeaker)
+                            .textFieldStyle(.roundedBorder)
+                            .font(Theme.mono(12))
+                            .frame(maxWidth: 260)
+                            .onSubmit(addSpeaker)
+                        Button("Add", action: addSpeaker)
+                    }
+                    if let message = speakerError {
+                        Text(message).font(Theme.body(11)).foregroundStyle(Theme.err)
+                    } else {
+                        note("An IP, or an IP with a proxy path: 192.168.1.20/proxy/12345678.")
+                    }
+                }
+            }
+            scanCard
+        }
+    }
+
+    /// Speakers the model reaches through a primary's proxy: not saved, but real, so they are listed.
+    private var discovered: [PairModel.Speaker] {
+        model.speakers.filter { $0.base.contains("/proxy/") && !settings.speakers.contains($0.base) }
+    }
+
+    private func speakerRow(_ base: String, removable: Bool) -> some View {
+        let live = model.speakers.first { $0.base == base }
+        let title = live.map { $0.name.isEmpty ? base : $0.name } ?? base
+        return HStack(alignment: .top, spacing: 8) {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(title).font(Theme.body(12, weight: .semibold)).foregroundStyle(Theme.ink)
+                    if let live {
+                        Text(live.status).font(Theme.mono(10)).foregroundStyle(Theme.statusColor(live.status))
+                        if let role = roleText(live) { tag(role, Theme.muted) }   // a role, not a state: no green
+                    }
+                }
+                if title != base {          // a speaker not yet named is its address, once is enough
+                    Text(base).font(Theme.mono(11)).foregroundStyle(Theme.muted)
+                }
+                if let serial = serial(for: base) {
+                    Text("serial \(serial)").font(Theme.body(10)).foregroundStyle(Theme.muted)
+                }
+            }
+            Spacer(minLength: 8)
+            if removable {
+                Button("Remove") { removeSpeaker(base) }
+                    .buttonStyle(.borderless)
+                    .foregroundStyle(Theme.err)
+            } else {
+                tag("via primary", Theme.muted)
+            }
+        }
+        .padding(.vertical, 3)
+    }
+
+    private func roleText(_ s: PairModel.Speaker) -> String? {
+        let role: String
+        switch s.role {
+        case .primary: role = "PRIMARY"
+        case .secondary: role = "SECONDARY"
+        case .standalone: return nil
+        }
+        switch s.side {
+        case .left: return role + " · LEFT"
+        case .right: return role + " · RIGHT"
+        case .unknown: return role
+        }
+    }
+
+    /// A proxied base carries its serial in the address; a saved IP has the one the scan recorded.
+    private func serial(for base: String) -> String? {
+        if let marker = base.range(of: "/proxy/") { return String(base[marker.upperBound...]) }
+        return settings.serials[base]
+    }
+
+    // MARK: - Network scan
+
+    private var scanCard: some View {
+        CardBox {
+            VStack(alignment: .leading, spacing: 8) {
+                heading("Network scan")
+                HStack(spacing: 8) {
+                    TextField(detectedCIDR.isEmpty ? "detected automatically" : detectedCIDR, text: $settings.scanCIDR)
+                        .textFieldStyle(.roundedBorder)
+                        .font(Theme.mono(12))
+                        .frame(maxWidth: 200)
+                        .disabled(scan.isRunning)
+                    if scan.isRunning {
+                        Button("Stop") { scan.cancel() }
+                    } else {
+                        Button("Scan network") { onRescan?() }
+                            .disabled(onRescan == nil)
+                    }
+                }
+                note("Subnet to search. Leave empty to use this Mac's own. Anything larger than /20 is refused. Every speaker whose API answers is saved as soon as it is found.")
+                scanStatus
+            }
+        }
+    }
+
+    @ViewBuilder private var scanStatus: some View {
+        switch scan.phase {
+        case .idle:
+            EmptyView()
+        case .sweeping, .identifying:
+            VStack(alignment: .leading, spacing: 4) {
+                ProgressView(value: scan.hosts > 0 ? Double(scan.done) / Double(scan.hosts) : 0)
+                    .progressViewStyle(.linear)
+                    .tint(Theme.olive)
+                Text(scanProgressText).font(Theme.mono(11)).foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            scanResults
+        case .failed(let message):
+            Text(message).font(Theme.body(11)).foregroundStyle(Theme.err)
+                .fixedSize(horizontal: false, vertical: true)
+        case .finished, .stopped:
+            Text(scanSummary).font(Theme.body(11)).foregroundStyle(scan.found.isEmpty ? Theme.warn : Theme.ink)
+                .fixedSize(horizontal: false, vertical: true)
+            scanResults
+        }
+    }
+
+    private var scanProgressText: String {
+        if scan.hosts == 0 { return "Starting…" }
+        if scan.phase == .identifying {
+            return "Swept \(scan.cidr): \(scan.hosts) addresses, \(scan.open) with port 80 open. Asking them who they are… \(secs(scan.seconds))"
+        }
+        return "Sweeping \(scan.cidr): \(scan.done) of \(scan.hosts) addresses, \(scan.open) with port 80 open · \(secs(scan.seconds))"
+    }
+
+    private var scanSummary: String {
+        let devices = scan.found.count == 1 ? "1 Bang & Olufsen device" : "\(scan.found.count) Bang & Olufsen devices"
+        let stopped = scan.phase == .stopped ? "Stopped after \(scan.done) of \(scan.hosts) addresses. " : ""
+        let added = scan.added.isEmpty ? "" : " \(scan.added.count) added."
+        if scan.found.isEmpty {
+            return "\(stopped)No Bang & Olufsen device answered on \(scan.cidr): \(scan.hosts) addresses, \(scan.open) with port 80 open, \(secs(scan.seconds)). A speaker that is the secondary of a pair is not on the Wi-Fi and cannot be found this way."
+        }
+        return "\(stopped)Found \(devices) on \(scan.cidr) — \(scan.hosts) addresses, \(scan.open) with port 80 open, \(secs(scan.seconds)).\(added)"
+    }
+
+    private func secs(_ s: Double) -> String { String(format: "%.1f s", s) }
+
+    @ViewBuilder private var scanResults: some View {
+        if !scan.found.isEmpty {
+            VStack(alignment: .leading, spacing: 2) {
+                ForEach(scan.found, id: \.ip) { f in foundRow(f) }
+            }
+            .padding(.top, 2)
+        }
+    }
+
+    private func foundRow(_ f: Found) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(f.name.isEmpty ? f.model : "\(f.name) · \(f.model)")
+                    .font(Theme.body(12, weight: .semibold)).foregroundStyle(Theme.ink)
+                Text([f.ip, f.serial.isEmpty ? nil : "serial \(f.serial)", f.mac.isEmpty ? nil : f.mac]
+                        .compactMap { $0 }.joined(separator: " · "))
+                    .font(Theme.mono(10)).foregroundStyle(Theme.muted)
+                if f.api != "ok" {
+                    Text("Bang & Olufsen hardware whose API is not answering. A power cycle usually brings it back; it can be saved now and will show as offline until then.")
+                        .font(Theme.body(10)).foregroundStyle(Theme.warn)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: 8)
+            if settings.speakers.contains(f.ip) {
+                tag(scan.added.contains(f.ip) ? "added" : "saved", Theme.olive)
+            } else {
+                Button("Add") { add(f) }
+            }
+        }
+        .padding(.vertical, 3)
+    }
+
+    private func tag(_ text: String, _ color: Color) -> some View {
+        Text(text).font(Theme.body(10, weight: .semibold))
+            .foregroundStyle(color)
+            .padding(.horizontal, 6).padding(.vertical, 1)
+            .background(color.opacity(0.13)).clipShape(Capsule())
+    }
+
+    /// Unlike the scan's own auto-add, this only runs when the user clicks Add on a found row —
+    /// so it has to record the serial itself, the same way, or a re-scan can't match this IP back
+    /// to its device by serial the way it does for an auto-added one.
+    private func add(_ f: Found) {
+        speakerError = nil
+        if !f.serial.isEmpty { settings.serials[f.ip] = f.serial }
+        if let add = onAddSpeaker { add(f.ip) } else { settings.speakers.append(f.ip) }
+    }
+
+    private func addSpeaker() {
+        let base = newSpeaker.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !base.isEmpty else {
+            speakerError = "Enter an address first."
+            return
+        }
+        guard SpeakerAPI.validate(base: base) else {
+            speakerError = "Not a valid address. Use 192.168.1.20 or 192.168.1.20/proxy/12345678."
+            return
+        }
+        guard !settings.speakers.contains(base) else {
+            speakerError = "That speaker is already saved."
+            return
+        }
+        speakerError = nil
+        newSpeaker = ""
+        if let add = onAddSpeaker {
+            add(base)
+        } else {
+            settings.speakers.append(base)
+        }
+    }
+
+    private func removeSpeaker(_ base: String) {
+        speakerError = nil
+        settings.serials[base] = nil        // otherwise a re-added IP shows the old device's serial
+        if let remove = onRemoveSpeaker {
+            remove(base)
+        } else {
+            settings.speakers.removeAll { $0 == base }
+        }
+    }
+
+    // MARK: - Modes
+
+    private var modesPane: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            CardBox {
+                VStack(alignment: .leading, spacing: 8) {
+                    heading("Open at launch")
+                    Picker("Open at launch", selection: $settings.startMode) {
+                        ForEach(Settings.StartMode.allCases) { mode in Text(mode.label).tag(mode) }
+                    }
+                    .pickerStyle(.radioGroup)
+                    .labelsHidden()
+                }
+            }
+            CardBox {
+                VStack(alignment: .leading, spacing: 8) {
+                    heading("Appearance")
+                    Picker("Appearance", selection: $settings.appearance) {
+                        ForEach(Settings.Appearance.allCases) { a in Text(a.label).tag(a) }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    note("System follows macOS. Light and Dark apply to every window, the menu bar popover and the full panel.")
+                    Toggle("Show times in UTC", isOn: $settings.showTimesInUTC)
+                    note("Off: times use this Mac's time zone and format. The log file always records UTC.")
+                }
+            }
+            CardBox {
+                VStack(alignment: .leading, spacing: 8) {
+                    heading("Menu bar")
+                    Toggle("Menu bar only", isOn: $settings.menuBarOnly)
+                    note("No Dock icon and no entry in the app switcher. The menu bar item stays the only way in.")
+                    Toggle("Show the volume next to the icon", isOn: $settings.showVolumeInMenuBar)
+                }
+            }
+        }
+    }
+
+    // MARK: - Sound tests
+
+    private var soundPane: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            CardBox {
+                VStack(alignment: .leading, spacing: 8) {
+                    heading("How the speakers reach us")
+                    HStack(spacing: 8) {
+                        Text("Media port").font(Theme.body(12)).foregroundStyle(Theme.ink)
+                        TextField("8790", value: mediaPort, format: .number.grouping(.never))
+                            .textFieldStyle(.roundedBorder)
+                            .font(Theme.mono(12))
+                            .frame(width: 90)
+                    }
+                    note("0 means pick a free port. The speakers download the test clips from this Mac, so the port has to be reachable on the LAN. A new port is bound at the next launch.")
+                    HStack(spacing: 8) {
+                        Text("LAN address").font(Theme.body(12)).foregroundStyle(Theme.ink)
+                        TextField(detectedLANIP.isEmpty ? "detected automatically" : detectedLANIP, text: $settings.mediaHostOverride)
+                            .textFieldStyle(.roundedBorder)
+                            .font(Theme.mono(12))
+                            .frame(maxWidth: 200)
+                    }
+                    note("Only needed when the detected address is wrong, e.g. behind a VPN interface. Applies at once.")
+                }
+            }
+            CardBox {
+                VStack(alignment: .leading, spacing: 10) {
+                    heading("Test clips")
+                    slider("Test volume", value: testVolume, range: 0...100, step: 1, suffix: "")
+                    voicePicker
+                    Button(regenerating ? "Regenerating…" : "Regenerate test sounds") { regenerate() }
+                        .disabled(onRegenerateSounds == nil || regenerating)
+                    note("Rebuilds the beeps and the spoken Left/Right clips with the voice above.")
+                }
+            }
+        }
+    }
+
+    private func regenerate() {
+        guard let action = onRegenerateSounds, !regenerating else { return }
+        regenerating = true
+        Task { @MainActor in
+            await action()
+            regenerating = false
+        }
+    }
+
+    private var voiceOptions: [String] {
+        var list = voices
+        let current = settings.speechVoice
+        if !current.isEmpty && !list.contains(current) { list.insert(current, at: 0) }
+        return list
+    }
+
+    /// Decided on the loaded system list, not on voiceOptions — that always contains at least the
+    /// (possibly not installed) default voice, so the "no voices" branch could otherwise never show.
+    @ViewBuilder private var voicePicker: some View {
+        if voicesLoaded && voices.isEmpty {
+            note("No system voices found, so spoken clips fall back to beeps.")
+        } else {
+            HStack(spacing: 8) {
+                Text("Voice").font(Theme.body(12)).foregroundStyle(Theme.ink)
+                Picker("Voice", selection: $settings.speechVoice) {
+                    ForEach(voiceOptions, id: \.self) { v in Text(v).tag(v) }
+                }
+                .labelsHidden()
+                .frame(maxWidth: 220)
+            }
+        }
+    }
+
+    // MARK: - Behaviour
+
+    private var behaviourPane: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            CardBox {
+                VStack(alignment: .leading, spacing: 8) {
+                    heading("Login")
+                    Toggle("Start at login", isOn: Binding(
+                        get: { loginEnabled },
+                        set: { on in
+                            loginError = settings.setStartAtLogin(on)
+                            loginEnabled = settings.startsAtLogin   // re-read: request may end in .requiresApproval
+                        }))
+                    if let message = loginError {
+                        Text(message).font(Theme.body(11)).foregroundStyle(Theme.err)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+            CardBox {
+                VStack(alignment: .leading, spacing: 10) {
+                    heading("Polling")
+                    // Ranges match Settings' own clamps (1...60, 2...120) so a value stored by an
+                    // earlier build, or any other code path, never lands outside what the slider can show.
+                    slider("Health check", value: $settings.healthIntervalSeconds, range: 1...60, step: 1, suffix: " s")
+                    note("How often the app asks each speaker how it is doing.")
+                    slider("Request timeout", value: $settings.requestTimeoutSeconds, range: 2...120, step: 1, suffix: " s")
+                    note("How long one call to a speaker may take before it is given up on.")
+                }
+            }
+        }
+    }
+
+    // MARK: - Updates
+
+    private var updatesPane: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            CardBox {
+                VStack(alignment: .leading, spacing: 8) {
+                    heading("Automatic checks")
+                    Picker("Check for updates", selection: $settings.updateCheck) {
+                        ForEach(Settings.UpdateCheck.allCases) { c in Text(c.label).tag(c) }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .accessibilityLabel("Check for updates")
+                    .disabled(!updater.isAvailable)
+                    note("Updates come from the project's GitHub releases and are installed only after their signature is verified against the key built into this app.")
+                }
+            }
+            CardBox {
+                VStack(alignment: .leading, spacing: 8) {
+                    heading("Status")
+                    Text(Version.stamp).font(Theme.mono(11)).foregroundStyle(Theme.muted)
+                        .textSelection(.enabled)
+                    Text(updater.statusText)
+                        .font(Theme.body(12))
+                        .foregroundStyle(updater.isFailed ? Theme.err : Theme.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if updater.busy {
+                        ProgressView().progressViewStyle(.linear).tint(Theme.terra)
+                    }
+                    HStack(spacing: 8) {
+                        Button("Check Now") { updater.checkNow() }
+                            .disabled(!updater.isAvailable || updater.busy)
+                        if let version = updater.availableVersion {
+                            Button("Install \(version) and Restart") { updater.installAndRelaunch() }
+                                .disabled(updater.busy)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - About
+
+    private var aboutPane: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            aboutCard
+            removeCard
+            ReleaseNotesView()
+        }
+        .sheet(isPresented: $showUninstall) { UninstallSheet(uninstaller: Uninstaller.shared) }
+    }
+
+    private var removeCard: some View {
+        CardBox(padding: 16) {
+            VStack(alignment: .leading, spacing: 8) {
+                heading("Remove OpenBeosound")
+                Text("Deletes the app and everything it has written on this Mac: settings, log, test sounds, panel data, caches, and the login-item registration. You see the whole list with sizes before anything happens, then a live log of every deletion as it goes.")
+                    .font(Theme.body(12)).foregroundStyle(Theme.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack {
+                    Button("Remove OpenBeosound…") { showUninstall = true }
+                    Spacer()
+                }
+            }
+        }
+    }
+
+    private var aboutCard: some View {
+        CardBox(padding: 16) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .center, spacing: 12) {
+                    icon
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("OpenBeosound").font(Theme.heading(20)).foregroundStyle(Theme.ink)
+                        Text(Version.stamp).font(Theme.mono(11)).foregroundStyle(Theme.muted)
+                    }
+                }
+                Text("A local control panel for Bang & Olufsen speakers on this network. It talks to them directly over their own HTTP API — volume, tone, listening modes, transport and the stereo pair link — and serves the test clips from this Mac so the speakers can fetch and play them. Nothing leaves the LAN and no account is involved.")
+                    .font(Theme.body(12)).foregroundStyle(Theme.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("Built with Apple frameworks and our own code. No third-party libraries.")
+                    .font(Theme.body(11)).foregroundStyle(Theme.muted)
+                Text("Vibecoded with Claude. (I (the human) hope all the AI slop is cleaned up :)")
+                    .font(Theme.body(11)).foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    @ViewBuilder private var icon: some View {
+        if let image = Bundle.main.image(forResource: "AppIcon") ?? Bundle.main.image(forResource: "Logo256") {
+            Image(nsImage: image)
+                .resizable()
+                .interpolation(.high)
+                .frame(width: 64, height: 64)
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        } else {
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(Theme.terra)
+                .frame(width: 64, height: 64)
+        }
+    }
+
+    // MARK: - Small pieces
+
+    private func heading(_ text: String) -> some View {
+        Text(text).font(Theme.heading(14)).foregroundStyle(Theme.ink)
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text)
+            .font(Theme.body(11))
+            .foregroundStyle(Theme.muted)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func slider(_ title: String, value: Binding<Double>, range: ClosedRange<Double>, step: Double, suffix: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack {
+                Text(title).font(Theme.body(12)).foregroundStyle(Theme.ink)
+                Spacer()
+                Text(String(format: "%.0f", value.wrappedValue) + suffix)
+                    .font(Theme.mono(11)).foregroundStyle(Theme.muted)
+            }
+            Slider(value: value, in: range, step: step).tint(Theme.terra)
+                .accessibilityLabel(title)
+        }
+    }
+
+    private var mediaPort: Binding<Int> {
+        Binding(get: { settings.mediaPort },
+                set: { settings.mediaPort = max(0, min(65535, $0)) })
+    }
+
+    private var testVolume: Binding<Double> {
+        Binding(get: { Double(settings.testVolume) },
+                set: { settings.testVolume = max(0, min(100, Int($0.rounded()))) })
+    }
+}

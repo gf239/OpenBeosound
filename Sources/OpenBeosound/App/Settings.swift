@@ -1,0 +1,181 @@
+import AppKit
+import Combine
+import Foundation
+import ServiceManagement
+
+/// Everything the user can configure, stored in UserDefaults. One instance, `Settings.shared`.
+@MainActor
+final class Settings: ObservableObject {
+    static let shared = Settings()
+    private let d = UserDefaults.standard
+
+    private func get<T>(_ key: String, _ fallback: T) -> T { (d.object(forKey: key) as? T) ?? fallback }
+    private func set<T>(_ key: String, _ value: T) { d.set(value, forKey: key); objectWillChange.send() }
+
+    // — Speakers ————————————————————————————————————————————————
+    /// Saved speaker bases: an IP ("192.168.1.20") or a proxied secondary ("192.168.1.20/proxy/12345678").
+    var speakers: [String] {
+        get { get("speakers", [String]()) }
+        set { set("speakers", newValue) }
+    }
+    /// ip → serial, so a secondary card can recognise its proxy twin after a rescan.
+    var serials: [String: String] {
+        get { get("serials", [String: String]()) }
+        set { set("serials", newValue) }
+    }
+    var scanCIDR: String {            // empty = the Mac's own subnet
+        get { get("scanCIDR", "") }
+        set { set("scanCIDR", newValue) }
+    }
+
+    // — Modes and windows ——————————————————————————————————————————
+    enum StartMode: String, CaseIterable, Identifiable {
+        case menuBar, control, full
+        var id: String { rawValue }
+        var label: String {
+            switch self {
+            case .menuBar: return "Menu bar only"
+            case .control: return "Control window"
+            case .full:    return "Full panel"
+            }
+        }
+    }
+    var startMode: StartMode {
+        get { StartMode(rawValue: get("startMode", StartMode.menuBar.rawValue)) ?? .menuBar }
+        set { set("startMode", newValue.rawValue) }
+    }
+    /// Menu-bar-only: no Dock icon, no app switcher entry (NSApplication.ActivationPolicy.accessory).
+    var menuBarOnly: Bool {
+        get { get("menuBarOnly", true) }
+        set { set("menuBarOnly", newValue) }
+    }
+    enum Appearance: String, CaseIterable, Identifiable {
+        case system, light, dark
+        var id: String { rawValue }
+        var label: String { rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
+        /// nil = follow macOS.
+        var nsAppearance: NSAppearance? {
+            switch self {
+            case .system: return nil
+            case .light:  return NSAppearance(named: .aqua)
+            case .dark:   return NSAppearance(named: .darkAqua)
+            }
+        }
+    }
+    var appearance: Appearance {
+        get { Appearance(rawValue: get("appearance", Appearance.system.rawValue)) ?? .system }
+        set { set("appearance", newValue.rawValue) }
+    }
+    /// Times in the app and the full panel: local by default. Read by `TimeText` (and by the panel via /info).
+    var showTimesInUTC: Bool {
+        get { get("showTimesInUTC", false) }
+        set { set("showTimesInUTC", newValue) }
+    }
+    /// Show the pair's volume next to the menu bar icon.
+    var showVolumeInMenuBar: Bool {
+        get { get("showVolumeInMenuBar", true) }
+        set { set("showVolumeInMenuBar", newValue) }
+    }
+
+    // — Polling ————————————————————————————————————————————————
+    // Getters clamp too, not just setters: a value written before a clamp existed, or edited by hand
+    // in the plist, must never reach call sites that convert it to UInt64/UInt16 — those trap on
+    // negative or out-of-range input instead of failing gracefully.
+    var healthIntervalSeconds: Double {
+        get { max(1, min(60, get("healthIntervalSeconds", 5.0))) }
+        set { set("healthIntervalSeconds", max(1, min(60, newValue))) }
+    }
+    var requestTimeoutSeconds: Double {
+        get { max(2, min(120, get("requestTimeoutSeconds", 15.0))) }
+        set { set("requestTimeoutSeconds", max(2, min(120, newValue))) }
+    }
+
+    // — Test sounds ————————————————————————————————————————————
+    /// LAN port the speakers download test clips from. 0 = pick any free port at launch.
+    var mediaPort: Int {
+        get { max(0, min(65535, get("mediaPort", 8790))) }
+        set { set("mediaPort", max(0, min(65535, newValue))) }
+    }
+    /// Override the Mac's LAN address used in the URLs handed to speakers (empty = detect).
+    var mediaHostOverride: String {
+        get { get("mediaHostOverride", "") }
+        set { set("mediaHostOverride", newValue) }
+    }
+    var testVolume: Int {
+        get { max(0, min(100, get("testVolume", 50))) }
+        set { set("testVolume", max(0, min(100, newValue))) }
+    }
+    var speechVoice: String {
+        get { get("speechVoice", "Samantha") }
+        set { set("speechVoice", newValue) }
+    }
+
+    // — Updates ————————————————————————————————————————————————
+    enum UpdateCheck: String, CaseIterable, Identifiable {
+        case never, daily, weekly
+        var id: String { rawValue }
+        var label: String { rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
+        var seconds: TimeInterval? {
+            switch self {
+            case .never:  return nil
+            case .daily:  return 86_400
+            case .weekly: return 604_800
+            }
+        }
+    }
+    var updateCheck: UpdateCheck {
+        get { UpdateCheck(rawValue: get("updateCheck", UpdateCheck.never.rawValue)) ?? .never }
+        set { set("updateCheck", newValue.rawValue) }
+    }
+    var lastUpdateCheck: Date? {
+        get { d.object(forKey: "lastUpdateCheck") as? Date }
+        set {
+            if let newValue { d.set(newValue, forKey: "lastUpdateCheck") } else { d.removeObject(forKey: "lastUpdateCheck") }
+            objectWillChange.send()
+        }
+    }
+
+    // — Start at login ————————————————————————————————————————————
+    /// Reads the live state from the system rather than a stored flag, so the switch cannot drift
+    /// from reality when the user removes the app in System Settings > General > Login Items.
+    var startsAtLogin: Bool { SMAppService.mainApp.status == .enabled }
+
+    /// Registers or unregisters the login item. Returns nil on success, or a message to show the user.
+    func setStartAtLogin(_ on: Bool) -> String? {
+        do {
+            if on {
+                if SMAppService.mainApp.status == .enabled { return nil }
+                try SMAppService.mainApp.register()
+                // register() does not throw when macOS holds the item pending approval — it returns
+                // normally with status == .requiresApproval, so that case must be checked explicitly
+                // or the toggle silently snaps back off with no explanation next time it re-reads status.
+                if SMAppService.mainApp.status == .requiresApproval {
+                    objectWillChange.send()
+                    return "macOS needs your approval: open System Settings > General > Login Items and allow OpenBeosound."
+                }
+            } else {
+                try SMAppService.mainApp.unregister()
+            }
+            objectWillChange.send()
+            return nil
+        } catch {
+            objectWillChange.send()
+            let s = SMAppService.mainApp.status
+            if s == .requiresApproval {
+                return "macOS needs your approval: open System Settings > General > Login Items and allow OpenBeosound."
+            }
+            return "Could not \(on ? "enable" : "disable") start at login: \(error.localizedDescription)"
+        }
+    }
+}
+
+/// The handful of preferences that background code reads directly. Settings itself is main-actor
+/// isolated because it drives SwiftUI; an HTTP handler answering on a network queue must not have to
+/// hop actors to learn which voice to use.
+enum Prefs {
+    static var speechVoice: String { UserDefaults.standard.string(forKey: "speechVoice") ?? "Samantha" }
+    static var mediaHostOverride: String? {
+        let value = UserDefaults.standard.string(forKey: "mediaHostOverride") ?? ""
+        return value.isEmpty ? nil : value
+    }
+}

@@ -1,0 +1,205 @@
+/* Layout and components of the panel. Colours come from css/tokens.css. */
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:Figtree,system-ui,sans-serif;font-size:14.5px;line-height:1.4}
+h1,h2,h3,h4{font-family:Caprasimo,Georgia,serif;font-weight:400;margin:0}
+.noanim *{transition:none!important;animation:none!important}
+/* ---- header (sticky, above the modal), hidden-window dock, Layout menu */
+header#top{position:sticky;top:0;z-index:30;background:var(--bg);padding:12px 24px 6px;border-bottom:1px solid transparent}
+header#top.scrolled{border-bottom-color:var(--line);box-shadow:0 4px 14px rgba(43,35,32,.08)}
+.hrow{display:flex;align-items:center;gap:12px;flex-wrap:wrap} .hrow h1{font-size:30px;color:var(--terra);display:inline-flex;align-items:center;gap:10px} .hrow h1 .logo{display:inline-block;width:34px;height:34px;flex:none} .hrow h1 .logo svg{display:block;width:100%;height:100%}
+#layout{margin-left:auto;position:relative} #layout summary{list-style:none;cursor:pointer;font-weight:600;font-size:12.5px;padding:4px 9px;border-radius:9px;color:var(--terra);border:1.5px solid var(--terra);user-select:none}
+#layout summary::-webkit-details-marker{display:none} #layout summary:hover,#layout[open] summary{background:var(--k-f7e2d8)}
+.menu-list{position:absolute;right:0;top:calc(100% + 6px);width:220px;background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 30px rgba(43,35,32,.18);padding:6px;z-index:40;display:grid;gap:2px}
+.menu-list button{background:none;color:var(--ink);font-weight:500;text-align:left;padding:6px 8px;border-radius:8px} .menu-list button:hover{background:var(--hover)}
+#dock{padding:4px 0 6px;font-size:12.5px;color:var(--muted)} #dockchips{display:inline-flex;gap:6px;flex-wrap:wrap}
+.dchip{display:inline-flex;gap:6px;align-items:center;padding:4px 10px;border-radius:999px;background:var(--olive-l);color:var(--olive);font-weight:600;font-size:12.5px;max-width:300px} .dchip:hover{background:var(--k-dbe2c4)}
+.dchip .dc-t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .dchip .dc-s{font-weight:700;white-space:nowrap} .dc-s:not(:empty)::before{content:'· ';color:var(--muted);font-weight:500}
+.dc-s.play{color:var(--k-3f5f1a)}.dc-s.warn{color:var(--k-7a5a12)}.dc-s.off,.dc-s.err{color:var(--err)}.dc-s.dim{color:var(--k-8a7a6a)}
+/* ---- shared pill metrics: status words, apply badges, stamps, role marks */
+.badge,.health,.st,.stamp,.role-mark{font-size:11.5px;line-height:16px;padding:2px 8px;border-radius:999px;white-space:nowrap;font-weight:700;letter-spacing:.03em}
+.stamp{font-weight:500;letter-spacing:0;color:var(--muted);background:var(--olive-l)} .stamp.mono{font-family:ui-monospace,Menlo,monospace;font-variant-numeric:tabular-nums;font-size:11px}
+.badge{background:var(--olive-l);color:var(--olive)} .badge.err{background:var(--k-f6dcd6);color:var(--err)} .badge.dim{background:var(--k-eee6d8);color:var(--k-8a7a6a)}
+.badge.q.excellent{background:var(--k-dfe9c8)}.badge.q.good{background:var(--olive-l)}.badge.q.fair{background:var(--k-f3e3b8)}.badge.q.poor,.badge.q.down{background:var(--k-f6dcd6)}
+.mono{font:12px ui-monospace,Menlo,monospace} .ell{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:420px} .muted{color:var(--muted)}
+/* ---- controls */
+input[type=text],input[type=number],select,textarea{font:inherit;padding:6px 10px;border:1px solid var(--line);border-radius:9px;background:var(--k-fff)}
+input[type=number]{width:86px}
+textarea{width:100%;min-height:90px;font:12.5px ui-monospace,Menlo,monospace}
+button{font:inherit;font-weight:600;padding:7px 13px;border:0;border-radius:9px;background:var(--terra);color:var(--k-fff);cursor:pointer}
+button:hover{background:var(--terra-d)}
+button.ghost{background:transparent;color:var(--terra);border:1.5px solid var(--terra)} button.ghost:hover{background:var(--k-f7e2d8)}
+button.olive{background:var(--olive)} button.olive:hover{background:var(--k-56652e)}
+button.sm{padding:4px 9px;font-size:12.5px}
+button.xs{padding:1px 7px;font-size:11.5px;line-height:16px}
+button.on{background:var(--olive);color:var(--k-fff);border-color:var(--olive)}
+button.danger{background:var(--k-fff);color:var(--err);border:1.5px solid var(--err)} button.danger:hover{background:var(--k-f9e3df)}
+button:disabled{opacity:.45;cursor:default}
+button.on:hover{background:var(--k-56652e)}   /* an active chip stays olive under the pointer (the ghost hover would paint it pink with white text) */
+/* one focus ring everywhere: 2 px olive. Inside clipped containers (segments, tab strip) the ring is drawn inset so it stays visible. */
+:focus-visible{outline:2px solid var(--olive);outline-offset:2px} input[type=range]:focus-visible{outline-offset:4px}
+.seg button:focus-visible,.tabs button:focus-visible{outline-offset:-2px}
+/* ---- windows: one chrome for Setup, Scan results, Stereo pair, every speaker card and the Log */
+.win{background:var(--card);border:1px solid var(--line);border-radius:var(--r-win);box-shadow:0 2px 0 var(--k-e9dcc6);margin:0 24px 16px;min-width:0;scroll-margin-top:calc(var(--hdr-h) + 10px)}
+.win.pair{border:1.5px solid var(--terra)} .grid .win{margin:0} .win[data-state=closed],.win.twin,.win[data-present="0"]{display:none}
+.win-bar{display:flex;align-items:center;gap:10px;min-height:42px;padding:5px 8px 5px 16px;border-bottom:1px solid var(--line);user-select:none;flex-wrap:nowrap;cursor:pointer}
+.win.card .win-bar{flex-wrap:wrap}   /* cards carry user-chosen names: for an absurdly long one the tools wrap under the title instead of being pushed out of the card */
+.win[data-state=min] .win-bar{border-bottom-color:transparent}
+/* the title never truncates: it keeps its full width and the meta / summary next to it shrink with an ellipsis instead */
+.win-title{font:400 20px/1.2 Caprasimo,Georgia,serif;color:var(--ink);background:none;border:0;padding:0;cursor:pointer;text-align:left;display:inline-block;flex:none;min-width:max-content;white-space:nowrap} .win-title:hover{background:none;color:var(--terra-d)}
+.win.pair .win-title{font-size:24px;color:var(--terra)} .win.card .win-title{font-size:21px}
+.win-meta{display:flex;align-items:center;gap:8px;flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px;color:var(--muted)} .win-meta>*{min-width:0;overflow:hidden;text-overflow:ellipsis} .win-meta>.badge{flex:none} .win[data-state=min] .win-meta{flex:0 1 auto}
+.wsum{display:none;flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.win[data-state=min] .wsum{display:block}
+.win.pair[data-state=min] .win-bar [data-f="hdr"],.win.pair[data-state=min] .win-bar [data-f="upd"]{display:none}
+.win-tools{margin-left:auto;display:inline-flex;align-items:center;gap:6px;flex:none;white-space:nowrap;opacity:.7;transition:opacity .12s} .win-bar:hover .win-tools,.win-bar:focus-within .win-tools{opacity:1}
+.win-tools .link{font-size:12.5px} .win.card .health{margin-left:auto} .win.card .win-tools{margin-left:0}
+.wb{width:28px;height:28px;padding:0;border-radius:8px;background:transparent;color:var(--muted);display:inline-grid;place-items:center;flex:none} .wb:hover{background:var(--hover);color:var(--ink)}
+.wb svg{width:14px;height:14px;stroke:currentColor;stroke-width:2;fill:none;stroke-linecap:round;stroke-linejoin:round;transition:transform .2s var(--ease)}
+.win[data-state=min] .wb[data-w=min] svg{transform:rotate(-90deg)}
+.wb-text{width:auto;padding:0 6px 0 8px;font-size:12.5px;font-weight:600;grid-auto-flow:column;gap:4px} .wb-text[aria-expanded=true] svg{transform:rotate(180deg)} .wb-text[aria-expanded=true]{background:var(--olive-l);color:var(--olive)}
+.win-body{display:grid;grid-template-rows:1fr;transition:grid-template-rows var(--dur) var(--ease)} .win[data-state=min] .win-body{grid-template-rows:0fr}
+.win-inner{min-height:0;overflow:hidden;visibility:visible;transition:visibility 0s} .win[data-state=min] .win-inner{visibility:hidden;transition:visibility 0s var(--dur)}
+.win-pad{padding:12px 18px 16px}
+.fold{display:grid;grid-template-rows:0fr;transition:grid-template-rows var(--dur) var(--ease)} .win[data-details="1"] .fold{grid-template-rows:1fr}
+.fold-inner{min-height:0;overflow:hidden;visibility:hidden;transition:visibility 0s var(--dur)} .win[data-details="1"] .fold-inner{visibility:visible;transition:visibility 0s} .win[data-state=min] .fold-inner{visibility:hidden;transition:visibility 0s var(--dur)} .fold-pad{padding-top:12px}
+@keyframes reveal{0%{box-shadow:0 0 0 0 rgba(194,89,58,.45)}100%{box-shadow:0 0 0 10px rgba(194,89,58,0)}} .win.reveal{animation:reveal .7s ease-out}
+.win.card:not(.offline) [data-a=remove][data-quick]{display:none}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(460px,100%),1fr));gap:16px;padding:0 24px 16px;align-items:start}
+.win.card{container:card / inline-size}   /* the card bar adapts to the card's own width, not the viewport */
+.card.offline{opacity:.72;border-color:var(--k-e0b3aa)}
+.dot{width:11px;height:11px;border-radius:50%;background:var(--k-bbb);display:inline-block;flex:none}
+.dot.on{background:var(--ok)}.dot.standby{background:var(--warn)}.dot.err{background:var(--err)}
+.role-mark{display:none}
+.role-mark.primary,.role-mark.secondary{display:inline-block;background:transparent;color:var(--muted);box-shadow:inset 0 0 0 1px var(--line)}   /* a role, not a state: one neutral look for both — terracotta vs olive read as off/on */
+.role-mark .rm-s{display:none}
+@container card (max-width:519px){.win-bar .role-mark .rm-f{display:none} .win-bar .role-mark .rm-s{display:inline}}   /* narrow card: PRI / SEC (the L/R mark already tells the side; the tooltip spells the role out) */
+/* card sub-line and pair glance lines: one flex row of nowrap items; the separator dot trails its item (never the last one), so a wrapped line never starts with a dot */
+.cardsub{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px} .cardsub .si{white-space:nowrap} .cardsub .src{display:contents}
+.gl{display:flex;flex-wrap:wrap;gap:0 8px} .gl .si{white-space:nowrap}
+.cardsub .si::after,.gl .si::after{content:'·';margin-left:6px} .cardsub .nw::after,.cardsub:has(.hstat:empty) .src .si:last-child::after,.gl .si:last-child::after{content:none}
+.cardsub .si.le::after,.gl .si.le::after{visibility:hidden}   /* the item that ends a visual line (class le, measured by markLineEnds()) hides its dot but keeps its width, so the mark never changes the wrapping it was measured from */
+.cardsub .nw{display:inline-flex;align-items:center;gap:6px}
+.btchip{display:none;font-size:11px;font-weight:700;border-radius:999px;padding:2px 7px;background:var(--k-dfe6f3);color:var(--k-2f4a7a);white-space:nowrap;flex:0 1 auto;min-width:0;max-width:150px;overflow:hidden;text-overflow:ellipsis} .btchip.on{display:inline-block} @container card (max-width:560px){.btchip .bt-n{display:none}}   /* narrow card: just “BT”, the device name lives in the tooltip */ .btchip.pairing{background:var(--k-f3e3b8);color:var(--k-7a5a12)}
+.side-mark{font-family:Caprasimo,Georgia,serif;font-size:15px;color:var(--k-fff);background:var(--olive);border-radius:8px;padding:1px 8px;display:none}
+.side-mark.on{display:inline-block}
+.health{background:var(--olive-l);color:var(--olive);cursor:help}
+.health.play{background:var(--k-dfe9c8);color:var(--k-3f5f1a)}.health.warn{background:var(--k-f3e3b8);color:var(--k-7a5a12)}.health.off{background:var(--k-f6dcd6);color:var(--err)}.health.dim{background:var(--k-eee6d8);color:var(--k-8a7a6a)}
+.health.play::before{content:'';display:inline-block;width:6px;height:6px;border-radius:50%;background:currentColor;margin-right:5px;vertical-align:1px}
+.sub{color:var(--muted);font-size:12.5px;margin:2px 0 10px} .row > .sub{margin:0}   /* a note inside a row sits on the line; as a class rule (not inline) the .ls margin can still move it into the control column */
+/* tab strip: always one line (the eight tabs fit a 460 px card); overflow scrolls sideways without a scrollbar taking height */
+.tabs{display:flex;gap:3px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:8px 0 10px;border-bottom:1px solid var(--line);padding-bottom:8px} .tabs::-webkit-scrollbar{display:none}
+.tabs button{flex:none;background:transparent;color:var(--muted);padding:3px 6px;font-size:12.5px;border-radius:8px}
+.tabs button:hover{background:var(--hover);color:var(--ink)}
+.tabs button.on{background:var(--olive-l);color:var(--olive)} .tabs button.on:hover{background:var(--k-dbe2c4)}
+.sec{display:none}.sec.on{display:block}
+.row{display:flex;align-items:center;gap:8px;margin:7px 0;flex-wrap:wrap}
+.row label{min-width:92px;font-weight:600;font-size:13px}
+/* .grp = label + control(s) + unit that must never be split by a wrap; .grow lets a group with a flexible input take the rest of the line */
+.row .grp{display:inline-flex;align-items:center;gap:8px;white-space:nowrap} .row .grp.grow{flex:1 1 auto;min-width:0} .nw{white-space:nowrap}
+/* aligned control column: a group that shares a line keeps a tight label; an item that starts a wrapped line (class ls, measured by alignRows() — CSS cannot see flex line breaks) takes the row label's column:
+   a labelled group widens its label to 92 px, a badge / unlabelled group / note / checkbox label gets the 100 px (label + gap) margin. Rows without a leading label are left alone. */
+.row > .grp:not(:first-child) > label:first-child,.row > label:not(:first-child):not(.link){min-width:0}
+.row > .grp.ls > label:first-child,.row > label.ls:not(.link){min-width:92px}
+.row > .ls:not(label):not(:has(> label:first-child)),.row > label.link.ls{margin-left:100px} .row > .st.ls{white-space:normal;text-align:left}
+.row.right{justify-content:flex-end}
+[title],[data-tip]{cursor:help}
+button[title],button[data-tip],.health[title],.health[data-tip]{cursor:pointer}
+#tip{position:fixed;z-index:60;max-width:340px;background:var(--k-2b2320);color:var(--k-f5ead8);padding:8px 11px;border-radius:10px;font-size:12.5px;line-height:1.45;box-shadow:0 6px 24px rgba(0,0,0,.28);pointer-events:none;opacity:0;transition:opacity .12s;white-space:pre-line}
+#tip.on{opacity:1}
+.row .val{min-width:36px;text-align:right;font-variant-numeric:tabular-nums}   /* "100" is 27 px; the spare width goes to the slider in a narrow card */
+input[type=range]{flex:1;accent-color:var(--terra);min-width:100px;height:20px}   /* the same 20 px box as .val and the apply badge, so a slider row's items share one top edge; 100 px keeps the badge on the line in a 430 px row */
+.seg{display:inline-flex;border:1.5px solid var(--olive);border-radius:9px;overflow:hidden}
+.seg button{border-radius:0;background:transparent;color:var(--olive);padding:4px 10px;font-size:12.5px}
+.seg button:hover{background:var(--olive-l)}
+.seg button.on{background:var(--olive);color:var(--k-fff)} .seg button.on:hover{background:var(--k-56652e)}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:2px 12px;font-size:12.5px;color:var(--muted);margin:8px 0}
+.kv b{color:var(--ink);font-weight:600;word-break:normal;overflow-wrap:anywhere}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+/* label + chips rows (Modes, Peers, Source, Presets, Scenes, Remote menu): the chip block shrinks onto the label's line and wraps inside it instead of dropping under the label as a whole;
+   the label box is as tall as one .sm chip (12.5 px × 1.4 line-height + 8 px padding + 3 px border) so label and first chip line share the same top */
+.row > label:first-child + .chips{flex:1 1 0;min-width:0}
+.row:has(> label:first-child + .chips){align-items:flex-start} .row > label:first-child:has(+ .chips){display:inline-flex;align-items:center;min-height:calc(12.5px * 1.4 + 11px)}
+.row:has(> label:first-child + .chips) > .st{margin-top:4px}
+h4{font-size:15px;color:var(--terra);margin:12px 0 4px}
+.pad{width:170px;height:170px;border:1.5px solid var(--olive);border-radius:12px;background:var(--k-fff);position:relative;cursor:crosshair;touch-action:none;flex:none}
+.pad canvas{width:100%;height:100%;border-radius:12px}
+.ttbox{flex:1 1 0;min-width:148px} .ttbox .kv{grid-template-columns:1fr;gap:0;margin:0 0 6px} .ttbox .kv b{margin-bottom:3px} .ttbox .st{white-space:normal;text-align:left} .ttbox input[type=number]{padding:6px 4px}   /* 64 px fields: "-0.05" plus the spin button need the width */   /* Beosonic readouts (stacked) and inputs: 148 px shares the line with the 170 px pad inside a 430 px card */
+pre.out{background:var(--k-2b2320);color:var(--k-f5ead8);border-radius:10px;padding:10px;font:12px ui-monospace,Menlo,monospace;max-height:260px;overflow:auto;white-space:pre-wrap;margin:6px 0} pre.out:empty{display:none}
+#log{margin:0;background:var(--k-2b2320);color:var(--k-f5ead8);border-radius:14px;padding:12px 16px;font:12.5px ui-monospace,Menlo,monospace;height:480px;min-height:160px;max-height:80vh;overflow:auto;white-space:pre-wrap;resize:vertical}
+#log .e{color:var(--k-f3a08a)}#log .w{color:var(--k-e7c77a)}#log .g{color:var(--k-b7d48a)} #log:empty::before{content:'Nothing logged yet.';opacity:.6}
+.link{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted)}
+table.t{border-collapse:collapse;font-size:12.5px;width:100%}table.t td{padding:2px 6px;border-bottom:1px solid var(--line);vertical-align:top}table.t td:first-child{color:var(--muted);white-space:nowrap}
+/* ---- apply badges: spinner while sending/verifying, glyph on the outcome */
+.st{display:none}
+.st.pending,.st.ok,.st.fail,.st.sent{display:inline-flex;align-items:center;gap:5px}
+.st.pending{background:var(--k-f3e3b8);color:var(--k-7a5a12)}.st.ok{background:var(--k-dfe9c8);color:var(--k-3f5f1a)}.st.fail{background:var(--k-f6d5cf);color:var(--k-8f2a1c)}.st.sent{background:var(--k-e6ead6);color:var(--k-5a6a30)}
+.st.pending::before{content:'';display:inline-block;width:9px;height:9px;border-radius:50%;border:1.5px solid currentColor;border-right-color:transparent;animation:spin .8s linear infinite;flex:none}
+.st.ok::before{content:'✓'} .st.fail::before{content:'×'} .st.sent::before{content:'•'}
+/* narrow card (two columns at 1000 px, three at 1600): an apply badge must stay on its control's line (Volume: label + slider + value + mute + badge in a 430 px row), so the word the glyph already says is dropped — ✓ 12:34:56 UTC.
+   st() wraps that word in .stw; the full wording stays in the DOM (textContent) and the tooltip carries the read-back detail. Letter-spacing goes too: the row has ~10 px to spare. */
+@container card (max-width:559px){.st{letter-spacing:0} .st.ok .stw{display:none}}
+@keyframes spin{to{transform:rotate(1turn)}}
+.lastchg{font-size:12px;color:var(--muted);margin:0 0 6px}.lastchg b{color:var(--olive)}.lastchg b.bad{color:var(--err)}
+/* ---- stereo pair window */
+.win.pair h3{font-size:16px;color:var(--olive);margin:12px 0 6px}
+.pp-sum{display:grid;grid-template-columns:1fr minmax(220px,280px) 1fr;gap:14px;align-items:start}
+@media (min-width:1400px){.pp-sum{grid-template-columns:1fr minmax(260px,360px) 1fr}}
+.pp-card{background:var(--k-fff);border:1px solid var(--line);border-radius:14px;padding:12px 14px;display:grid;gap:4px;font-size:12.5px;color:var(--muted);align-content:start;min-width:0;container:ppcard / inline-size}
+.pp-card h4{margin:0 0 2px;font-size:17px;color:var(--ink);display:flex;gap:8px;align-items:center;flex-wrap:nowrap} .pp-card b{color:var(--ink);font-weight:600}
+.pp-card h4 .nm{flex:1 1 0;min-width:0;contain:inline-size;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}   /* the status badge stays on the title line; a long name shrinks with an ellipsis (full name in the tooltip). contain: the nowrap name must not widen the card */
+@container ppcard (max-width:360px){.pp-card h4{gap:6px;font-size:16px} .pp-card h4 .role-mark{display:none}}   /* narrow glance card (1000 px viewport): PRI / SEC and a tighter title leave the name its room, like the card bar */
+.pp-link{display:grid;gap:6px;align-content:start;min-width:0;font-size:12.5px;color:var(--muted);text-align:center} .pp-link .q{font-family:Caprasimo,Georgia,serif;font-size:24px}
+.q.excellent{color:var(--k-3f6f1a)}.q.good{color:var(--olive)}.q.fair{color:var(--warn)}.q.poor{color:var(--err)}.q.down{color:var(--err)}
+.sync{display:inline-block;justify-self:center;font-size:11.5px;font-weight:600;padding:2px 9px;border-radius:12px;cursor:help;max-width:100%;white-space:normal;line-height:1.35}   /* never truncated: a long "differs" list wraps inside the chip */
+.sync.ok{background:var(--k-dfe9c8);color:var(--k-3f5f1a)}.sync.warn{background:var(--k-f3e3b8);color:var(--k-7a5a12)}.sync.dim{background:var(--k-eee6d8);color:var(--k-8a7a6a)}
+/* link monitor: four full-width charts under the glance strip (2-minute window at 500 ms, newest sample at the right edge) */
+.pp-mon{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:12px 0 0}
+@media (max-width:1180px){.pp-mon{grid-template-columns:repeat(2,minmax(0,1fr))}} @media (max-width:640px){.pp-mon{grid-template-columns:1fr}}
+.mon{background:var(--k-fff);border:1px solid var(--line);border-radius:12px;padding:8px 10px 6px;min-width:0}
+.mon-h{display:flex;gap:8px;align-items:baseline;font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden} .mon-h b{font-size:15px;color:var(--ink);font-variant-numeric:tabular-nums} .mon-h .mm{margin-left:auto;font-size:11px;font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis}
+.mon-c{position:relative;height:88px;margin-top:4px;border-radius:6px;overflow:hidden;background:var(--k-fffaf0)} .mon-c svg{display:block;width:100%;height:100%}
+.mon-c .ax{position:absolute;font-size:10px;line-height:1;color:var(--muted);background:rgba(255,250,240,.85);padding:1px 3px;border-radius:3px;pointer-events:none;font-variant-numeric:tabular-nums} .mon-c .ax.tl{top:3px;left:3px} .mon-c .ax.bl{bottom:3px;left:3px} .mon-c .ax.br{bottom:3px;right:3px}
+.pp-pad .pad{width:150px;height:150px}
+/* room compensation curves (measured / reference / correction) */
+.rcchart{margin:6px 0 2px} .rcchart svg{display:block;width:100%;height:auto;background:var(--k-fffaf0);border:1px solid var(--line);border-radius:10px} .rcleg{display:flex;gap:14px;flex-wrap:wrap;font-size:11.5px;color:var(--muted);margin:4px 0 0} .rcleg i{display:inline-block;width:14px;height:3px;border-radius:2px;vertical-align:middle;margin-right:5px}
+/* network scan: phase line, progress bar, one cell per address */
+#scanprog{display:grid;gap:8px;margin:0 0 12px} .pbar{height:10px;border-radius:6px;background:var(--k-efe3cd);overflow:hidden} .pbar i{display:block;height:100%;background:var(--olive);width:0;transition:width .15s linear} .pbar.busy i{background:linear-gradient(90deg,var(--olive),var(--k-9fb05a),var(--olive));background-size:200% 100%;animation:pbar 1.2s linear infinite} @keyframes pbar{to{background-position:-200% 0}}
+.scangrid{display:grid;gap:3px 10px;align-items:center;grid-template-columns:max-content max-content max-content;overflow-x:auto;padding-bottom:4px} .scangrid .rl{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap} .scangrid .rr{display:grid;grid-template-columns:repeat(64,12px);gap:2px} .scangrid .rf{font-size:11px;color:var(--ink);white-space:nowrap} .scangrid .rf b{color:var(--terra)} .scangrid i{display:block;width:12px;height:12px;border-radius:3px;background:var(--k-e4d8c0)} .scangrid i.no{background:var(--k-f7f0e2)} .scangrid i.open{background:var(--olive)} .scangrid i.bo{background:var(--terra)} .scangrid i.other{background:var(--k-b9b08c)} .scangrid i.silent{background:var(--k-e0a48c)}
+.scanleg{display:flex;gap:12px;flex-wrap:wrap;font-size:11.5px;color:var(--muted)} .scanleg i{display:inline-block;width:10px;height:10px;border-radius:2px;vertical-align:-1px;margin-right:4px}
+.stamp.pending{background:var(--k-f3e3b8)} .stamp.other{opacity:.7} .stamp.silent{background:var(--k-f6e0d5)}
+/* remote menu: one line per folder */
+.rmgrp{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:2px 0} .rmgrp .rml{font-size:11.5px;font-weight:600;color:var(--olive);min-width:64px}
+.modenote{background:var(--olive-l);border-radius:10px;padding:8px 10px;font-size:12.5px;color:var(--ink);margin:0 0 8px} .modenote i{font-style:italic}
+.chips button.sys{border-style:dashed}
+.pp-details{display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px} .pp-spk{background:var(--k-fff);border:1px solid var(--line);border-radius:14px;padding:12px 14px;min-width:0}
+.pp-spk h4{font-size:17px;color:var(--ink);display:flex;gap:8px;align-items:center;margin:0 0 6px;flex-wrap:wrap}
+.pp-kv{display:grid;grid-template-columns:auto 1fr;gap:1px 10px;font-size:12px;color:var(--muted)}.pp-kv b{color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums;word-break:normal;overflow-wrap:anywhere}
+.pp-kv .kv-h{grid-column:1/-1;font:600 11px/1 Figtree,sans-serif;letter-spacing:.06em;text-transform:uppercase;color:var(--olive);padding:10px 0 3px;border-bottom:1px solid var(--line)} .pp-kv .kv-h:first-child{padding-top:0}
+.pp-events{background:var(--k-2b2320);color:var(--k-f5ead8);border-radius:10px;padding:8px 12px;font:12px ui-monospace,Menlo,monospace;max-height:150px;overflow:auto;white-space:pre-wrap}
+.pp-events .w{color:var(--k-e7c77a)}.pp-events .e{color:var(--k-f3a08a)}.pp-events .g{color:var(--k-b7d48a)}
+@media (max-width:1428px){.pp-details{grid-template-columns:1fr 1fr}.pp-details .pp-linkkv{grid-column:1/-1;order:2}}
+@media (max-width:950px){.pp-details{grid-template-columns:1fr}}
+@media (max-width:900px){.pp-sum{grid-template-columns:1fr}.win{margin:0 12px 14px}.grid{padding:0 12px 14px}header#top{padding:10px 12px 6px}}
+#scanres{display:flex;gap:10px;flex-wrap:wrap}
+/* ---- pairing notice, wizard modal */
+#banner{border:1.5px solid var(--olive)} #banner.suggest{border-color:var(--terra)}
+.banner{display:flex;gap:12px;align-items:center;flex-wrap:wrap} .banner b{color:var(--olive)}
+.modal{position:fixed;inset:0;background:rgba(43,35,32,.55);display:none;align-items:flex-start;justify-content:center;padding:calc(var(--hdr-h) + 16px) 16px 40px;overflow:auto;z-index:10}
+.modal.on{display:flex}
+.wiz{background:var(--card);border-radius:18px;padding:0 0 22px;width:min(720px,100%);box-shadow:0 10px 40px rgba(0,0,0,.25)}
+.wiz .win-bar{cursor:default} .wiz .win-bar h2{font-size:24px;line-height:1.2;margin:0;color:var(--terra)}   /* 28.8 px line box + 5+5 px padding + 1 px border stays under the 44 px bar cap */ .wiz #wizbody{padding:14px 26px 0}
+.steps{display:flex;gap:6px;flex-wrap:wrap}
+.steps span{font-size:12px;border-radius:999px;padding:3px 10px;background:var(--olive-l);color:var(--muted)}
+.steps span.on{background:var(--olive);color:var(--k-fff)}.steps span.done{background:var(--k-dfe9c8);color:var(--k-3f5f1a)}
+.big{font-size:17px;padding:12px 20px}
+.plan{font-size:13.5px;line-height:1.6}
+.plan li b{color:var(--ink)}
+.wiz details{margin:4px 0 12px} .wiz summary{cursor:pointer;color:var(--muted);font-size:13px;user-select:none} .wiz .lead{font-size:16px;margin:4px 0 6px}
+.prog div{font-size:13px;margin:3px 0;display:flex;gap:8px;align-items:center}.prog .ok{color:var(--ok)}.prog .bad{color:var(--err)}.prog .run{color:var(--warn)}
+.prog div::before{content:'';width:12px;flex:none;text-align:center} .prog .ok::before{content:'✓'} .prog .bad::before{content:'×'}
+.prog .run::before{content:'';width:9px;height:9px;border-radius:50%;border:1.5px solid currentColor;border-right-color:transparent;animation:spin .8s linear infinite}
+.side{display:inline-block;min-width:150px;padding:14px;border-radius:14px;background:var(--k-fff);border:1.5px solid var(--line);text-align:center}
+.side b{display:block;font-size:18px;color:var(--terra)}
+@media (prefers-reduced-motion:reduce){.win-body,.win-inner,.fold,.fold-inner,.wb svg{transition:none!important}.win.reveal,.st.pending::before,.prog .run::before{animation:none!important}}
+/* dark: the same names, the night values */

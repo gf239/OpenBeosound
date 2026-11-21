@@ -1,0 +1,59 @@
+#!/bin/bash
+# Builds a signed release: the app, its zip, and appcast.json for the in-app updater.
+#
+#   RELEASE_KEY=~/.openbeosound/release.key scripts/release.sh
+#
+# Environment:
+#   RELEASE_KEY     private Ed25519 key from `swift scripts/release-key.swift generate` (required)
+#   UPDATE_FEED     feed URL built into the app (default: this repository's latest GitHub release)
+#   SIGN_IDENTITY   codesign identity, e.g. "Developer ID Application: …" (default: ad-hoc)
+#
+# Output in .build/release/: OpenBeosound-<version>.zip and appcast.json. Upload both to the GitHub
+# release for v<version>. Nothing is uploaded by this script.
+set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT"
+
+: "${RELEASE_KEY:?set RELEASE_KEY to the private key file}"
+VERSION="$(tr -d '[:space:]' < VERSION)"
+
+if [ -z "${UPDATE_FEED:-}" ]; then
+  REMOTE="$(git remote get-url origin 2>/dev/null || true)"
+  SLUG="$(printf '%s' "$REMOTE" | sed -E 's#^(git@github\.com:|https://github\.com/)##; s#\.git$##')"
+  [ -n "$SLUG" ] && [ "$SLUG" != "$REMOTE" ] || { echo "set UPDATE_FEED, or add a GitHub origin remote" >&2; exit 1; }
+  UPDATE_FEED="https://github.com/$SLUG/releases/latest/download/appcast.json"
+fi
+UPDATE_PUBLIC_KEY="$(swift scripts/release-key.swift public "$RELEASE_KEY")"
+export UPDATE_FEED UPDATE_PUBLIC_KEY
+
+git diff --quiet HEAD || { echo "the working tree has uncommitted changes; commit them first" >&2; exit 1; }
+scripts/build-app.sh --zip
+
+OUT="$ROOT/.build/release"
+mkdir -p "$OUT"
+ZIP="$OUT/OpenBeosound-$VERSION.zip"
+mv ".build/app/OpenBeosound-$VERSION.zip" "$ZIP"
+SIGNATURE="$(swift scripts/release-key.swift sign "$RELEASE_KEY" "$ZIP")"
+BUILD_NUM="$(git rev-list --count HEAD)"
+
+# Release notes for exactly this version, from CHANGELOG.md.
+NOTES="$(awk -v v="## $VERSION" 'index($0, v)==1 {on=1; next} /^## / {on=0} on' CHANGELOG.md | sed '/^$/d')"
+
+python3 -I - "$OUT/appcast.json" "$VERSION" "$BUILD_NUM" "$(basename "$ZIP")" "$SIGNATURE" "$NOTES" <<'PY'
+import json, sys, datetime
+path, version, build, url, signature, notes = sys.argv[1:7]
+feed = {
+    "version": version,
+    "build": int(build),
+    "notes": notes,
+    "url": url,
+    "signature": signature,
+    "published": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    "minimumSystemVersion": "14.0",
+}
+with open(path, "w") as f:
+    json.dump(feed, f, indent=2)
+    f.write("\n")
+PY
+echo "release files in $OUT:"
+ls -l "$OUT"
