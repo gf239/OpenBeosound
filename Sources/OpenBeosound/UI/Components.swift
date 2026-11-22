@@ -40,6 +40,9 @@ enum ApplyState: Equatable {
     case sent(Date)
     case failed(String)
 
+    /// A write is on its way and has no result yet.
+    var inProgress: Bool { self == .sending || self == .verifying }
+
     var text: String {
         switch self {
         case .idle:            return ""

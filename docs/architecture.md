@@ -18,10 +18,11 @@ third-party code. It talks to the speakers over their local HTTP API (see [mozar
 ```
                   ┌──────────────── OpenBeosound.app ────────────────┐
  WKWebView ──────▶│ panel listener, 127.0.0.1:<port>                  │──▶ speakers, port 80 (REST)
- (web/)           │   PanelAuth → PanelBridge: page, /p/ proxy,       │──▶ speakers, port 9339 (WebSocket)
-                  │   /ws/ bridge, /scan/stream, /say, /info          │
+ (web/)           │   PanelAuth → PanelBridge: /session, page, /p/    │──▶ speakers, port 9339 (WebSocket)
+                  │   proxy, /ws/ bridge, /scan/stream, /say, /info,  │
+                  │   /media/recent                                   │
  speakers ───────▶│ test-sound listener, LAN, port 8790               │
- (fetch clips)    │   MediaBridge: GET /static/*.wav only             │
+ (fetch clips)    │   MediaBridge: GET and HEAD /static/*.wav only    │
                   │                                                   │
                   │ PairModel ── SpeakerAPI ────────────────────────────┼─▶ speakers
                   │ Scanner, MediaKit, Updater, Uninstaller            │
@@ -33,6 +34,7 @@ The test-sound listener exists because the speakers download clips themselves: `
 
 The panel listener takes any free port at first launch and asks for the same one afterwards: the page keeps its
 saved speakers and layout in the web view's storage, which belongs to the origin, port included.
+If that port is taken, the panel runs on another one for that launch, without its saved data; the remembered port is kept.
 
 ## Security model
 

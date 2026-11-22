@@ -155,10 +155,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             bridge.auth.port = panelPort
             panelServer = panel
-            if remembered != 0, panelPort != remembered {
+            if remembered == 0 {
+                settings.panelPort = Int(panelPort)
+            } else if panelPort != remembered {
+                // The remembered port stays saved: the panel's data lives under it, and the port is
+                // most likely held by a second copy of the app that will be gone at the next launch.
                 AppLog.shared.add("panel port \(remembered) is in use; the full panel starts without its saved speakers and layout this time", .warn)
             }
-            if settings.panelPort != Int(panelPort) { settings.panelPort = Int(panelPort) }
             AppLog.shared.add("panel listener on 127.0.0.1:\(panelPort)", .info)
             break
         }

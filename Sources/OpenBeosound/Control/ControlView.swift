@@ -29,7 +29,11 @@ struct ControlView: View {
     private var lead: PairModel.Speaker? { model.primary ?? model.speakers.first }
 
     /// The mode the user just tapped, shown active at once while its write is being verified.
+    // What the user just picked. Each is shown only while its own write is under way, so the control
+    // does not jump back to the old value before the speaker has answered.
     @State private var pendingMode: Int?
+    @State private var pendingDirectivity: String?
+    @State private var pendingLoudness: Bool?
 
     var body: some View {
         // Always scrollable, including in the popover: a popover that sizes itself to its content
@@ -236,6 +240,7 @@ struct ControlView: View {
             VStack(alignment: .leading, spacing: gap) {
                 HStack(alignment: .top, spacing: 12) {
                     TonePad(x: lead?.toneX ?? 0, y: lead?.toneY ?? 0, size: padSize,
+                            badge: applyState("tone"),
                             onCommit: { x, y in model.setTone(x: x, y: y) })
                     VStack(alignment: .leading, spacing: 6) {
                         label("Beosonic")
@@ -274,9 +279,13 @@ struct ControlView: View {
 
     private var directivity: Binding<String> {
         Binding(
-            get: { lead?.directivity ?? "narrow" },        // matches PairModel.Speaker's own default
+            get: {
+                if applyState("directivity").inProgress, let pendingDirectivity { return pendingDirectivity }
+                return lead?.directivity ?? "narrow"       // matches PairModel.Speaker's own default
+            },
             set: { new in
                 guard new != (lead?.directivity ?? "narrow") else { return }
+                pendingDirectivity = new
                 model.setDirectivity(new)
             }
         )
@@ -284,9 +293,13 @@ struct ControlView: View {
 
     private var loudness: Binding<Bool> {
         Binding(
-            get: { lead?.loudness ?? false },
+            get: {
+                if applyState("loudness").inProgress, let pendingLoudness { return pendingLoudness }
+                return lead?.loudness ?? false
+            },
             set: { new in
                 guard new != (lead?.loudness ?? false) else { return }
+                pendingLoudness = new
                 model.setLoudness(new)
             }
         )
@@ -320,7 +333,8 @@ struct ControlView: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
                         ForEach(modeChips) { chip in
-                            let active = chip.id == (pendingMode ?? model.activeModeID)
+                            let shownMode = applyState("mode").inProgress ? pendingMode ?? model.activeModeID : model.activeModeID
+                            let active = chip.id == shownMode
                             Button {
                                 pendingMode = chip.id
                                 model.activateMode(chip.id)
@@ -344,13 +358,6 @@ struct ControlView: View {
                     .padding(.vertical, 1)
                 }
                 ApplyBadge(state: applyState("mode"))
-            }
-        }
-        // Once the write settles, either way, or Reset clears it, model.activeModeID decides again.
-        .onChange(of: model.apply["mode"]) { _, state in
-            switch state {
-            case .applied, .failed, nil: pendingMode = nil
-            default: break
             }
         }
     }

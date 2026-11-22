@@ -51,6 +51,10 @@ final class PairModel: ObservableObject {
     /// The most recent write task per control. A newer write to the same control cancels the one in
     /// flight, so a late result of the older write cannot repaint the badge.
     private var inflight: [String: Task<Void, Never>] = [:]
+    /// The write started last per badge. Two controls can share a badge (volume and mute); only the
+    /// newest write paints it, so an older one finishing late cannot replace its result.
+    private var latestWrite: [String: Int] = [:]
+    private var writeSerial = 0
     /// Bases discovered through a primary's proxy; they are not saved to Settings because they only
     /// exist while the pair does.
     private var proxyBases: [String] = []
@@ -92,12 +96,16 @@ final class PairModel: ObservableObject {
     /// post-write refresh all call this independently): without this guard, two probe rounds in flight
     /// at once race on `speakers`/`proxyBases`/`pairName`, and whichever happens to finish last wins —
     /// even when it started first and is answering with older data.
+    ///
+    /// Each pass runs in a task of its own: a caller that is cancelled while it waits (a write that a
+    /// newer one or Reset replaced, the polling loop at quit) must not cancel the probes with it,
+    /// or every speaker would be marked offline until the next poll.
     private func refresh() async {
         if refreshing { refreshAgain = true; return }
         refreshing = true
         repeat {
             refreshAgain = false
-            await performRefresh()
+            await Task { await self.performRefresh() }.value
         } while refreshAgain
         refreshing = false
     }
@@ -126,8 +134,8 @@ final class PairModel: ObservableObject {
         let anyOnline = found.contains { $0.online }
         let slow = tick % 4 == 1 || (anyOnline && !topologyFresh)
         if slow {
-            await readTopology(into: &found)
             topologyFresh = anyOnline
+            await readTopology(into: &found)     // clears the flag again when it finds a new secondary
         } else {
             carryTopology(into: &found)
         }
@@ -380,6 +388,9 @@ final class PairModel: ObservableObject {
         let badge = badge ?? key
         inflight[key]?.cancel()          // the newest value of this control is the one that counts
         let generation = RequestRegistry.shared.generation
+        writeSerial += 1
+        let serial = writeSerial
+        latestWrite[badge] = serial
         apply[badge] = .sending
         let task = Task { [weak self] in
             guard let self else { return }
@@ -387,7 +398,9 @@ final class PairModel: ObservableObject {
                                                   body: body, expected: expected, readBack: readBack)
             guard !Task.isCancelled, generation == RequestRegistry.shared.generation else { return }
             if failure == nil { verified?() }
-            self.apply[badge] = failure.map { ApplyState.failed($0) } ?? .applied(Date())
+            if self.latestWrite[badge] == serial {
+                self.apply[badge] = failure.map { ApplyState.failed($0) } ?? .applied(Date())
+            }
             if failure == nil { await self.refresh() }
         }
         keep(task, for: key)
@@ -406,6 +419,12 @@ final class PairModel: ObservableObject {
         return pick(st)
     }
 
+    /// Puts a value the speakers have just reported back into the model, so a control shows it at
+    /// once instead of the old value until the next poll.
+    private func patch(_ bases: [String], _ change: (inout Speaker) -> Void) {
+        for i in speakers.indices where bases.contains(speakers[i].base) { change(&speakers[i]) }
+    }
+
     private func adjustment(_ name: String) -> (String) async throws -> Int? {
         { base in
             let v = try await self.readState(base) { st in
@@ -420,7 +439,8 @@ final class PairModel: ObservableObject {
     func setVolume(_ v: Int) {
         guard let p = primary else { apply["volume"] = .failed("no speaker is reachable"); return }
         write(key: "volume", base: p.base, method: "PUT", path: "sound/volume/level",
-              body: ["level": v], expected: v) { base in
+              body: ["level": v], expected: v,
+              verified: { [weak self] in self?.patch([p.base]) { $0.volume = v } }) { base in
             try await self.readState(base) { st in
                 ((st["volume"] as? [String: Any])?["level"] as? [String: Any])?["level"]
             } as? Int
@@ -432,18 +452,24 @@ final class PairModel: ObservableObject {
         guard let p = primary else { apply["volume"] = .failed("no speaker is reachable"); return }
         let want = !p.muted
         write(key: "mute", badge: "volume", base: p.base, method: "PUT", path: "sound/volume/mute",
-              body: ["muted": want], expected: want) { base in
+              body: ["muted": want], expected: want,
+              verified: { [weak self] in self?.patch([p.base]) { $0.muted = want } }) { base in
             try await self.readState(base) { st in
                 ((st["volume"] as? [String: Any])?["muted"] as? [String: Any])?["muted"]
             } as? Bool
         }
     }
 
-    func setBass(_ v: Int) { onBoth(key: "bass", path: "sound/settings/adjustments/bass", value: v, read: adjustment("bass")) }
-    func setTreble(_ v: Int) { onBoth(key: "treble", path: "sound/settings/adjustments/treble", value: v, read: adjustment("treble")) }
+    func setBass(_ v: Int) {
+        onBoth(key: "bass", path: "sound/settings/adjustments/bass", value: v, patch: { $0.bass = v }, read: adjustment("bass"))
+    }
+    func setTreble(_ v: Int) {
+        onBoth(key: "treble", path: "sound/settings/adjustments/treble", value: v, patch: { $0.treble = v }, read: adjustment("treble"))
+    }
 
     func setDirectivity(_ v: String) {
-        onBoth(key: "directivity", path: "sound/settings/adjustments/directivity", value: v) { base in
+        onBoth(key: "directivity", path: "sound/settings/adjustments/directivity", value: v,
+               patch: { $0.directivity = v }) { base in
             try await self.readState(base) { st in
                 ((st["soundSettings"] as? [String: Any])?["adjustments"] as? [String: Any])?["directivity"]
             } as? String
@@ -451,7 +477,8 @@ final class PairModel: ObservableObject {
     }
 
     func setLoudness(_ on: Bool) {
-        onBoth(key: "loudness", path: "sound/settings/adjustments/loudness", value: on) { base in
+        onBoth(key: "loudness", path: "sound/settings/adjustments/loudness", value: on,
+               patch: { $0.loudness = on }) { base in
             try await self.readState(base) { st in
                 ((st["soundSettings"] as? [String: Any])?["adjustments"] as? [String: Any])?["loudness"]
             } as? Bool
@@ -489,6 +516,7 @@ final class PairModel: ObservableObject {
                 if let failure { failures.append("\(speaker.name): \(failure)") }
             }
             guard !Task.isCancelled, generation == RequestRegistry.shared.generation else { return }
+            if failures.isEmpty { self.patch(targets.map(\.base)) { $0.toneX = rx; $0.toneY = ry } }
             self.apply["tone"] = failures.isEmpty ? .applied(Date()) : .failed(failures.joined(separator: " · "))
             if failures.isEmpty { await self.refresh() }
         }
@@ -498,6 +526,7 @@ final class PairModel: ObservableObject {
     /// One write applied to every online speaker, reported under a single badge.
     /// A failure anywhere is a failure: the badge never says "applied" while one speaker refused.
     private func onBoth<T: Equatable>(key: String, path: String, value: T,
+                                      patch change: @escaping (inout Speaker) -> Void,
                                       read: @escaping (String) async throws -> T?) {
         let targets = speakers.filter(\.online)
         guard !targets.isEmpty else {
@@ -517,6 +546,7 @@ final class PairModel: ObservableObject {
                 if let failure { failures.append("\(speaker.name): \(failure)") }
             }
             guard !Task.isCancelled, generation == RequestRegistry.shared.generation else { return }
+            if failures.isEmpty { self.patch(targets.map(\.base), change) }
             self.apply[key] = failures.isEmpty ? .applied(Date()) : .failed(failures.joined(separator: " · "))
             if failures.isEmpty { await self.refresh() }
         }

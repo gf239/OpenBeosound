@@ -181,4 +181,8 @@ final class Settings: ObservableObject {
 /// hop actors to learn which voice to use.
 enum Prefs {
     static var speechVoice: String { UserDefaults.standard.string(forKey: "speechVoice") ?? "Samantha" }
+    static var testVolume: Int {
+        let d = UserDefaults.standard
+        return d.object(forKey: "testVolume") == nil ? 50 : max(0, min(100, d.integer(forKey: "testVolume")))
+    }
 }

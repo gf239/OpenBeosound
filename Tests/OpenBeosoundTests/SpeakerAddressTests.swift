@@ -29,8 +29,11 @@ import Testing
 
     @Test(arguments: ["8.8.8.0/24", "1.1.1.1/32", "192.167.255.0/23", "172.32.0.0/24", "127.0.0.0/24"])
     func scanRefusesPublicRanges(_ cidr: String) async {
-        await #expect(throws: Scanner.Failure.self) {
+        await #expect {
             try await Scanner.scan(cidr: cidr) { _ in Issue.record("a sweep of \(cidr) started") }
+        } throws: { error in
+            if case Scanner.Failure.notPrivate = error { return true }
+            return false
         }
     }
 }

@@ -1,8 +1,9 @@
 import Foundation
 import SwiftUI
 
-/// A slider whose knob follows the speaker except while the user is holding it: the draft lives
-/// here, the write happens on release, and the model's value takes over again as soon as it lands.
+/// A slider whose knob follows the speaker except while the user is holding it and while the write
+/// that followed is under way: the draft lives here, the write happens on release, and the model's
+/// value takes over again when the write has a result.
 @MainActor
 struct DraftSliderRow<Trailing: View>: View {
     let title: String
@@ -34,7 +35,13 @@ struct DraftSliderRow<Trailing: View>: View {
         self.trailing = trailing
     }
 
-    private var shown: Double { draft ?? value }
+    /// A keyboard nudge waiting out its debounce counts as holding the knob.
+    @State private var nudging = false
+
+    private var shown: Double {
+        guard let draft else { return value }
+        return dragging || nudging || badge.inProgress ? draft : value
+    }
 
     private var binding: Binding<Double> {
         Binding(
@@ -45,11 +52,12 @@ struct DraftSliderRow<Trailing: View>: View {
                 // a held arrow key would otherwise start a verified write, with its read-back, per step.
                 if !dragging {
                     pendingCommit?.cancel()
+                    nudging = true
                     pendingCommit = Task {
                         try? await Task.sleep(nanoseconds: 300_000_000)
                         guard !Task.isCancelled else { return }
-                        draft = nil
-                        if new != value { onCommit(new) }
+                        nudging = false
+                        if new != value { onCommit(new) } else { draft = nil }
                     }
                 }
             }
@@ -78,18 +86,23 @@ struct DraftSliderRow<Trailing: View>: View {
                 SnappingSlider(value: binding, range: range, step: step, onEditingChanged: { editing in
                     if editing {
                         pendingCommit?.cancel()      // an actual drag supersedes any debounced nudge
+                        nudging = false
                         dragging = true
                         if draft == nil { draft = value }
                     } else {
                         dragging = false
-                        let pending = draft
-                        draft = nil
-                        if let pending = pending, pending != value { onCommit(pending) }
+                        // The draft stays while the write runs (see `shown`), so the knob does not
+                        // jump back to the old value until the speaker has answered.
+                        if let pending = draft, pending != value { onCommit(pending) } else { draft = nil }
                     }
                 })
                 .tint(Theme.terra)
                 .accessibilityLabel(title)
             }
+        }
+        // The write has a result: the model's value is the truth again.
+        .onChange(of: badge) { _, state in
+            if !state.inProgress, !dragging, !nudging { draft = nil }
         }
     }
 }

@@ -2,9 +2,9 @@
 'use strict';
 
 // ---------- pairing wizard ----------
-const wiz = { a:null, b:null, sideA:null, base:'Beolab 8', vol:TEST_VOL, step:1, abort:false, running:false, opener:null };
+const wiz = { a:null, b:null, sideA:null, base:'Beolab 8', vol:50, step:1, abort:false, running:false, opener:null };
 async function openWizard(preselect){
-  wiz.step = 1; wiz.sideA = null; wiz.opener = document.activeElement; $$('section.win, #grid').forEach(el => el.inert = true);   // Tab stays inside the modal (the header remains reachable)
+  wiz.step = 1; wiz.sideA = null; wiz.vol = Math.min(60, Math.max(5, testVol())); wiz.opener = document.activeElement; $$('section.win, #grid').forEach(el => el.inert = true);   // Tab stays inside the modal (the header remains reachable)
   $('#wiz').classList.add('on'); wizSteps(); $('#wizbody').innerHTML = '<p class="sub">Checking the speakers…</p>';
   // The association cached at load can be minutes old. Read it fresh, or the wizard offers a speaker that is still (half) paired
   // and posts a second association against it.
@@ -82,10 +82,12 @@ function wizClose(){ if(wiz.running){ if(!confirm('Pairing is in progress. Cance
 function wizSteps(){ $$('#wiz .steps span').forEach(s => { const n = +s.dataset.step; s.className = n===wiz.step? 'on' : n<wiz.step? 'done' : ''; }); }
 // Test sound: a clip the speaker fetches from this Mac. There is no fallback to the speaker's own
 // text-to-speech, because B&O renders that online.
+// The clip for one speaker and the words that describe it: spoken when that clip exists, beeps otherwise.
+function wizClip(letter){ const l = letter.toLowerCase(), spoken = `speaker-${l}.wav`;
+  return (INFO.media_files||[]).includes(spoken)? { file:spoken, what:`“This is speaker ${letter}”` } : { file:`beep-${l}.wav`, what: letter==='A'? 'one beep' : letter==='B'? 'two beeps' : 'three beeps' }; }
 async function say(sp, letter){
   if(!INFO.media_base) throw new Error('the test-sound listener is off — see the app’s Settings › Sound tests');
-  const has = f => (INFO.media_files||[]).includes(f); const spoken = letter==='A'? 'speaker-a.wav' : letter==='B'? 'speaker-b.wav' : 'speaker-c.wav'; const file = has(spoken)? spoken : (letter==='A'? 'beep-a.wav' : letter==='B'? 'beep-b.wav' : 'beep-c.wav');
-  return api(sp.base, 'POST', 'overlay/play', { uri:{ location:`${INFO.media_base}/${file}` }, volumeAbsolute: wiz.vol }, 30000);
+  return api(sp.base, 'POST', 'overlay/play', { uri:{ location:`${INFO.media_base}/${wizClip(letter).file}` }, volumeAbsolute: wiz.vol }, 30000);
 }
 function renderWiz(){
   wizSteps(); const body = $('#wizbody'); const cands = standaloneOnline(); scheduleAlign();
@@ -101,19 +103,19 @@ function renderWiz(){
       <div class="row"><label>Pair name</label><input type="text" id="wname" value="${esc(wiz.base)}" style="width:200px"> <span class="sub">speakers become “${esc(wiz.base)} Left” and “${esc(wiz.base)} Right”</span></div>
       <div class="row"><label>Test volume</label><input type="number" id="wvol" min="5" max="60" value="${wiz.vol}"></div>
       <div class="row"><button class="big" id="wnext">Play test on A →</button><button class="ghost" onclick="wizClose()">Cancel</button></div>`;
-    $('#wnext').onclick = async () => { wiz.a = speakers.get($('#wa').value); wiz.b = speakers.get($('#wb').value); wiz.base = $('#wname').value.trim() || 'Beolab 8'; const vi = $('#wvol'); wiz.vol = Math.min(+vi.max, Math.max(+vi.min, +vi.value || TEST_VOL));
+    $('#wnext').onclick = async () => { wiz.a = speakers.get($('#wa').value); wiz.b = speakers.get($('#wb').value); wiz.base = $('#wname').value.trim() || 'Beolab 8'; const vi = $('#wvol'); wiz.vol = Math.min(+vi.max, Math.max(+vi.min, +vi.value || testVol()));
       if(wiz.a===wiz.b){ alert('Pick two different speakers'); return; } wiz.step = 2; renderWiz(); };
   } else if(wiz.step===2 || wiz.step===3){
     const sp = wiz.step===2? wiz.a : wiz.b, other = wiz.step===2? wiz.b : wiz.a, letter = wiz.step===2? 'A' : 'B';
     const guess = wiz.step===3 ? (wiz.sideA==='left'? 'right' : 'left') : null;
-    body.innerHTML = `<p>Playing on <b>${esc(sp.name)}</b> (${esc(sp.ip)}): ${(INFO.media_files||[]).includes('speaker-a.wav')? `<b>“This is speaker ${letter}”</b>` : (letter==='A'? '<b>one beep</b>' : '<b>two beeps</b>')}${guess? ` Since A is ${wiz.sideA}, B should be the <b>${guess}</b> one — confirm what you hear.` : ' Which side is it on, as you face the speakers?'}</p>
+    body.innerHTML = `<p>Playing on <b>${esc(sp.name)}</b> (${esc(sp.ip)}): <b>${wizClip(letter).what}</b>${guess? ` Since A is ${wiz.sideA}, B should be the <b>${guess}</b> one — confirm what you hear.` : ' Which side is it on, as you face the speakers?'}</p>
       <div class="row"><span id="wsay" class="st pending" style="display:inline">sending test sound…</span><button class="sm ghost" id="wagain">Play again</button></div>
       <div class="row" style="gap:16px;margin-top:14px">
         <button class="side" data-side="left"><b>◀ LEFT</b>this one is on the left</button>
         <button class="side" data-side="right"><b>RIGHT ▶</b>this one is on the right</button>
         <button class="ghost" id="wback">← Back</button></div>`;
     const play = async () => { const s = $('#wsay'); s.className = 'st pending'; s.dataset.since = Date.now(); s.dataset.base = 'sending test sound…'; s.textContent = 'sending test sound…';
-      try { await say(sp, letter); s.className = 'st ok'; s.textContent = `${(INFO.media_files||[]).includes('speaker-a.wav')? `“This is speaker ${letter}”` : (letter==='A'?'one beep':'two beeps')} sent at ${hms()} — listen`; }
+      try { await say(sp, letter); s.className = 'st ok'; s.textContent = `${wizClip(letter).what} sent at ${hms()} — listen`; }
       catch(e){ s.className = 'st fail'; s.textContent = 'test sound failed: '+e.message; } };
     play(); $('#wagain').onclick = play; $('#wback').onclick = () => { wiz.step--; renderWiz(); };
     $$('[data-side]', body).forEach(b => b.onclick = () => { const side = b.dataset.side;

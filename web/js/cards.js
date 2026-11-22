@@ -67,11 +67,13 @@ function orderCards(){
 }
 function refreshAll(){ speakers.forEach(s => s.refetch()); }
 function persist(){ store.set([...speakers.keys()].filter(b => !b.includes('/proxy/'))); updateSetupSum(); $('#setuphint').hidden = speakers.size > 0; }
-// A base is an IPv4 address, or one with the proxy path of a paired secondary; anything else is refused here, as the app would refuse it.
+// A base is an IPv4 address on a private or link-local network, or one with the proxy path of a paired secondary. The app
+// talks to nothing else (SpeakerAPI.isSpeakerAddress), so anything else is refused here, where the reason can be shown.
+const PRIVATE_RE = /^(10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.)/;
 const BASE_RE = /^((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\/proxy\/[A-Za-z0-9_-]{1,64})?$/;
 // opts.reveal: only the Add button and a scan chip scroll the new card into view; startup and discoverSecondaries() add silently
 function addSpeaker(base, opts={}){ base = String(base).trim().replace(/^https?:\/\//i,'').replace(/\/+$/,''); if(!base || speakers.has(base)) return speakers.get(base);
-  if(!BASE_RE.test(base)){ log(`not a speaker address: ${base}`, 'e'); return undefined; } const s = new Speaker(base); speakers.set(base, s); persist(); dockRender(); s.check(); if(opts.reveal) setWin('spk:'+base, 'open', { user:false, reveal:true }); return s; }
+  if(!BASE_RE.test(base) || !PRIVATE_RE.test(base)){ log(`not a speaker address: ${base}`, 'e'); return undefined; } const s = new Speaker(base); speakers.set(base, s); persist(); dockRender(); s.check(); if(opts.reveal) setWin('spk:'+base, 'open', { user:false, reveal:true }); return s; }
 function removeSpeaker(base){
   // A paired secondary is reached through its primary, so forgetting the primary forgets it too.
   const doomed = [base, ...[...speakers.values()].filter(s => s.via && s.via===speakers.get(base)?.ip && s.base!==base).map(s => s.base)];
@@ -83,7 +85,7 @@ const isCurrent = sp => speakers.get(sp.base)===sp;
 setInterval(() => speakers.forEach(s => s.check()), 5000);
 setInterval(() => { const p = $$('.st.pending'); p.forEach(b => { const secs = Math.round((Date.now() - (+b.dataset.since||Date.now()))/1000); if(secs>=1) b.textContent = `${b.dataset.base||'working…'} ${secs} s`; }); if(p.length) scheduleAlign(); }, 1000);
 $('#reset').onclick = resetAll;
-$('#add').onclick = () => { const v = $('#ip').value.trim(); if(!v) return; if(!addSpeaker(v, { reveal:true })){ alert('Not a speaker address. Enter an IP such as 192.168.1.20.'); return; } $('#ip').value=''; };
+$('#add').onclick = () => { const v = $('#ip').value.trim(); if(!v) return; if(!addSpeaker(v, { reveal:true })){ alert('Not a speaker address. Enter an IP on your own network, such as 192.168.1.20 (10.x, 172.16–31.x, 192.168.x or 169.254.x).'); return; } $('#ip').value=''; };
 $('#ip').addEventListener('keydown', e => { if(e.key==='Enter') $('#add').click(); });
 $('#refresh').onclick = () => speakers.forEach(s => s.load());
 $('#scan').onclick = async () => {

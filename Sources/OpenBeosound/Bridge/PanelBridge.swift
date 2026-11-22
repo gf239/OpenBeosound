@@ -102,6 +102,7 @@ final class PanelBridge: HTTPHandling, @unchecked Sendable {
             "voices": MediaKit.voices(),
             "cidr": Scanner.localCIDR() ?? "",
             "utc": TimeText.useUTC,
+            "test_volume": Prefs.testVolume,
         ]
     }
 

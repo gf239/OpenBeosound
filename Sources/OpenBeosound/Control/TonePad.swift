@@ -2,17 +2,21 @@ import Foundation
 import SwiftUI
 
 /// x runs warm (−1, left) to bright (+1, right), y relaxed (−1, bottom) to energetic (+1, top),
-/// the same orientation the web panel draws. The dot follows the pointer; the write happens on release.
+/// the same orientation the web panel draws. The dot follows the pointer; the write happens on release,
+/// and the dot stays where it was dropped until that write has a result.
 struct TonePad: View {
     let x: Double
     let y: Double
     let size: CGFloat
+    let badge: ApplyState
     let onCommit: (Double, Double) -> Void
 
     @State private var drag: CGPoint?
+    @State private var dropped: CGPoint?
 
     private var dot: CGPoint {
         if let drag = drag { return drag }
+        if let dropped, badge.inProgress { return dropped }
         return point(x: x, y: y)
     }
 
@@ -65,6 +69,7 @@ struct TonePad: View {
                     // A plain click (minimumDistance is 0, so a click is a zero-length drag) would
                     // otherwise still commit — a Beosonic write to every speaker for an unchanged value.
                     guard abs(vx - x) > 0.005 || abs(vy - y) > 0.005 else { return }
+                    dropped = p
                     onCommit(vx, vy)
                 }
         )

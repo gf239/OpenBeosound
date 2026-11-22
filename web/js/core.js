@@ -5,9 +5,11 @@ const $ = (s, r=document) => r.querySelector(s);
 const $$ = (s, r=document) => [...r.querySelectorAll(s)];
 // Local time unless the app's "Show times in UTC" setting is on (TIME_UTC comes from /info).
 let TIME_UTC = false;
-// What the app reports at /info: its build, the test-sound listener and its clips, the voices, the saved speakers. main.js fills it in at start-up.
+// What the app reports at /info: its build, the test-sound listener and its clips, the voices, the saved speakers,
+// the test volume. main.js reads it at start-up and again every few seconds, so a change in the app's Settings arrives here.
 let INFO = {};
-const TEST_VOL = 50;   // overlay volume for test sounds (0–100); files are peak-normalised
+// Overlay volume for test sounds (0–100), from Settings › Sound tests; the clips are peak-normalised.
+const testVol = () => Number.isInteger(INFO.test_volume)? Math.min(100, Math.max(0, INFO.test_volume)) : 50;
 const utc = (d=new Date()) => TIME_UTC? d.toISOString().replace('T',' ').slice(0,19)+' UTC' : d.toLocaleString();
 const hms = (d=new Date()) => TIME_UTC? d.toISOString().slice(11,19)+' UTC' : d.toLocaleTimeString();
 const tickClock = () => { $('#clock').textContent = 'now ' + utc(); }; setInterval(tickClock, 1000); tickClock();
@@ -97,7 +99,7 @@ const TIP = {
   powerlink: 'Powerlink = wired B&O speaker link (RJ45). Enabled: the speaker follows a TV/amplifier over that cable; channel = which channel it plays; latency = extra delay for that input.',
   reboot: 'Restart the speaker software; playback stops for about a minute.',
   standby: 'Network standby: off, but still listening on the network.',
-  status: 'One-word state, re-checked every 5 s: PLAYING, MUTED, PAUSED, IDLE, STANDBY, BOOTING, UPDATING, CALIBRATING, DIAGNOSING, SHUTDOWN, ERROR, OFFLINE; UNKNOWN until the first answer. Hover for the time of the last check.',
+  status: 'One-word state, re-checked every 5 s: PLAYING, MUTED, PAUSED, IDLE, STANDBY, BOOTING, UPDATING, CALIBRATING, DIAGNOSING, SHUTDOWN, ERROR, OFFLINE; “checking…” until the first answer. Hover for the time of the last check.',
   exp: 'Undocumented route, verified on this speaker model — see docs/mozart-api.md.',
   bt: 'Bluetooth sink (A2DP). Status = whether a device is connected and streaming; Forget removes a device from the speaker’s pairing list (DELETE setup/bluetooth/devices/<address>); pairing mode can only be started on the speaker itself.',
   rcmode: 'Room compensation per listening mode: “correction on” stores roomCompensation = [@internal] in the mode, “bypass” stores [] — the speaker then plays that mode uncorrected. The mode is re-activated after the write; the stored value is read back (the speaker reports no other applied-state for it).',
