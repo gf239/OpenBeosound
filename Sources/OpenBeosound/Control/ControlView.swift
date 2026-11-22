@@ -28,12 +28,17 @@ struct ControlView: View {
     /// The speaker whose values represent the pair: the primary drives it, a lone speaker represents itself.
     private var lead: PairModel.Speaker? { model.primary ?? model.speakers.first }
 
-    /// The mode the user just tapped, shown active at once while its write is being verified.
-    // What the user just picked. Each is shown only while its own write is under way, so the control
-    // does not jump back to the old value before the speaker has answered.
-    @State private var pendingMode: Int?
-    @State private var pendingDirectivity: String?
-    @State private var pendingLoudness: Bool?
+    // What each control shows: the value the user has just asked for while its write is under way
+    // (PairModel.pending), otherwise the speaker's last reported one. A control's setter compares with
+    // the same value, so changing it back during the write is a new write, not a no-op.
+    private var shownVolume: Int { model.pending.volume ?? lead?.volume ?? 0 }
+    private var shownMuted: Bool { model.pending.muted ?? lead?.muted ?? false }
+    private var shownBass: Int { model.pending.bass ?? lead?.bass ?? 0 }
+    private var shownTreble: Int { model.pending.treble ?? lead?.treble ?? 0 }
+    private var shownToneX: Double { model.pending.toneX ?? lead?.toneX ?? 0 }
+    private var shownToneY: Double { model.pending.toneY ?? lead?.toneY ?? 0 }
+    private var shownDirectivity: String { model.pending.directivity ?? lead?.directivity ?? "narrow" }   // Speaker's own default
+    private var shownLoudness: Bool { model.pending.loudness ?? lead?.loudness ?? false }
 
     var body: some View {
         // Always scrollable, including in the popover: a popover that sizes itself to its content
@@ -205,16 +210,16 @@ struct ControlView: View {
     private var soundCard: some View {
         CardBox {
             VStack(alignment: .leading, spacing: gap) {
-                DraftSliderRow(title: "Volume", value: Double(lead?.volume ?? 0), range: 0...100, step: 1,
+                DraftSliderRow(title: "Volume", value: Double(shownVolume), range: 0...100, step: 1,
                                prominent: true, format: { String(Int($0.rounded())) },
-                               badge: applyState("volume"),       // mute reports here too
+                               badge: volumeBadge,
                                onCommit: { model.setVolume(Int($0.rounded())) },
                                trailing: { muteButton })
-                DraftSliderRow(title: "Bass", value: Double(lead?.bass ?? 0), range: -6...6, step: 1,
+                DraftSliderRow(title: "Bass", value: Double(shownBass), range: -6...6, step: 1,
                                prominent: false, format: { signed(Int($0.rounded())) },
                                badge: applyState("bass"),
                                onCommit: { model.setBass(Int($0.rounded())) })
-                DraftSliderRow(title: "Treble", value: Double(lead?.treble ?? 0), range: -6...6, step: 1,
+                DraftSliderRow(title: "Treble", value: Double(shownTreble), range: -6...6, step: 1,
                                prominent: false, format: { signed(Int($0.rounded())) },
                                badge: applyState("treble"),
                                onCommit: { model.setTreble(Int($0.rounded())) })
@@ -222,8 +227,23 @@ struct ControlView: View {
         }
     }
 
+    /// Volume and mute sit in one row and share its badge: busy while either write runs, then the
+    /// failure of either, named, and otherwise the later of the two results.
+    private var volumeBadge: ApplyState {
+        let volume = applyState("volume"), mute = applyState("mute")
+        if volume.inProgress || mute.inProgress { return .sending }
+        switch (volume, mute) {
+        case (.failed(let v), .failed(let m)): return .failed("volume: \(v) · mute: \(m)")
+        case (.failed(let v), _): return .failed(v)
+        case (_, .failed(let m)): return .failed("mute: \(m)")
+        case (.applied(let v), .applied(let m)): return .applied(max(v, m))
+        case (_, .idle): return volume
+        default: return mute
+        }
+    }
+
     private var muteButton: some View {
-        let muted = lead?.muted ?? false
+        let muted = shownMuted
         return Button { model.toggleMute() } label: {
             Image(systemName: muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
         }
@@ -239,13 +259,12 @@ struct ControlView: View {
         CardBox {
             VStack(alignment: .leading, spacing: gap) {
                 HStack(alignment: .top, spacing: 12) {
-                    TonePad(x: lead?.toneX ?? 0, y: lead?.toneY ?? 0, size: padSize,
-                            badge: applyState("tone"),
+                    TonePad(x: shownToneX, y: shownToneY, size: padSize,
                             onCommit: { x, y in model.setTone(x: x, y: y) })
                     VStack(alignment: .leading, spacing: 6) {
                         label("Beosonic")
-                        axisReading("x", lead?.toneX ?? 0, "warm ↔ bright")
-                        axisReading("y", lead?.toneY ?? 0, "relaxed ↔ energetic")
+                        axisReading("x", shownToneX, "warm ↔ bright")
+                        axisReading("y", shownToneY, "relaxed ↔ energetic")
                         ApplyBadge(state: applyState("tone"))
                         Spacer(minLength: 0)
                     }
@@ -279,13 +298,9 @@ struct ControlView: View {
 
     private var directivity: Binding<String> {
         Binding(
-            get: {
-                if applyState("directivity").inProgress, let pendingDirectivity { return pendingDirectivity }
-                return lead?.directivity ?? "narrow"       // matches PairModel.Speaker's own default
-            },
+            get: { shownDirectivity },
             set: { new in
-                guard new != (lead?.directivity ?? "narrow") else { return }
-                pendingDirectivity = new
+                guard new != shownDirectivity else { return }
                 model.setDirectivity(new)
             }
         )
@@ -293,13 +308,9 @@ struct ControlView: View {
 
     private var loudness: Binding<Bool> {
         Binding(
-            get: {
-                if applyState("loudness").inProgress, let pendingLoudness { return pendingLoudness }
-                return lead?.loudness ?? false
-            },
+            get: { shownLoudness },
             set: { new in
-                guard new != (lead?.loudness ?? false) else { return }
-                pendingLoudness = new
+                guard new != shownLoudness else { return }
                 model.setLoudness(new)
             }
         )
@@ -333,10 +344,8 @@ struct ControlView: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
                         ForEach(modeChips) { chip in
-                            let shownMode = applyState("mode").inProgress ? pendingMode ?? model.activeModeID : model.activeModeID
-                            let active = chip.id == shownMode
+                            let active = chip.id == (model.pending.mode ?? model.activeModeID)
                             Button {
-                                pendingMode = chip.id
                                 model.activateMode(chip.id)
                             } label: {
                                 Text(chip.name)

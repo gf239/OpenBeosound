@@ -70,8 +70,8 @@ function resetAll(){
   RESET_GEN++;
   const n = INFLIGHT.size; for(const c of [...INFLIGHT]) c.abort('reset'); INFLIGHT.clear();
   const clearBadges = root => $$('.st', root).forEach(b => { b.className = 'st'; b.textContent = ''; delete b.dataset.tip; delete b.dataset.since; });
-  for(const sp of speakers.values()){ clearBadges(sp.el); sp.lastChange(`reset ${hms()} — ${n} request(s) cancelled`); sp.dropWs(); sp.online = null; sp.loaded = false; sp.check(); }
-  clearBadges($('#w-pair')); scheduleAlign();
+  for(const sp of speakers.values()){ clearBadges(sp.el); sp.clean('[data-dirty]'); sp.lastChange(`reset ${hms()} — ${n} request(s) cancelled`); sp.dropWs(); sp.online = null; sp.loaded = false; sp.check(); }
+  clearBadges($('#w-pair')); $$('#w-pair [data-dirty]').forEach(i => i.removeAttribute('data-dirty')); scheduleAlign();
   wiz.abort = true; log(`RESET: cancelled ${n} in-flight request(s), reloading all speakers`, 'w');
 }
 
@@ -137,5 +137,6 @@ const ROUTES = [
 ];
 
 const speakers = new Map();   // key = base
-const store = { get(){ try{ return JSON.parse(localStorage.getItem('openbeosound.bases')||'[]'); }catch{ return []; } }, set(v){ try{ localStorage.setItem('openbeosound.bases', JSON.stringify(v)); }catch{} } };
-const serials = { get(){ try{ return JSON.parse(localStorage.getItem('openbeosound.serials')||'{}'); }catch{ return {}; } }, set(base, serial){ try{ const m = serials.get(); m[base] = serial; localStorage.setItem('openbeosound.serials', JSON.stringify(m)); }catch{} } };
+// Saved data is read defensively: anything that is not the expected shape counts as empty, so a damaged entry cannot stop the page from starting.
+const store = { get(){ try{ const v = JSON.parse(localStorage.getItem('openbeosound.bases')||'[]'); return Array.isArray(v)? v.filter(b => typeof b==='string') : []; }catch{ return []; } }, set(v){ try{ localStorage.setItem('openbeosound.bases', JSON.stringify(v)); }catch{} } };
+const serials = { get(){ try{ const v = JSON.parse(localStorage.getItem('openbeosound.serials')||'{}'); return v && typeof v==='object' && !Array.isArray(v)? v : {}; }catch{ return {}; } }, set(base, serial){ try{ const m = serials.get(); m[base] = serial; localStorage.setItem('openbeosound.serials', JSON.stringify(m)); }catch{} } };

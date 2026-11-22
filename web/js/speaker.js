@@ -87,7 +87,7 @@ class Speaker {
 
       <div class="sec" data-sec="pair">
         <div class="kv"><span title="${esc(TIP.speakerlink)}">Speakerlink</span><b data-v="sl">–</b><span>This speaker</span><b data-v="slrole">–</b><span>Association</span><b data-v="assoc">–</b><span>Secondaries</span><b data-v="slsec">–</b></div>
-        <div class="row"><button class="sm" data-a="wiz-here">Pair with another speaker…</button><button class="sm danger" data-a="unpair" title="POST speakerlink/association {type: standalone}: dissolves the stereo pair; the secondary returns to the home Wi-Fi within seconds.">Unpair</button><span class="st" data-st="pair"></span></div>
+        <div class="row"><button class="sm" data-a="wiz-here">Pair with another speaker…</button><button class="sm danger" data-a="unpair">Unpair</button><span class="st" data-st="pair"></span></div>
         <pre class="out" data-out="pair"></pre>
       </div>
 
@@ -147,7 +147,12 @@ class Speaker {
       </div></div></div>`;
 
     $$('[data-tab]', el).forEach(b => b.onclick = () => { $$('[data-tab]', el).forEach(x => x.classList.toggle('on', x===b)); $$('.sec', el).forEach(s => s.classList.toggle('on', s.dataset.sec===b.dataset.tab)); UI.set('spk:'+this.base, { tab: b.dataset.tab }); scheduleAlign(); });
-    $$('input[type=range]', el).forEach(r => { r.addEventListener('input', () => $(`[data-v="${r.dataset.k}"]`, el).textContent = fmt(r.dataset.k, +r.value)); r.addEventListener('change', () => this.set(r.dataset.k, +r.value, true)); });
+    // A field the user has edited and not yet applied keeps its value: the 5 s repaint skips fields marked dirty (see paint()). The mark
+    // goes when a write that covers the field succeeds, on ⟳ and on Reset UI. Setting .value from code fires no event, so it marks nothing.
+    const mark = e => { const t = e.target; if(t.matches?.('[data-adj],[data-tt],[data-bl],[data-q],[data-vs],[data-sys],[data-pl]')) t.dataset.dirty = '1'; };
+    el.addEventListener('input', mark); el.addEventListener('change', mark);
+    $$('input[type=range]', el).forEach(r => { r.addEventListener('input', () => $(`[data-v="${r.dataset.k}"]`, el).textContent = fmt(r.dataset.k, +r.value)); r.addEventListener('change', () => this.set(r.dataset.k, +r.value, true));
+      const end = () => { delete r.dataset.drag; }; r.addEventListener('pointerdown', () => { r.dataset.drag = '1'; }); r.addEventListener('pointerup', end); r.addEventListener('pointercancel', end); });
     $$('[data-dir]', el).forEach(b => b.onclick = () => this.set('directivity', b.dataset.dir, true));
     $$('[data-loud]', el).forEach(b => b.onclick = () => this.set('loudness', b.dataset.loud==='true', true));
     $$('[data-fade]', el).forEach(b => b.onclick = () => this.set('fadein', b.dataset.fade==='true', true));
@@ -156,7 +161,7 @@ class Speaker {
     const A = (name, fn) => { const b = $(`[data-a="${name}"]`, el); if(b) b.onclick = fn; };
     A('mute', () => { const m = !(this.state?.volume?.muted?.muted); this.apply({ key:'volume', label:'mute', method:'PUT', path:'sound/volume/mute', body:{muted:m}, expected:m, read: () => this.readState(st => !!st.volume?.muted?.muted) }); });
     A('standby', () => this.apply({ key:'standby', label:'standby', method:'PUT', path:'state/standby', expected:true, read: () => this.readState(st => /standby/i.test(st.powerState?.value||'')) }));
-    A('reload', () => this.load());
+    A('reload', () => { this.clean('[data-dirty]'); this.load(); });
     $$('[data-a="remove"]', el).forEach(b => b.onclick = () => { if(confirm(`${this.name}: forget this speaker? The card is removed and the IP leaves the saved list.`)) removeSpeaker(this.base); });
     A('tt-apply', () => this.setTone(+$('[data-tt="x"]', el).value || 0, +$('[data-tt="y"]', el).value || 0, true));
     A('tt-reset', () => this.setTone(0, 0, true));
@@ -165,40 +170,56 @@ class Speaker {
       this.st('adj','pending','sending…'); let failed = null;
       for(const [k,v] of Object.entries(want)){ try { await this.call('PUT', `sound/settings/adjustments/${k}`, {value:v}); } catch(e){ failed = `${k}: ${e.message}`; break; } }
       if(failed){ this.st('adj','fail','failed', failed); this.lastChange(`adjustments FAILED — ${failed}`, true); return; }
-      await this.apply({ key:'adj', label:'adjustments', method:'GET', path:'state', expected:want, tolerance:0.011, read: () => this.readState(st => { const a = st.soundSettings?.adjustments||{}; const o = {}; for(const k of Object.keys(want)) o[k] = a[k]; return o; }) }); });
-    A('rc-run', () => { if(confirm(`${this.name}: run Room Compensation? The speaker will play test sweeps.`)) this.apply({ key:'rc', label:'room compensation', method:'PUT', path:'sound/settings/roomCompensation', body:{value:'simple'}, expected:true, timeoutMs:30000, verifyMs:[1500, 4000, 8000, 15000, 30000, 60000],
-      read: () => this.readState(st => { const rc = st.soundSettings?.roomCompensation, r = rc?.lastRun; return r?.state==='done' ? (rc.version?.coefficients > 0 ? true : 'done but no coefficients — microphone off?') : (r?.state==='error' ? `error: ${rcErrText(r.error) || r.error}` : r?.state); }) }); });
+      if(await this.apply({ key:'adj', label:'adjustments', method:'GET', path:'state', expected:want, tolerance:0.011, read: () => this.readState(st => { const a = st.soundSettings?.adjustments||{}; const o = {}; for(const k of Object.keys(want)) o[k] = a[k]; return o; }) })) this.clean('[data-adj]'); });
+    // The speaker keeps the result of the previous run, so "done" alone proves nothing. This run counts once the speaker has shown it:
+    // it reports that it is calibrating, a run state other than done/error, or a new time stamp. Without any of these the badge says "started", not "applied".
+    A('rc-run', async () => { if(!confirm(`${this.name}: run Room Compensation? The speaker will play test sweeps.`)) return;
+      const gen = RESET_GEN, before = this.state?.soundSettings?.roomCompensation?.lastRun?.timeStamp; let mine = false, polled = false;
+      const ok = await this.apply({ key:'rc', label:'room compensation', method:'PUT', path:'sound/settings/roomCompensation', body:{value:'simple'}, expected:true, timeoutMs:30000, verifyMs:[1500, 4000, 8000, 15000, 30000, 60000, 90000],
+        read: () => this.readState(st => { const rc = st.soundSettings?.roomCompensation, r = rc?.lastRun; polled = true;
+          if(st.systemState==='roomCompensation'){ mine = true; return 'calibrating'; }   // still measuring: lastRun is the previous run's until it ends
+          if((r?.state && r.state!=='done' && r.state!=='error') || (r?.timeStamp && r.timeStamp!==before)) mine = true;
+          if(!mine) return 'no new run reported yet';
+          return r?.state==='done' ? (rc.version?.coefficients > 0 ? true : 'done but no coefficients — microphone off?') : (r?.state==='error' ? `error: ${rcErrText(r.error) || r.error}` : r?.state); }) });
+      if(!ok && polled && !mine && gen===RESET_GEN && isCurrent(this) && $('[data-st="rc"]', el).classList.contains('fail')){
+        this.st('rc', 'sent', `started ${hms()}`, 'The speaker accepted the request but has not reported a new run within a minute. See “Last run” above for what it holds.'); this.lastChange(`room compensation: started ${hms()}, no new run reported yet`); } });
     this.initPad($('[data-pad]', el));
     $('[data-m="id"]', el).onchange = () => this.fillModeForm();
     A('mode-save', () => this.saveMode());
     A('wiz-here', () => openWizard(this));
-    A('unpair', () => { if(confirm(`${this.name}: dissolve the stereo pair?`)) this.unpair(); });
-    A('bl-leave', () => this.apply({ key:'peers', label:'beolink leave', method:'POST', path:'beolink/leave', expected:true, verifyMs:[1500,3000,6000], read: async () => { await this.readD('beolink/listeners'); await this.readD('beolink/peers'); return true; } }).then(refreshAll));
+    A('unpair', () => { if(this.isSecondary()){ this.st('pair', 'fail', 'unpair from the primary’s card'); return; } if(confirm(`${this.name}: dissolve the stereo pair?`)) this.unpair(); });
+    A('bl-leave', () => this.apply({ key:'peers', label:'beolink leave', method:'POST', path:'beolink/leave' }).then(() => setTimeout(refreshAll, 1500)));   // nothing to read back: reported as sent
     A('bl-allstandby', () => { if(confirm('Send every Beolink device to standby?')) this.apply({ key:'peers', label:'all standby', method:'POST', path:'beolink/allstandby', expected:true, verifyMs:[2000,5000], read: () => this.readState(st => /standby/i.test(st.powerState?.value||'')) }).then(refreshAll); });
     A('bl-apply', async () => { const want = { audioTransport: $('[data-bl="audioTransport"]', el).value, ptpMode: $('[data-bl="ptpMode"]', el).value, allowJoiningPausedExperience: $('[data-bl="allowJoiningPausedExperience"]', el).checked, enableRetransmissions: $('[data-bl="enableRetransmissions"]', el).checked };
       const ok = await this.apply({ key:'bl', label:'beolink settings', method:'PUT', path:'beolink/settings', body:want, expected:want, read: () => this.readD('beolink/settings', v => ({ audioTransport:v.audioTransport, ptpMode:v.ptpMode, allowJoiningPausedExperience:v.allowJoiningPausedExperience, enableRetransmissions:v.enableRetransmissions })) });
+      if(ok) this.clean('[data-bl="audioTransport"],[data-bl="ptpMode"],[data-bl="allowJoiningPausedExperience"],[data-bl="enableRetransmissions"]');
       const w = numIn($('[data-bl="wiredMs"]', el)), wl = numIn($('[data-bl="wirelessMs"]', el));
-      if(ok && w!==null && wl!==null) await this.apply({ key:'bl', label:'beolink latency', method:'PUT', path:'beolink/latency', body:{wiredMs:w, wirelessMs:wl}, expected:{wiredMs:w, wirelessMs:wl}, read: () => this.readD('beolink/latency', v => ({wiredMs:v.wiredMs, wirelessMs:v.wirelessMs})) }); });
+      if(ok && w!==null && wl!==null && await this.apply({ key:'bl', label:'beolink latency', method:'PUT', path:'beolink/latency', body:{wiredMs:w, wirelessMs:wl}, expected:{wiredMs:w, wirelessMs:wl}, read: () => this.readD('beolink/latency', v => ({wiredMs:v.wiredMs, wirelessMs:v.wirelessMs})) })) this.clean('[data-bl="wiredMs"],[data-bl="wirelessMs"]'); });
     A('q-apply', () => { const want = { shuffle: $('[data-q="shuffle"]', el).checked, gapless: $('[data-q="gapless"]', el).checked, consume: $('[data-q="consume"]', el).checked, repeat: $('[data-q="repeat"]', el).value };
-      this.apply({ key:'queue', label:'queue settings', method:'PUT', path:'playback/queue/settings', body:want, expected:want, read: () => this.readD('playback/queue/settings', v => ({shuffle:!!v.shuffle, gapless:!!v.gapless, consume:!!v.consume, repeat:v.repeat})) }); });
+      this.apply({ key:'queue', label:'queue settings', method:'PUT', path:'playback/queue/settings', body:want, expected:want, read: () => this.readD('playback/queue/settings', v => ({shuffle:!!v.shuffle, gapless:!!v.gapless, consume:!!v.consume, repeat:v.repeat})) }).then(ok => ok && this.clean('[data-q]')); });
     A('seek', () => { const s = numIn($('[data-seek]', el)); if(s===null || s < 0){ this.st('uri', 'fail', 'enter a position in seconds'); return; } this.apply({ key:'uri', label:'seek', method:'PUT', path:`playback/seek?position_ms=${Math.round(s*1000)}` }); });
-    A('uri', () => { const u = $('[data-uri]', el).value.trim(); if(u) this.apply({ key:'uri', label:'play URI', method:'POST', path:'playback/uri', body:{location:u}, expected:'started', verifyMs:[1500,4000,8000], read: () => this.readState(st => st.playback?.state?.value) }); });
+    // "started" alone does not show that this URI plays: music that was already on gives the same state. A clip served by this Mac must
+    // also be downloaded by the speaker; for any other URI there is nothing to check, so it is reported as sent.
+    A('uri', () => { const u = $('[data-uri]', el).value.trim(); if(!u) return; const file = ourClip(u), t0 = Date.now() - 1000;
+      this.apply({ key:'uri', label:'play URI', method:'POST', path:'playback/uri', body:{location:u}, expected: file? 'started' : undefined, verifyMs:[1500,4000,8000],
+        read: file? async () => { const v = await this.readState(st => st.playback?.state?.value); return v==='started' && !(await mediaDownloads(t0, file))? `started, but the speaker has not fetched ${file}` : v; } : undefined }); });
     $$('[data-rcm]', el).forEach(b => b.onclick = () => this.setRcMode(b.dataset.rcm==='on'));
     A('tts', async () => { const t = $('[data-tts="text"]', el).value.trim(); if(!t) return; const v = $('[data-tts="vol"]', el).value, voice = $('[data-tts="voice"]', el).value;
-      this.st('tts', 'pending', 'rendering speech on this Mac…');
-      let r; try { r = await sayRender(t, voice); } catch(e){ this.st('tts', 'fail', 'failed', e.message); this.lastChange(`speak: FAILED — ${e.message}`, true); log(`${this.name}: speak — ${e.message}`, 'e'); return; }
+      const gen = RESET_GEN; this.st('tts', 'pending', 'rendering speech on this Mac…');
+      let r; try { r = await sayRender(t, voice); } catch(e){ if(gen!==RESET_GEN || !isCurrent(this)) return; this.st('tts', 'fail', 'failed', e.message); this.lastChange(`speak: FAILED — ${e.message}`, true); log(`${this.name}: speak — ${e.message}`, 'e'); return; }
+      if(gen!==RESET_GEN || !isCurrent(this)) return;   // Reset UI while the clip was rendered: nothing is played
       this.playOverlay('tts', `speak “${t.length > 28? t.slice(0,28)+'…' : t}”`, r.url, v===''? undefined : +v); });
     $('[data-ovsel]', el).onchange = () => { const v = $('[data-ovsel]', el).value; if(v && INFO.media_base) $('[data-ovuri]', el).value = `${INFO.media_base}/${v}`; };
     A('ov-uri', () => { const u = $('[data-ovuri]', el).value.trim(); if(!u) return; if(!/^https?:\/\//i.test(u)){ this.st('ov', 'fail', 'failed', 'The speaker downloads the clip itself: give it a direct http(s) link to an audio file (mp3/wav/flac).'); return; } const v = $('[data-ov="vol"]', el).value; this.playOverlay('ov', 'overlay', u, v===''? undefined : +v); });
     A('rk', () => { const k = $('[data-rk]', el).value; if(k) this.apply({ key:'rk', label:`key ${k}`, method:'POST', path:`remote/key/${encodeURIComponent(k)}/trigger` }); });
-    A('rename', () => { const n = $('[data-sys="name"]', el).value.trim(); if(n && confirm(`Rename to “${n}”?`)) this.rename(n); });
+    A('rename', () => { const n = $('[data-sys="name"]', el).value.trim(); if(n && confirm(`Rename to “${n}”?`)) this.rename(n).then(ok => ok && this.clean('[data-sys="name"]')); });
     A('reboot', () => { if(confirm(`${this.name}: reboot the speaker?`)) this.apply({ key:'power', label:'reboot', method:'PUT', path:'state/reboot' }); });
-    A('vs-apply', () => { const d = numIn($('[data-vs="default"]', el)), m = numIn($('[data-vs="maximum"]', el)); if(d===null || m===null){ this.st('vs', 'fail', 'enter both the default and the maximum volume'); return; } const want = { default:{level:d}, maximum:{level:m} }; this.apply({ key:'vs', label:'volume limits', method:'PUT', path:'sound/volume/settings', body:want, expected:want, read: () => this.readD('sound/volume/settings', v => ({default:{level:v.default?.level}, maximum:{level:v.maximum?.level}})) }); });
-    A('autoupdate', () => { const v = $('[data-sys="autoupdate"]', el).checked; this.apply({ key:'swu', label:'automatic update', method:'PUT', path:'softwareupdate/settings', body:{automaticUpdate:v}, expected:v, read: () => this.readD('softwareupdate/settings', x => !!x.automaticUpdate) }); });
-    A('proximity', () => { const on = $('[data-sys="proximity"]', el).checked; this.apply({ key:'prox', label:'proximity sensor', method:'PUT', path:'proximity/settings', body:{disabled:!on}, expected:on, read: () => this.readD('proximity/settings', x => !x.disabled) }); });
+    A('vs-apply', () => { const d = numIn($('[data-vs="default"]', el)), m = numIn($('[data-vs="maximum"]', el)); if(d===null || m===null){ this.st('vs', 'fail', 'enter both the default and the maximum volume'); return; } const want = { default:{level:d}, maximum:{level:m} }; this.apply({ key:'vs', label:'volume limits', method:'PUT', path:'sound/volume/settings', body:want, expected:want, read: () => this.readD('sound/volume/settings', v => ({default:{level:v.default?.level}, maximum:{level:v.maximum?.level}})) }).then(ok => ok && this.clean('[data-vs]')); });
+    A('autoupdate', () => { const v = $('[data-sys="autoupdate"]', el).checked; this.apply({ key:'swu', label:'automatic update', method:'PUT', path:'softwareupdate/settings', body:{automaticUpdate:v}, expected:v, read: () => this.readD('softwareupdate/settings', x => !!x.automaticUpdate) }).then(ok => ok && this.clean('[data-sys="autoupdate"]')); });
+    A('proximity', () => { const on = $('[data-sys="proximity"]', el).checked; this.apply({ key:'prox', label:'proximity sensor', method:'PUT', path:'proximity/settings', body:{disabled:!on}, expected:on, read: () => this.readD('proximity/settings', x => !x.disabled) }).then(ok => ok && this.clean('[data-sys="proximity"]')); });
     A('pl-apply', () => { const want = { disabled: !$('[data-pl="enabled"]', el).checked, 'channel-select': $('[data-pl="channel-select"]', el).value, 'audio-latency-ms': numIn($('[data-pl="audio-latency-ms"]', el)) };
       if(want['audio-latency-ms']===null){ this.st('pl', 'fail', 'enter the audio latency in ms'); return; }
-      this.apply({ key:'pl', label:'powerlink', method:'PUT', path:'powerlink/settings', body:want, expected:want, read: () => this.readD('powerlink/settings', v => ({disabled:v.disabled, 'channel-select':v['channel-select'], 'audio-latency-ms':v['audio-latency-ms']})) }); });
+      this.apply({ key:'pl', label:'powerlink', method:'PUT', path:'powerlink/settings', body:want, expected:want, read: () => this.readD('powerlink/settings', v => ({disabled:v.disabled, 'channel-select':v['channel-select'], 'audio-latency-ms':v['audio-latency-ms']})) }).then(ok => ok && this.clean('[data-pl]')); });
     const rsel = $('[data-raw="route"]', el); ROUTES.forEach(([m,p,b],i) => { const o = document.createElement('option'); o.value = i; o.textContent = `${m} ${p}`; rsel.appendChild(o); });
     rsel.onchange = () => { const [m,p,b] = ROUTES[+rsel.value]; $('[data-raw="method"]', el).value = m; $('[data-raw="path"]', el).value = p.replace(' (unpair)',''); $('[data-raw="body"]', el).value = b || ''; };
     rsel.onchange();
@@ -210,7 +231,7 @@ class Speaker {
       try { this.out('raw', await this.call(m, p, body)); } catch(e){ this.out('raw', e.message); } });
     // restore this card's window state and active tab from openbeosound.ui
     const saved = UI.get('spk:'+this.base); el.dataset.state = saved.s || 'open'; winAria(el, el.dataset.state==='open');
-    if(saved.tab && saved.tab!=='sound') $(`[data-tab="${saved.tab}"]`, el)?.click();
+    if(saved.tab && saved.tab!=='sound') $$('[data-tab]', el).find(b => b.dataset.tab===saved.tab)?.click();   // matched against the tabs that exist, never put into a selector
     return el;
   }
 
@@ -237,6 +258,9 @@ class Speaker {
     s.textContent = `checked ${hms(this.lastCheck)}`; this.el.classList.remove('offline'); updateSetupSum();
   }
 
+  // Unsaved edits: clean() drops the marks of the fields a successful write covered (or all of them) and repaints, so those fields follow the speaker again.
+  clean(sel){ const marked = $$(sel, this.el).filter(i => i.dataset.dirty); if(!marked.length) return; marked.forEach(i => { delete i.dataset.dirty; }); if(this.loaded) this.paint(); }
+  isSecondary(){ return !!this.via || roleOf(this)==='secondary'; }
   st(key, cls, text, title=''){ const b = $(`[data-st="${key}"]`, this.el); if(!b) return; b.className = 'st ' + cls; stText(b, text); if(title) b.dataset.tip = title; else delete b.dataset.tip; b.removeAttribute('title'); if(cls==='pending'){ b.dataset.since = Date.now(); b.dataset.base = text; } else delete b.dataset.since; scheduleAlign(); }
   lastChange(text, bad=false){ $('[data-v="lastchg"]', this.el).innerHTML = `last change: <b class="${bad?'bad':''}">${esc(text)}</b>`; }
   async apply({ key, label, method, path, body, expected, read, tolerance=0, verifyMs=[500, 1200, 2500, 4000], timeoutMs, okText }){
@@ -281,14 +305,16 @@ class Speaker {
   async setTone(x, y, propagate){
     x = Math.max(-1, Math.min(1, +x.toFixed(2))); y = Math.max(-1, Math.min(1, +y.toFixed(2)));
     if(propagate && $('#linked').checked) for(const s of speakers.values()) if(s!==this && s.online) s.setTone(x, y, false);
-    return this.apply({ key:'toneTouch', label:'Beosonic', method:'PUT', path:'sound/settings/toneTouch', body:{x, y}, expected:{x, y}, tolerance:0.011, read: () => this.readState(st => ({ x:+st.soundSettings?.toneTouch?.x, y:+st.soundSettings?.toneTouch?.y })) });
+    const ok = await this.apply({ key:'toneTouch', label:'Beosonic', method:'PUT', path:'sound/settings/toneTouch', body:{x, y}, expected:{x, y}, tolerance:0.011, read: () => this.readState(st => ({ x:+st.soundSettings?.toneTouch?.x, y:+st.soundSettings?.toneTouch?.y })) });
+    if(ok) this.clean('[data-tt]'); return ok;
   }
-  // overlay: POST overlay/play with a URI. When the clip is served from this Mac, the media log is the read-back: the speaker must actually fetch it.
+  // overlay: POST overlay/play with a URI. When the clip is served from this Mac, the media log is the read-back: the speaker must actually
+  // download it (a GET; its HEAD probe alone does not count).
   playOverlay(key, label, url, vol){
     const body = { uri:{ location:url } }; if(vol!==undefined && !Number.isNaN(vol)) body.volumeAbsolute = vol;
-    const ours = !!(INFO.media_base && url.startsWith(INFO.media_base + '/')); const file = ours? url.slice(INFO.media_base.length + 1) : null; const t0 = Date.now() - 1000;
+    const file = ourClip(url), ours = !!file; const t0 = Date.now() - 1000;
     return this.apply({ key, label, method:'POST', path:'overlay/play', body, timeoutMs:30000, expected: ours? 'fetched' : undefined, okText: ours? 'fetched by speaker' : undefined, verifyMs:[1200, 3000, 6000, 10000, 16000],
-      read: ours? async () => { const d = await (await fetch(`/media/recent?since=${t0}`)).json(); return (d.items||[]).some(x => x.path.endsWith('/'+file) && x.status < 400)? 'fetched' : `accepted, but the speaker has not fetched ${file} (is the test-sound listener ${INFO.media_base} reachable from it?)`; } : undefined });
+      read: ours? async () => { return (await mediaDownloads(t0, file))? 'fetched' : `accepted, but the speaker has not fetched ${file} (is the test-sound listener ${INFO.media_base} reachable from it?)`; } : undefined });
   }
   // room compensation on/off for the active listening mode: PUT the mode back with roomCompensation = [@internal] / [], re-activate it so it takes effect,
   // read the stored value back. (sound/features keeps reporting [@internal] whatever the mode says — it lists the correction data set, not the mode's choice.)
@@ -301,16 +327,23 @@ class Speaker {
     return ok;
   }
   rename(n){ return this.apply({ key:'name', label:'name', method:'PUT', path:'product/info/friendlyname', body:{friendlyName:n}, expected:n, verifyMs:[1000,3000,6000], read: async () => { const me = await api(this.base,'GET','beolink/self', undefined, 6000); this.name = me.friendlyName || this.name; $('.name', this.el).textContent = this.name; return me.friendlyName; } }); }
-  async unpair(){
+  // secondaryOffLink: the caller has just seen the secondary answer on the home Wi-Fi (a pairing it never joined), so there is nothing to release.
+  async unpair({ secondaryOffLink=false } = {}){
     // Order matters: release the secondary first (through the primary's proxy), then dissolve the association on the primary.
-    // Dissolving on the primary alone leaves the secondary hunting for a primary on a link that no longer exists.
+    // Dissolving on the primary alone leaves the secondary hunting for a primary on a link that no longer exists, so when the
+    // release fails the user decides: nothing is dissolved without a yes.
     // Reset UI anywhere in the chain stops it right here: the dissolve is never sent after a cancelled release.
+    this.unpairNote = null;   // why the last unpair stopped before anything was dissolved; the pair window shows it too
+    if(this.isSecondary()){ this.unpairNote = 'unpair from the primary’s card'; this.st('pair', 'fail', this.unpairNote, 'The pair is dissolved on its primary, which releases this speaker first.'); return false; }
     const gen = RESET_GEN; const a = this.assoc; const serial = a?.secondary?.serialNumber;
     const cancelled = why => { this.st('pair', 'fail', 'cancelled by Reset', why); this.lastChange(`unpair: cancelled by Reset — ${why}`, true); log(`${this.name}: unpair cancelled by Reset — ${why}`, 'w'); return false; };
     if(serial){ this.st('pair','pending','releasing secondary…'); let released = false;
       try { await api(`${this.ip}/proxy/${serial}`, 'PUT', 'speakerlink/role', { role:'none', channel:'all' }, 12000); released = true; log(`${this.name}: secondary ${serial} released`, 'g'); }
       catch(e){ if(gen!==RESET_GEN || /cancelled by Reset/.test(e.message)) return cancelled('the secondary was not released, the association is untouched');
-        log(`${this.name}: could not reach secondary ${serial} through the proxy (${e.message}) — dissolving anyway`, 'w'); }
+        log(`${this.name}: could not release secondary ${serial} through the proxy (${e.message})`, 'w');
+        if(!secondaryOffLink && !confirm(`${this.name}: the secondary (s/n ${serial}) could not be released:\n${e.message}\n\nUnpairing now can leave it searching for its primary and off the network until it is switched off and on.\n\nUnpair anyway?`)){
+          this.unpairNote = 'secondary not released — association untouched'; this.st('pair', 'fail', this.unpairNote, e.message); this.lastChange(`unpair: ${this.unpairNote}`, true); log(`${this.name}: unpair stopped — the secondary was not released, the association is untouched`, 'w'); return false; }
+        log(`${this.name}: dissolving the pair without the release`, 'w'); }
       if(released) await sleep(4000);
       if(gen!==RESET_GEN) return cancelled(released? 'the secondary is released but the association is still stereo — run Unpair again' : 'the association is untouched'); }
     const ok = await this.apply({ key:'pair', label:'unpair', method:'POST', path:'speakerlink/association', body:{type:'standalone'}, expected:'standalone', timeoutMs:25000, verifyMs:[1500,3000,6000,12000,20000],
@@ -428,16 +461,19 @@ class Speaker {
     const a = this.assoc; const pairTxt = a && a.type!=='standalone' ? `${a.type}${a.primary? ' ('+(this.serialMatches(a)? 'secondary '+(a.secondary?.channel||''): 'primary '+(a.primary?.channel||''))+')' : ''}` : '';
     const subParts = [st.source?.name || '—', st.playback?.state?.value || '—']; if(pairTxt) subParts.push(pairTxt);   // one nowrap item each: a wrap happens between items, never inside one
     const subHtml = subParts.map(p => `<span class="si">${esc(p)}</span>`).join(''); const srcEl = $('.src', el); if(srcEl.innerHTML!==subHtml) srcEl.innerHTML = subHtml;
-    const setR = (k, v) => { const r = $(`[data-k="${k}"]`, el); if(v!==undefined && document.activeElement!==r) r.value = v; $(`[data-v="${k}"]`, el).textContent = fmt(k, v); };
+    // put(): write a value into a field unless the user is in it or has edited it and not applied it yet
+    const put = (sel, v, prop='value') => { const i = $(sel, el); if(i && document.activeElement!==i && !i.dataset.dirty) i[prop] = v; };
+    // a slider is left alone while it is held, and while its own write is still on its way (the old value would pull the knob back)
+    const setR = (k, v) => { const r = $(`[data-k="${k}"]`, el); if(document.activeElement===r || r.dataset.drag || $(`[data-st="${k}"]`, el)?.classList.contains('pending')) return; if(v!==undefined) r.value = v; $(`[data-v="${k}"]`, el).textContent = fmt(k, v); };
     setR('volume', st.volume?.level?.level); setR('bass', adj.bass); setR('treble', adj.treble);
     $('[data-v="wsum"]', el).textContent = `vol ${st.volume?.level?.level ?? '–'}${st.volume?.muted?.muted? ' MUTED':''} · ${this.modes.find(m => m.id===this.active)?.name || '—'}`;
     $('[data-a="mute"]', el).classList.toggle('on', !!st.volume?.muted?.muted);
     $$('[data-dir]', el).forEach(b => b.classList.toggle('on', b.dataset.dir===adj.directivity));
     $$('[data-loud]', el).forEach(b => b.classList.toggle('on', (b.dataset.loud==='true')===!!adj.loudness));
     $$('[data-fade]', el).forEach(b => b.classList.toggle('on', (b.dataset.fade==='true')===!!adj.fadein));
-    for(const k of ['ambience','balance','fader','advancedBeamforming']){ const i = $(`[data-adj="${k}"]`, el); if(document.activeElement!==i && adj[k]!==undefined) i.value = adj[k]; }
-    if(adj.compression!==undefined) $('[data-adj="compression"]', el).value = String(adj.compression);
-    if(tt){ this.drawPad(+tt.x||0, +tt.y||0); if(document.activeElement!==$('[data-tt="x"]', el) && document.activeElement!==$('[data-tt="y"]', el)) { $('[data-tt="x"]', el).value = (+tt.x||0).toFixed(2); $('[data-tt="y"]', el).value = (+tt.y||0).toFixed(2); } }   // the speaker reports floats like 0.4000000059604645
+    for(const k of ['ambience','balance','fader','advancedBeamforming']) if(adj[k]!==undefined) put(`[data-adj="${k}"]`, adj[k]);
+    if(adj.compression!==undefined) put('[data-adj="compression"]', String(adj.compression));
+    if(tt){ this.drawPad(+tt.x||0, +tt.y||0); if(document.activeElement!==$('[data-tt="x"]', el) && document.activeElement!==$('[data-tt="y"]', el)) { put('[data-tt="x"]', (+tt.x||0).toFixed(2)); put('[data-tt="y"]', (+tt.y||0).toFixed(2)); } }   // the speaker reports floats like 0.4000000059604645
     // chips (.modes, .peers, .sources) are rebuilt only when their content key changes: a hovered chip (tooltip, half-click) survives the 5 s paint and WebSocket events; the active mark is toggled in place
     { const note = $('[data-v="modenote"]', el), r = roleOf(this); if(note){
       if(r==='secondary'){ note.hidden = false; note.innerHTML = 'Secondary of the stereo pair: it follows the primary’s mode through Powerlink presets — the primary’s mode with preset <i>n</i> activates the mode here whose trigger is PL <i>n</i>. Keep this list identical to the primary’s with <b>Sync to secondary</b> in the Stereo pair window; a mode that exists only on the primary leaves this speaker on its previous mode.'; }
@@ -487,26 +523,27 @@ class Speaker {
     const sl = d['speakerlink/status']; if(sl){ $('[data-v="sl"]', el).textContent = `${sl.type} · ${sl.speakers?.length||0} secondaries`; const r = sl.roleInfo||{}; $('[data-v="slrole"]', el).textContent = `${r.role}${r.desired && r.desired!==r.role? ' (desired '+r.desired+')':''} · channel ${r.channel}${r.primary?' · primary '+r.primary:''}${r.clockSync?' · clock '+r.clockSync:''}`; }
     $('[data-v="assoc"]', el).textContent = a? (a.type==='standalone'? 'standalone' : `${a.type} “${a.name||''}” · primary ${a.primary?.channel||'?'} (${a.primary?.name||''}) · secondary ${a.secondary?.channel||'?'} s/n ${a.secondary?.serialNumber||'?'}`) : '–';
     $('[data-v="slsec"]', el).textContent = (d['speakerlink/secondaries']||[]).map(x => `${x.serialNumber} @ ${x.ipAddress}`).join(', ') || 'none';
-    $('[data-a="unpair"]', el).disabled = !(a && a.type!=='standalone');
+    { const ub = $('[data-a="unpair"]', el), sec = this.isSecondary(); ub.disabled = sec || !(a && a.type!=='standalone'); ub.removeAttribute('title');
+      ub.dataset.tip = sec? 'A secondary is unpaired from its primary: use Unpair on the primary’s card or in the Stereo pair window. The primary releases this speaker first.' : 'Releases the secondary, then POST speakerlink/association {type: standalone}: dissolves the stereo pair; the secondary returns to the home Wi-Fi within seconds.'; }
     const pBox = $('.peers', el), lset = new Set((d['beolink/listeners']||[]).map(l => l.jid)), peers = d['beolink/peers']||[], pck = peers.map(pr => `${pr.jid}|${pr.friendlyName}|${pr.ipAddress}|${lset.has(pr.jid)}`).join(';');
     if(pck!==this.peersKey){ this.peersKey = pck; pBox.innerHTML = '';
       for(const pr of peers){ const b = document.createElement('button'); const joined = lset.has(pr.jid); b.className = 'sm ghost' + (joined?' on':''); b.textContent = (joined?'● ':'+ ') + (pr.friendlyName || pr.ipAddress);
         b.title = joined? `playing together — click to disconnect (${pr.ipAddress})` : `add as listener: it will play what this speaker plays (${pr.ipAddress})`;
         b.onclick = () => this.apply({ key:'peers', label:`${joined?'unexpand':'expand'} ${pr.friendlyName||pr.ipAddress}`, method:'POST', path:`beolink/${joined?'unexpand':'expand'}/${encodeURIComponent(pr.jid)}`, expected:!joined, verifyMs:[1500,3000,6000,10000], read: () => this.readD('beolink/listeners', l => (l||[]).some(x => x.jid===pr.jid)) }).then(refreshAll); pBox.appendChild(b); }
       if(!pBox.childElementCount) pBox.textContent = 'no peers visible'; }
-    const bs = d['beolink/settings']; if(bs && document.activeElement!==$('[data-bl="ptpMode"]', el)){ $('[data-bl="audioTransport"]', el).value = bs.audioTransport||'auto'; $('[data-bl="ptpMode"]', el).value = bs.ptpMode||''; $('[data-bl="allowJoiningPausedExperience"]', el).checked = !!bs.allowJoiningPausedExperience; $('[data-bl="enableRetransmissions"]', el).checked = !!bs.enableRetransmissions; }
-    const bl = d['beolink/latency']; if(bl){ $('[data-bl="wiredMs"]', el).value = bl.wiredMs; $('[data-bl="wirelessMs"]', el).value = bl.wirelessMs; }
-    const qs = d['playback/queue/settings']; if(qs){ $('[data-q="shuffle"]', el).checked = !!qs.shuffle; $('[data-q="gapless"]', el).checked = !!qs.gapless; $('[data-q="consume"]', el).checked = !!qs.consume; $('[data-q="repeat"]', el).value = qs.repeat||'none'; }
+    const bs = d['beolink/settings']; if(bs){ put('[data-bl="audioTransport"]', bs.audioTransport||'auto'); put('[data-bl="ptpMode"]', bs.ptpMode||''); put('[data-bl="allowJoiningPausedExperience"]', !!bs.allowJoiningPausedExperience, 'checked'); put('[data-bl="enableRetransmissions"]', !!bs.enableRetransmissions, 'checked'); }
+    const bl = d['beolink/latency']; if(bl){ put('[data-bl="wiredMs"]', bl.wiredMs); put('[data-bl="wirelessMs"]', bl.wirelessMs); }
+    const qs = d['playback/queue/settings']; if(qs){ put('[data-q="shuffle"]', !!qs.shuffle, 'checked'); put('[data-q="gapless"]', !!qs.gapless, 'checked'); put('[data-q="consume"]', !!qs.consume, 'checked'); put('[data-q="repeat"]', qs.repeat||'none'); }
     const sBox = $('.sources', el), srcs = d['playback/sources']?.items||[], sck = srcs.map(s => `${s.id}|${s.name}|${s.isEnabled}|${s.isPlayable}|${s.isMultiroomAvailable}`).join(';');
     if(sck!==this.sourcesKey){ this.sourcesKey = sck; sBox.innerHTML = ''; for(const s of srcs){ const b = document.createElement('button'); b.className = 'sm ghost'; b.dataset.sid = s.id; b.textContent = s.name; b.disabled = !s.isEnabled; b.title = `${s.id} · playable ${s.isPlayable} · multiroom ${s.isMultiroomAvailable}`; b.onclick = () => this.apply({ key:'source', label:`source ${s.name}`, method:'POST', path:`playback/sources/active/${encodeURIComponent(s.id)}`, expected:s.id, verifyMs:[1000,2500,5000,9000], read: () => this.readState(x => x.source?.id) }); sBox.appendChild(b); } }
     $$('[data-sid]', sBox).forEach(b => b.classList.toggle('on', b.dataset.sid===String(st.source?.id)));
     const swuEl = $('[data-v="swu"]', el); if(swuEl) swuEl.textContent = this.swuLine();   // lives in the Device table (built by paintStatic)
-    if(d['softwareupdate/settings']) $('[data-sys="autoupdate"]', el).checked = !!d['softwareupdate/settings'].automaticUpdate;
-    if(d['proximity/settings']) $('[data-sys="proximity"]', el).checked = !d['proximity/settings'].disabled;
-    const pl = d['powerlink/settings']; if(pl){ $('[data-pl="enabled"]', el).checked = !pl.disabled; $('[data-pl="channel-select"]', el).value = pl['channel-select']||'left'; $('[data-pl="audio-latency-ms"]', el).value = pl['audio-latency-ms']??0; }
+    if(d['softwareupdate/settings']) put('[data-sys="autoupdate"]', !!d['softwareupdate/settings'].automaticUpdate, 'checked');
+    if(d['proximity/settings']) put('[data-sys="proximity"]', !d['proximity/settings'].disabled, 'checked');
+    const pl = d['powerlink/settings']; if(pl){ put('[data-pl="enabled"]', !pl.disabled, 'checked'); put('[data-pl="channel-select"]', pl['channel-select']||'left'); put('[data-pl="audio-latency-ms"]', pl['audio-latency-ms']??0); }
     const pls = d['powerlink/status']; if(pls) $('[data-v="plstat"]', el).textContent = `status: ${pls.state} · ${pls['audio-latency-ms']} ms`;
-    const vs = d['sound/volume/settings']; if(vs && document.activeElement!==$('[data-vs="default"]', el)){ $('[data-vs="default"]', el).value = vs.default?.level ?? ''; $('[data-vs="maximum"]', el).value = vs.maximum?.level ?? ''; }
-    if(document.activeElement!==$('[data-sys="name"]', el)) $('[data-sys="name"]', el).value = this.name;
+    const vs = d['sound/volume/settings']; if(vs){ put('[data-vs="default"]', vs.default?.level ?? ''); put('[data-vs="maximum"]', vs.maximum?.level ?? ''); }
+    put('[data-sys="name"]', this.name);
     const al = d.alarms?.items?.length||0, tm = d.timers?.items?.length||0; $('[data-v="alarms"]', el).textContent = `${al} / ${tm}`;
     orderCards(); scheduleAlign();
   }

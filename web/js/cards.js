@@ -20,10 +20,25 @@ const nowText = st => { const src = st?.source?.name || st?.source?.id || '—',
 function presetPlaying(st, p){ const c = p?.content; if(!c?.contentUri || !st) return false; const src = st.source?.id, md = st.playback?.metadata || {}; if(c.source?.value && src && c.source.value!==src) return false; if(st.playback?.state?.value==='stopped') return false;
   const title = String(p.title || c.label || '').trim().toLowerCase(); const uriId = String(c.contentUri).split('://')[1] || ''; const cand = [md.title, md.albumName, md.artistName, md.id, md.sourceInternalId].filter(Boolean).map(x => String(x).trim().toLowerCase());
   return cand.some(x => (title && (x===title || x.includes(title))) || (uriId && x.includes(uriId))); }
-// media selects (voice for Speak, test sounds for the overlay) are filled from /info; called again for every card once /info has arrived
-function fillMediaSelects(el){ const vs = $('[data-tts="voice"]', el); if(vs && !vs.options.length && INFO.voice){ const list = INFO.voices?.length? INFO.voices : [INFO.voice]; vs.innerHTML = list.map(v => `<option${v===INFO.voice? ' selected' : ''}>${esc(v)}</option>`).join(''); }
-  const os = $('[data-ovsel]', el); if(os && os.options.length <= 1 && INFO.media_files?.length) os.innerHTML = '<option value="">test sound…</option>' + INFO.media_files.map(f => `<option>${esc(f)}</option>`).join(''); }
-async function sayRender(text, voice){ const r = await fetch('/say', { method:'POST', headers:{ 'content-type':'application/json' }, body: JSON.stringify({ text, voice }) }); const d = await r.json().catch(() => ({})); if(!r.ok) throw new Error(d.error || `HTTP ${r.status}`); return d; }
+// media selects (voice for Speak, test sounds for the overlay) follow /info: called for every card each time /info is read, and rebuilt only
+// when the list differs from what the select holds. The user's choice stays while it is still in the list; a voice the user never changed
+// follows the default voice of the app's Settings.
+function fillMediaSelects(el){
+  const fill = (sel, values, first, def) => { if(!sel) return; const key = values.join('\n') + '|' + def; if(sel.dataset.filled===key) return;
+    const cur = sel.value, own = sel.dataset.filled!==undefined && cur!==(sel.dataset.def ?? ''); sel.dataset.filled = key; sel.dataset.def = def;
+    sel.innerHTML = first + values.map(v => `<option>${esc(v)}</option>`).join(''); sel.value = own && values.includes(cur)? cur : def; };
+  const voices = INFO.voices?.length? INFO.voices : INFO.voice? [INFO.voice] : [];
+  if(voices.length) fill($('[data-tts="voice"]', el), voices, '', voices.includes(INFO.voice)? INFO.voice : voices[0]);
+  if(Array.isArray(INFO.media_files)) fill($('[data-ovsel]', el), INFO.media_files, '<option value="">test sound…</option>', ''); }
+// Reset UI aborts the rendering like any other request in flight.
+async function sayRender(text, voice){ const ctl = new AbortController(); INFLIGHT.add(ctl);
+  try { const r = await fetch('/say', { method:'POST', headers:{ 'content-type':'application/json' }, body: JSON.stringify({ text, voice }), signal: ctl.signal }); const d = await r.json().catch(() => ({})); if(!r.ok) throw new Error(d.error || `HTTP ${r.status}`); return d; }
+  finally { INFLIGHT.delete(ctl); } }
+// A clip served by this Mac: its file name, or null for any other URL.
+const ourClip = url => INFO.media_base && String(url).startsWith(INFO.media_base + '/')? String(url).slice(INFO.media_base.length + 1) : null;
+// How often the speakers downloaded a clip since t0, from the app's media log. Only a GET that was answered counts: a speaker's HEAD probe
+// fetches nothing. The log cannot tell two speakers of a pair apart for certain, so callers count downloads, one per speaker asked.
+async function mediaDownloads(t0, file){ const d = await (await fetch(`/media/recent?since=${t0}`)).json(); return (d.items||[]).filter(x => String(x.path).endsWith('/'+file) && x.status < 400 && x.method!=='HEAD').length; }
 // Beosonic pad drawing, shared by the cards and the pair panel
 const cssVar = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 function drawPadOn(cv, x, y){

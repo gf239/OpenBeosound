@@ -24,6 +24,8 @@ final class Uninstaller: ObservableObject {
     @Published private(set) var phase: Phase = .review
     @Published private(set) var scanning = false
     @Published private(set) var freed: Int64 = 0
+    /// Removals that did not work in this run; the summary must not claim otherwise.
+    @Published private(set) var failures = 0
     /// Recoverable by default: the Trash is one keystroke from undo, `rm -rf` is not.
     @Published var moveToTrash = true
 
@@ -44,6 +46,7 @@ final class Uninstaller: ObservableObject {
         phase = .review
         lines = []
         freed = 0
+        failures = 0
         items = await RemovalIO.measure(RemovalPlan.candidates())
         scanning = false
     }
@@ -78,14 +81,6 @@ final class Uninstaller: ObservableObject {
             }
         }
 
-        // The preferences file is rewritten from memory when the process exits, so clearing the live
-        // domain here is what actually empties it; the helper deletes the file itself afterwards.
-        say(.step, "clearing saved settings…")
-        if let domain = Bundle.main.bundleIdentifier {
-            UserDefaults.standard.removePersistentDomain(forName: domain)
-            say(.ok, "settings cleared from memory (\(domain))")
-        }
-
         let left = await RemovalIO.stillPresent(liveItems)
         if left.isEmpty {
             say(.ok, "verified: nothing left of the \(liveItems.count) locations removable while running")
@@ -98,40 +93,51 @@ final class Uninstaller: ObservableObject {
 
     /// Hands the rest to a shell helper that waits for this process to disappear, then quits.
     func finishAndQuit() {
-        let paths = onQuitItems.compactMap(\.path).map(\.path)
-        guard !paths.isEmpty else { NSApp.terminate(nil); return }
+        // The settings go now, not earlier: until this button they are listed as still in place. The
+        // preferences file is rewritten from memory when the process exits, so clearing the live
+        // domain is what empties it; the helper deletes the file itself afterwards.
+        if let domain = Bundle.main.bundleIdentifier {
+            UserDefaults.standard.removePersistentDomain(forName: domain)
+        }
         let task = Process()
         task.executableURL = URL(fileURLWithPath: "/bin/sh")
-        // Paths arrive as arguments, never interpolated into the script, so a space or a quote in a
-        // path cannot turn into shell syntax. "$@" keeps them separate; the app bundle is last.
-        task.arguments = ["-c", Self.helperScript(trash: moveToTrash), "openbeosound-remove"] + paths
+        task.arguments = ["-c", Self.helperScript(trash: moveToTrash), "openbeosound-remove"]
+            + Self.helperArguments(onQuitItems)
         try? task.run()
         NSApp.terminate(nil)
+    }
+
+    /// The helper's arguments: the app bundle first (empty when this process has none to remove), then
+    /// every other path. Paths arrive as arguments, never interpolated into the script, so a space or
+    /// a quote in a path cannot turn into shell syntax.
+    static func helperArguments(_ items: [RemovalItem]) -> [String] {
+        let bundle = items.first { $0.id == "bundle" }?.path?.path ?? ""
+        return [bundle] + items.filter { $0.id != "bundle" }.compactMap(\.path).map(\.path)
     }
 
     /// The exact script the helper runs, shown to the user before they agree to any of it.
     /// Trashing keeps the real name so the Trash still shows "OpenBeosound.app" (a plain move records no
     /// original location, so Finder cannot offer Put Back);
     /// only a name already taken in the Trash gets a UTC stamp in front of it.
-    static func helperScript(trash: Bool) -> String {
+    ///
+    /// The bundle is told apart by its position, not by its name: the data folders are named after
+    /// the bundle identifier, which also ends in ".app".
+    static func helperScript(trash: Bool, waitFor pid: Int32 = ProcessInfo.processInfo.processIdentifier) -> String {
         let bundle = trash
             ? """
-                  name="$(/usr/bin/basename "$f")"
-                  dest="$HOME/.Trash/$name"
-                  [ -e "$dest" ] && dest="$HOME/.Trash/$(/bin/date -u +%Y%m%d-%H%M%S)-$name"
-                  /bin/mv "$f" "$dest"
+                name="$(/usr/bin/basename "$app")"
+                dest="$HOME/.Trash/$name"
+                [ -e "$dest" ] && dest="$HOME/.Trash/$(/bin/date -u +%Y%m%d-%H%M%S)-$name"
+                /bin/mv "$app" "$dest"
               """
-            : "      /bin/rm -rf \"$f\""
+            : "  /bin/rm -rf \"$app\""
         return """
-        while /bin/kill -0 \(ProcessInfo.processInfo.processIdentifier) 2>/dev/null; do /bin/sleep 0.2; done
-        for f in "$@"; do
-          case "$f" in
-            *.app)
+        while /bin/kill -0 \(pid) 2>/dev/null; do /bin/sleep 0.2; done
+        app="$1"; shift
+        for f in "$@"; do /bin/rm -rf "$f"; done
+        if [ -n "$app" ]; then
         \(bundle)
-              ;;
-            *) /bin/rm -rf "$f" ;;
-          esac
-        done
+        fi
         """
     }
 
@@ -149,6 +155,7 @@ final class Uninstaller: ObservableObject {
     }
 
     private func say(_ kind: Line.Kind, _ text: String) {
+        if kind == .fail { failures += 1 }
         lines.append(Line(kind: kind, text: text))
     }
 }

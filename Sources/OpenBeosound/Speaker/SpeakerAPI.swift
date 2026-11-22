@@ -22,7 +22,8 @@ enum SpeakerAPI {
     }()
 
     /// A speaker answers directly. A redirect could only send a request somewhere else, so none is followed.
-    private final class NoRedirects: NSObject, URLSessionTaskDelegate {
+    /// The notification socket's session uses it too.
+    final class NoRedirects: NSObject, URLSessionTaskDelegate {
         func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                         newRequest request: URLRequest) async -> URLRequest? { nil }
     }

@@ -114,11 +114,16 @@ enum MediaKit {
         // One stereo track that says "Left" on the left, then "Right" on the right. Unlike an overlay,
         // a normal playback source is routed by the pair, so this is what proves the channels end to end.
         if needed("stereo-test.wav") {
-            let l = voiced("Left. Left speaker.") ?? (tone(660, seconds: 0.6) + silence(0.6))
-            let r = voiced("Right. Right speaker.") ?? (tone(880, seconds: 0.6) + silence(0.6))
-            let left = l + [Float](repeating: 0, count: r.count)
-            let right = [Float](repeating: 0, count: l.count) + r
-            writeWAV(path("stereo-test.wav"), left: left, right: right)
+            let spokenLeft = voiced("Left. Left speaker."), spokenRight = voiced("Right. Right speaker.")
+            // Tones stand in when there is no speech, but never replace a track that already exists:
+            // like the spoken clips above, it is kept when the voice fails.
+            if (spokenLeft != nil && spokenRight != nil) || !fm.fileExists(atPath: path("stereo-test.wav").path) {
+                let l = spokenLeft ?? (tone(660, seconds: 0.6) + silence(0.6))
+                let r = spokenRight ?? (tone(880, seconds: 0.6) + silence(0.6))
+                let left = l + [Float](repeating: 0, count: r.count)
+                let right = [Float](repeating: 0, count: l.count) + r
+                writeWAV(path("stereo-test.wav"), left: left, right: right)
+            }
         }
 
         let names = (try? fm.contentsOfDirectory(atPath: directory.path)) ?? []

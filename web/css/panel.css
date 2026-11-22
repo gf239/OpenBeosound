@@ -25,6 +25,9 @@ header#top.scrolled{border-bottom-color:var(--line);box-shadow:0 4px 14px rgba(4
 /* ---- controls */
 input[type=text],input[type=number],select,textarea{font:inherit;padding:6px 10px;border:1px solid var(--line);border-radius:9px;background:var(--k-fff)}
 input[type=number]{width:86px}
+/* a field the user has edited and not applied yet: the repaint leaves it alone until its write succeeds, ⟳ or Reset UI */
+input[data-dirty],select[data-dirty]{border-color:var(--terra)} input[type=checkbox][data-dirty]{outline:1.5px solid var(--terra);outline-offset:1px}
+#wizbody:focus{outline:none}   /* takes the focus between wizard steps; it is not a control */
 textarea{width:100%;min-height:90px;font:12.5px ui-monospace,Menlo,monospace}
 button{font:inherit;font-weight:600;padding:7px 13px;border:0;border-radius:9px;background:var(--terra);color:var(--k-fff);cursor:pointer}
 button:hover{background:var(--terra-d)}

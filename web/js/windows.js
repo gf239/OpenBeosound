@@ -4,7 +4,10 @@
 // ---- window layout state: localStorage openbeosound.ui — one versioned object; a user choice always beats an automatic one
 const UI = (() => {
   let d = { v:1, win:{} };
-  try { const s = JSON.parse(localStorage.getItem('openbeosound.ui')||'null'); if(s && s.v===1 && s.win) d = s; } catch {}
+  // Only entries of the expected shape are kept: a state that is not open / min / closed, or an entry that is not an object, is dropped.
+  try { const s = JSON.parse(localStorage.getItem('openbeosound.ui')||'null');
+    if(s && s.v===1 && s.win && typeof s.win==='object' && !Array.isArray(s.win)) for(const [id, w] of Object.entries(s.win)){ if(id==='__proto__' || !w || typeof w!=='object' || Array.isArray(w)) continue;
+      const e = {}; if(['open','min','closed'].includes(w.s)) e.s = w.s; if(w.auto) e.auto = true; if(typeof w.tab==='string') e.tab = w.tab; if(w.d) e.d = true; if(Number.isFinite(w.h) && w.h > 0) e.h = w.h; d.win[id] = e; } } catch {}
   let t = null; const save = () => { clearTimeout(t); t = setTimeout(() => { try { localStorage.setItem('openbeosound.ui', JSON.stringify(d)); } catch {} }, 100); };
   return { get: id => d.win[id] || {},
     set(id, patch){ if(id==='scan' || id==='banner') return; d.win[id] = Object.assign({}, d.win[id], patch); save(); },   // scan results and the pairing notice are session-only

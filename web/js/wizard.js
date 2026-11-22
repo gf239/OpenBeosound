@@ -10,7 +10,7 @@ async function openWizard(preselect){
   // and posts a second association against it.
   await refreshAssociations(); if(!$('#wiz').classList.contains('on')) return;
   const cands = standaloneOnline(); wiz.a = preselect && cands.includes(preselect)? preselect : cands[0] || null; wiz.b = cands.find(s => s!==wiz.a) || null;
-  renderWiz(); $('#wizbody').querySelector('select, input, button')?.focus();
+  renderWiz();
 }
 async function refreshAssociations(){
   await Promise.all([...speakers.values()].filter(s => !s.via && s.online && s.loaded).map(async s => {
@@ -53,13 +53,14 @@ async function unpairThenContinue(prim, serial, other){
   } finally { wiz.running = false; }
 }
 // After an unpair the secondary rejoins the home Wi-Fi, possibly at a new address: wait for a standalone card with its serial,
-// and if none shows up on a known address within 20 s, find it with a network scan.
+// and while none answers on a known address, look for it with a network scan: the first after 20 s, then again 20 s after each
+// scan that did not find it (a speaker can take longer than one scan to rejoin).
 async function waitForStandalone(serial, alive, tick){
-  const t0 = Date.now(); let scanned = false;
+  const t0 = Date.now(); let nextScan = t0 + 20000;
   while(alive() && Date.now()-t0 < 120000){
     const sp = [...speakers.values()].find(s => !s.via && String(s.serial)===serial && s.online && s.loaded);
     if(sp){ try { sp.assoc = await sp.readD('speakerlink/association'); } catch {} if(sp.assoc?.type==='standalone') return sp; }
-    if(!sp && !scanned && Date.now()-t0 > 20000){ scanned = true; const ip = await findIpBySerial(serial, alive);
+    if(!sp && Date.now() >= nextScan){ const ip = await findIpBySerial(serial, alive); nextScan = Date.now() + 20000; if(!alive()) return null;
       if(ip && !speakers.has(ip)){ for(const [b, s] of [...speakers]) if(!s.via && String(s.serial)===serial) removeSpeaker(b); addSpeaker(ip); log(`pairing: serial ${serial} found at ${ip}`, 'g'); } }
     tick(Math.round((Date.now()-t0)/1000)); await sleep(3000);
   }
@@ -89,11 +90,17 @@ async function say(sp, letter){
   if(!INFO.media_base) throw new Error('the test-sound listener is off — see the app’s Settings › Sound tests');
   return api(sp.base, 'POST', 'overlay/play', { uri:{ location:`${INFO.media_base}/${wizClip(letter).file}` }, volumeAbsolute: wiz.vol }, 30000);
 }
-function renderWiz(){
+// Every step replaces the dialog's content, and with it the control that had focus. Focus goes to the step's first control, so Tab
+// continues inside the dialog instead of starting again in the page header. When that control is the step's main action (Pair now,
+// Unpair, Done) the dialog body takes the focus instead: a key still held from the previous step must not press it.
+function renderWiz(){ renderWizStep(); if(!$('#wiz').classList.contains('on')) return;
+  const body = $('#wizbody'), first = body.querySelector('select, input, button:not([disabled])');
+  if(first && !first.classList.contains('big')) first.focus({ preventScroll:true }); else { body.tabIndex = -1; body.focus({ preventScroll:true }); } }
+function renderWizStep(){
   wizSteps(); const body = $('#wizbody'); const cands = standaloneOnline(); scheduleAlign();
   if(wiz.step===1){
     if(cands.length < 2){
-      const prim = [...speakers.values()].find(s => !s.via && s.online && s.loaded && s.assoc && s.assoc.type!=='standalone');
+      const prim = [...speakers.values()].find(s => s.online && s.loaded && s.assoc && s.assoc.type!=='standalone' && !s.isSecondary());   // a pair is unpaired on its primary
       if(prim){ renderUnpairOffer(body, prim); return; }
       body.innerHTML = `<p>Pairing needs two speakers that are switched on and not paired. Found: ${cands.length}.</p><div class="row"><button class="ghost" onclick="wizClose()">Close</button></div>`; return; }
     const opts = sel => cands.map(s => `<option value="${esc(s.base)}"${sel===s?' selected':''}>${esc(s.name)} · ${esc(s.ip)}</option>`).join('');
@@ -215,7 +222,7 @@ async function pairFailed(left, right, prog){
   if(onWifi){
     note.textContent = `${right.name} never left your Wi-Fi, so the pair is not working. Undo it, then try again.`;
     const undo = document.createElement('button'); undo.className = 'big'; undo.textContent = 'Undo and try again';
-    undo.onclick = async () => { undo.disabled = true; undo.textContent = 'Undoing…'; const ok = await left.unpair(); if(!document.contains(undo)) return;
+    undo.onclick = async () => { undo.disabled = true; undo.textContent = 'Undoing…'; const ok = await left.unpair({ secondaryOffLink:true }); if(!document.contains(undo)) return;
       if(ok){ wiz.step = 4; renderWiz(); } else { undo.disabled = false; undo.textContent = 'Undo failed. Try again'; } };
     row.append(undo);
   } else note.textContent = `${right.name} left your Wi-Fi but does not answer through ${left.name} yet. Wait a minute, then open Pair speakers… again: it shows whether the pair works and offers to unpair if not.`;

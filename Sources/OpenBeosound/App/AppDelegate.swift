@@ -121,7 +121,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // problem with index.html (below) must not also take down the unrelated speaker test feature.
         let media = HTTPServer(port: UInt16(settings.mediaPort), loopbackOnly: false, handler: MediaBridge())
         media.onRequest = { req, status in
-            MediaLog.shared.add(remote: req.remote, path: req.path, status: status)
+            MediaLog.shared.add(remote: req.remote, method: req.method, path: req.path, status: status)
         }
         media.onFailure = { AppLog.shared.add("the test-sound listener stopped: \($0)", .error) }
         do {
@@ -158,9 +158,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if remembered == 0 {
                 settings.panelPort = Int(panelPort)
             } else if panelPort != remembered {
-                // The remembered port stays saved: the panel's data lives under it, and the port is
-                // most likely held by a second copy of the app that will be gone at the next launch.
-                AppLog.shared.add("panel port \(remembered) is in use; the full panel starts without its saved speakers and layout this time", .warn)
+                // The panel's data lives under the remembered port. A second copy of the app holding
+                // it will be gone at the next launch, so the port stays saved; any other program may
+                // hold it for good, so the panel moves and keeps its data under the new port from now on.
+                let me = ProcessInfo.processInfo.processIdentifier
+                let otherCopy = Bundle.main.bundleIdentifier.map { id in
+                    NSRunningApplication.runningApplications(withBundleIdentifier: id).contains { $0.processIdentifier != me }
+                } ?? false
+                if otherCopy {
+                    AppLog.shared.add("panel port \(remembered) is held by another copy of the app; this copy's full panel starts without its saved speakers and layout", .warn)
+                } else {
+                    settings.panelPort = Int(panelPort)
+                    AppLog.shared.add("panel port \(remembered) is in use by another program; the full panel moves to port \(panelPort) and starts without its saved speakers and layout", .warn)
+                }
             }
             AppLog.shared.add("panel listener on 127.0.0.1:\(panelPort)", .info)
             break

@@ -34,7 +34,8 @@ The test-sound listener exists because the speakers download clips themselves: `
 
 The panel listener takes any free port at first launch and asks for the same one afterwards: the page keeps its
 saved speakers and layout in the web view's storage, which belongs to the origin, port included.
-If that port is taken, the panel runs on another one for that launch, without its saved data; the remembered port is kept.
+If a second copy of the app holds that port, the panel runs on another one for that launch, without its saved data,
+and the remembered port is kept. If another program holds it, the panel moves to a new port for good.
 
 ## Security model
 

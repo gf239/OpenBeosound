@@ -66,7 +66,7 @@ final class PanelBridge: HTTPHandling, @unchecked Sendable {
         case req.path == "/media/recent":
             let since = Double(req.query["since"] ?? "0") ?? 0
             let items = MediaLog.shared.since(since).map {
-                ["t": $0.t, "remote": $0.remote, "path": $0.path, "status": $0.status] as [String: Any]
+                ["t": $0.t, "remote": $0.remote, "method": $0.method, "path": $0.path, "status": $0.status] as [String: Any]
             }
             res.json(200, ["items": items, "now": Date().timeIntervalSince1970 * 1000])
         case req.path.hasPrefix("/css/") || req.path.hasPrefix("/js/")

@@ -147,7 +147,9 @@ struct UninstallSheet: View {
             if uninstaller.phase == .finished {
                 CardBox {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("Everything removable while running is gone.")
+                        Text(uninstaller.failures == 0
+                             ? "Everything removable while running is gone."
+                             : "\(uninstaller.failures) \(uninstaller.failures == 1 ? "step" : "steps") failed. The log below says which.")
                             .font(Theme.body(13, weight: .semibold)).foregroundStyle(Theme.ink)
                         Text("\(Uninstaller.size(uninstaller.freed)) freed. Quitting now removes the settings, the log, the panel's stored data and caches, and the app itself (\(uninstaller.moveToTrash ? "moved to the Trash" : "deleted permanently")).")
                             .font(Theme.body(12)).foregroundStyle(Theme.ink)

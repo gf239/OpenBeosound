@@ -23,12 +23,13 @@ final class SpeakerSocket: WebSocketPeer {
 
     /// Its own session: a notification socket sits idle for minutes at a time and must not inherit the
     /// short request timeout SpeakerAPI uses for one-shot calls. The 20 s ping keeps it well inside this one.
+    /// Like that session, it follows no redirect: the handshake must end at the speaker it was sent to.
     private static let session: URLSession = {
         let config = URLSessionConfiguration.default
         config.timeoutIntervalForRequest = 60
         config.waitsForConnectivity = false
         config.requestCachePolicy = .reloadIgnoringLocalCacheData
-        return URLSession(configuration: config)
+        return URLSession(configuration: config, delegate: SpeakerAPI.NoRedirects(), delegateQueue: nil)
     }()
 
     private let ip: String
