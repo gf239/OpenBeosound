@@ -55,7 +55,7 @@ The app can check this repository's releases for updates. Automatic checks are o
 You need the Xcode Command Line Tools (`xcode-select --install`); Xcode itself is optional.
 
 ```bash
-git clone https://github.com/<owner>/OpenBeosound.git
+git clone https://github.com/gf239/OpenBeosound.git
 cd OpenBeosound
 scripts/build-app.sh          # builds .build/app/OpenBeosound.app
 open .build/app/OpenBeosound.app
