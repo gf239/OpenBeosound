@@ -1,9 +1,8 @@
-import AppKit
 import Combine
 import Foundation
 
-/// The state behind the native Control mode: what the speakers are doing right now, and every write
-/// the simple UI can make. Writes are never shown as applied until the speaker reports the value back.
+/// The state behind the Control view: what the speakers are doing right now, and every write the
+/// view can make. A setting is never shown as applied until the speaker reports the value back.
 @MainActor
 final class PairModel: ObservableObject {
     static let shared = PairModel()
@@ -29,7 +28,6 @@ final class PairModel: ObservableObject {
         var toneY: Double = 0
         var source: String = ""
         var track: String = ""
-        var modeName: String = ""
         var lastCheck: Date?
         var lastOnline: Date?
         var failures: Int = 0        // consecutive failed probes, so a cold start does not shout OFFLINE
@@ -47,13 +45,11 @@ final class PairModel: ObservableObject {
     var mediaBase: String?
 
     var primary: Speaker? { speakers.first { $0.role == .primary } ?? speakers.first { $0.online } }
-    var isPair: Bool { pairName != nil }
 
     private var loop: Task<Void, Never>?
     private var tick = 0
-    /// The most recent write task per control key, so a second click on the same control (e.g. a
-    /// double-tap on mute) cancels the first instead of racing it — without this, toggleMute() could
-    /// read the same stale `muted` value twice and send the same value twice instead of toggling.
+    /// The most recent write task per control. A newer write to the same control cancels the one in
+    /// flight, so a late result of the older write cannot repaint the badge.
     private var inflight: [String: Task<Void, Never>] = [:]
     /// Bases discovered through a primary's proxy; they are not saved to Settings because they only
     /// exist while the pair does.
@@ -200,23 +196,26 @@ final class PairModel: ObservableObject {
         return s
     }
 
-    /// The panel's one-word status, kept identical here so both modes say the same thing about a speaker.
+    /// One word for what a speaker is doing. The same rules as `statusWord` in web/js/speaker.js, so
+    /// the Control view and the full panel say the same thing about a speaker.
     private nonisolated static func statusWord(_ st: [String: Any]) -> String {
         let system = (st["systemState"] as? String) ?? ((st["systemState"] as? [String: Any])?["value"] as? String) ?? ""
         switch system {
-        case "roomCompensation": return "CALIBRATING"
-        case "updating", "softwareUpdate": return "UPDATING"
-        case "diagnostics": return "DIAGNOSING"
         case "error": return "ERROR"
-        case "booting", "starting": return "BOOTING"
+        case "firmwareUpdate": return "UPDATING"
+        case "roomCompensation": return "CALIBRATING"
+        case "selfDiagnostics": return "DIAGNOSING"
+        case "shuttingDown": return "SHUTDOWN"
+        case "initializing": return "BOOTING"       // "booted" means start-up has finished
         default: break
         }
         let power = ((st["powerState"] as? [String: Any])?["value"] as? String) ?? ""
         if power.lowercased().contains("standby") { return "STANDBY" }
-        if ((st["volume"] as? [String: Any])?["muted"] as? [String: Any])?["muted"] as? Bool == true { return "MUTED" }
         let play = ((st["playback"] as? [String: Any])?["state"] as? [String: Any])?["value"] as? String ?? ""
         switch play {
-        case "started": return "PLAYING"
+        case "started":
+            let muted = ((st["volume"] as? [String: Any])?["muted"] as? [String: Any])?["muted"] as? Bool == true
+            return muted ? "MUTED" : "PLAYING"
         case "paused": return "PAUSED"
         default: return "IDLE"
         }
@@ -330,10 +329,6 @@ final class PairModel: ObservableObject {
         }
         if let active = try? await SpeakerAPI.json(base: p.base, path: "sound/listening-modes/active", timeout: 4) as? [String: Any] {
             activeModeID = active["id"] as? Int
-            if let id = activeModeID, let m = modes.first(where: { $0.id == id }),
-               let i = speakers.firstIndex(where: { $0.base == p.base }) {
-                speakers[i].modeName = m.name
-            }
         } else {
             // A failed read must not leave a mode selected that may no longer be active — e.g. after a
             // change made on the speaker itself or via the web panel while this read timed out.
@@ -354,6 +349,8 @@ final class PairModel: ObservableObject {
             try await SpeakerAPI.send(base: base, method: method, path: path, body: data,
                                       timeout: Settings.shared.requestTimeoutSeconds)
         } catch {
+            // A write that a newer one or Reset cancelled mid-request did not fail.
+            if Task.isCancelled || generation != RequestRegistry.shared.generation { return "cancelled" }
             let message = (error as? APIError)?.message ?? error.localizedDescription
             AppLog.shared.add("\(base) \(method) \(path): \(message)", .error)
             return message
@@ -374,25 +371,32 @@ final class PairModel: ObservableObject {
         return "the speaker did not report the new value"
     }
 
-    /// One write to one speaker, with its own badge.
-    private func write<T: Equatable>(key: String, base: String, method: String, path: String,
+    /// One write to one speaker. `badge` names the badge that reports it when that is not the
+    /// control's own; `verified` runs once the speaker has reported the value back.
+    private func write<T: Equatable>(key: String, badge: String? = nil, base: String, method: String, path: String,
                                      body: [String: Any]?, expected: T,
+                                     verified: (@MainActor () -> Void)? = nil,
                                      readBack: @escaping (String) async throws -> T?) {
-        // Cancelling (not queuing behind) a same-key write in flight is what makes toggleMute() safe to
-        // double-click: the stale first write's eventual result can no longer overwrite the new one.
-        inflight[key]?.cancel()
+        let badge = badge ?? key
+        inflight[key]?.cancel()          // the newest value of this control is the one that counts
         let generation = RequestRegistry.shared.generation
-        apply[key] = .sending("sending…")
+        apply[badge] = .sending
         let task = Task { [weak self] in
             guard let self else { return }
             let failure = await self.performWrite(base: base, method: method, path: path,
                                                   body: body, expected: expected, readBack: readBack)
             guard !Task.isCancelled, generation == RequestRegistry.shared.generation else { return }
-            self.apply[key] = failure.map { ApplyState.failed($0) } ?? .applied(Date())
+            if failure == nil { verified?() }
+            self.apply[badge] = failure.map { ApplyState.failed($0) } ?? .applied(Date())
             if failure == nil { await self.refresh() }
         }
+        keep(task, for: key)
+    }
+
+    /// Makes `task` the write in flight for its control and registers it, so Reset can cancel it.
+    /// The task itself is registered, not a wrapper: cancelling must reach the request.
+    private func keep(_ task: Task<Void, Never>, for key: String) {
         inflight[key] = task
-        // Track the real task, not a wrapper: Reset must actually cancel the write in flight.
         let id = RequestRegistry.shared.track(task)
         Task { _ = await task.value; RequestRegistry.shared.done(id) }
     }
@@ -411,7 +415,7 @@ final class PairModel: ObservableObject {
         }
     }
 
-    // — the controls the simple mode offers ————————————————————————————
+    // — the controls ————————————————————————————————————————————————
 
     func setVolume(_ v: Int) {
         guard let p = primary else { apply["volume"] = .failed("no speaker is reachable"); return }
@@ -423,10 +427,11 @@ final class PairModel: ObservableObject {
         }
     }
 
+    /// Reported on the volume badge: the mute button sits in the volume row.
     func toggleMute() {
-        guard let p = primary else { apply["mute"] = .failed("no speaker is reachable"); return }
+        guard let p = primary else { apply["volume"] = .failed("no speaker is reachable"); return }
         let want = !p.muted
-        write(key: "mute", base: p.base, method: "PUT", path: "sound/volume/mute",
+        write(key: "mute", badge: "volume", base: p.base, method: "PUT", path: "sound/volume/mute",
               body: ["muted": want], expected: want) { base in
             try await self.readState(base) { st in
                 ((st["volume"] as? [String: Any])?["muted"] as? [String: Any])?["muted"]
@@ -463,13 +468,14 @@ final class PairModel: ObservableObject {
             return
         }
         let generation = RequestRegistry.shared.generation
-        apply["tone"] = .sending("sending…")
+        apply["tone"] = .sending
         // A newer position supersedes this one: dragging the pad must not end in a stale "mismatch".
         inflight["tone"]?.cancel()
         let task = Task { [weak self] in
             guard let self else { return }
             var failures: [String] = []
             for speaker in targets {
+                guard !Task.isCancelled else { return }
                 let failure = await self.performWrite(base: speaker.base, method: "PUT", path: "sound/settings/toneTouch",
                                                       body: ["x": rx, "y": ry], expected: true) { base in
                     let tone = try await self.readState(base) { st in
@@ -486,12 +492,10 @@ final class PairModel: ObservableObject {
             self.apply["tone"] = failures.isEmpty ? .applied(Date()) : .failed(failures.joined(separator: " · "))
             if failures.isEmpty { await self.refresh() }
         }
-        inflight["tone"] = task
-        let id = RequestRegistry.shared.track(task)
-        Task { _ = await task.value; RequestRegistry.shared.done(id) }
+        keep(task, for: "tone")
     }
 
-    /// One write applied to every online speaker of the pair, reported under a single badge.
+    /// One write applied to every online speaker, reported under a single badge.
     /// A failure anywhere is a failure: the badge never says "applied" while one speaker refused.
     private func onBoth<T: Equatable>(key: String, path: String, value: T,
                                       read: @escaping (String) async throws -> T?) {
@@ -501,7 +505,7 @@ final class PairModel: ObservableObject {
             return
         }
         let generation = RequestRegistry.shared.generation
-        apply[key] = .sending("sending…")
+        apply[key] = .sending
         inflight[key]?.cancel()          // the newest value of this control is the one that counts
         let task = Task { [weak self] in
             guard let self else { return }
@@ -516,24 +520,22 @@ final class PairModel: ObservableObject {
             self.apply[key] = failures.isEmpty ? .applied(Date()) : .failed(failures.joined(separator: " · "))
             if failures.isEmpty { await self.refresh() }
         }
-        inflight[key] = task
-        let id = RequestRegistry.shared.track(task)
-        Task { _ = await task.value; RequestRegistry.shared.done(id) }
+        keep(task, for: key)
     }
 
     func activateMode(_ id: Int) {
         guard let p = primary else { apply["mode"] = .failed("no speaker is reachable"); return }
+        // The mode list is re-read only every few polls; the verified id is the active one now.
         write(key: "mode", base: p.base, method: "POST", path: "sound/listening-modes/\(id)/activate",
-              body: nil, expected: id) { base in
+              body: nil, expected: id, verified: { [weak self] in self?.activeModeID = id }) { base in
             guard let a = try await SpeakerAPI.json(base: base, path: "sound/listening-modes/active", timeout: 6) as? [String: Any] else { return nil }
             return a["id"] as? Int
         }
     }
 
-    /// Transport has no state to read back beyond the playback state itself, which the next poll picks up.
-    /// Route and verification mirror the web panel exactly (web/index.html's `[data-cmd]` handler):
-    /// the route is playback/command/<cmd>, and only play/pause/stop have a well-defined resulting
-    /// playback state to poll for — skip/prev do not change it, so there is nothing to verify.
+    /// Route and verification are the full panel's (the `[data-cmd]` handler in web/js/speaker.js):
+    /// playback/command/<cmd>. Play, pause and stop end in a playback state to read back; skip and
+    /// prev do not change it, so they are reported as sent, not as applied.
     func transport(_ command: String) {
         guard let p = primary else { apply["transport"] = .failed("no speaker is reachable"); return }
         let expect: String?
@@ -544,7 +546,7 @@ final class PairModel: ObservableObject {
         default: expect = nil
         }
         guard let expect else {
-            fireAndForget(key: "transport", base: p.base, method: "POST", path: "playback/command/\(command)")
+            sendUnverified(key: "transport", base: p.base, method: "POST", path: "playback/command/\(command)")
             return
         }
         write(key: "transport", base: p.base, method: "POST", path: "playback/command/\(command)",
@@ -555,11 +557,11 @@ final class PairModel: ObservableObject {
         }
     }
 
-    /// A write with nothing meaningful to read back: mark applied once the speaker accepts the request.
-    private func fireAndForget(key: String, base: String, method: String, path: String) {
+    /// A request with nothing to read back: the badge says "sent" once the speaker accepts it.
+    private func sendUnverified(key: String, base: String, method: String, path: String) {
         inflight[key]?.cancel()
         let generation = RequestRegistry.shared.generation
-        apply[key] = .sending("sending…")
+        apply[key] = .sending
         let task = Task { [weak self] in
             guard let self else { return }
             do {
@@ -571,12 +573,10 @@ final class PairModel: ObservableObject {
                 return
             }
             guard !Task.isCancelled, generation == RequestRegistry.shared.generation else { return }
-            self.apply[key] = .applied(Date())
+            self.apply[key] = .sent(Date())
             await self.refresh()
         }
-        inflight[key] = task
-        let id = RequestRegistry.shared.track(task)
-        Task { _ = await task.value; RequestRegistry.shared.done(id) }
+        keep(task, for: key)
     }
 
     func standby() {
@@ -595,10 +595,10 @@ final class PairModel: ObservableObject {
     enum TestSound { case left, right, both }
 
     /// Overlays play only on the speaker they are sent to, so each test goes to the speaker of that
-    /// side; the proof it worked is the speaker fetching the file from our media listener.
+    /// side; the proof it worked is the speaker fetching the file from the test-sound listener.
     func playTest(_ which: TestSound) {
         guard let media = mediaBase else {
-            apply["test"] = .failed("test sounds are unavailable: the media listener is off")
+            apply["test"] = .failed("test sounds are unavailable: the test-sound listener is off")
             return
         }
         let targets: [Speaker]
@@ -613,10 +613,11 @@ final class PairModel: ObservableObject {
         case .both:  targets = speakers.filter(\.online); file = "speaker-a.wav"
         }
         guard !targets.isEmpty, targets.allSatisfy(\.online) else {
-            apply["test"] = .failed("that speaker is not reachable")
+            apply["test"] = .failed(which == .both ? "no speaker is reachable" : "that speaker is not reachable")
             return
         }
-        apply["test"] = .sending("sending…")
+        inflight["test"]?.cancel()       // a newer test replaces one still waiting for its clip to be fetched
+        apply["test"] = .sending
         let since = Date().timeIntervalSince1970 * 1000 - 1000
         let volume = Settings.shared.testVolume
         // Tracked like every other write, so Reset cancels it and it cannot repaint the badge afterwards.
@@ -650,11 +651,10 @@ final class PairModel: ObservableObject {
             }
             self.apply["test"] = .failed("accepted, but the speaker did not fetch the clip")
         }
-        let id = RequestRegistry.shared.track(task)
-        Task { _ = await task.value; RequestRegistry.shared.done(id) }
+        keep(task, for: "test")
     }
 
-    /// Cancels every in-flight request and clears the badges — the native twin of the panel's Reset.
+    /// Cancels every request in flight and clears the badges, as Reset does in the full panel.
     func reset() {
         let n = RequestRegistry.shared.cancelAll()
         apply.removeAll()
@@ -662,13 +662,3 @@ final class PairModel: ObservableObject {
         refreshNow()
     }
 }
-
-#if PREVIEW
-// Only the offscreen render harness compiles this: it has no speakers to poll.
-extension PairModel {
-    func preview(speakers: [Speaker], pairName: String?) {
-        self.speakers = speakers
-        self.pairName = pairName
-    }
-}
-#endif

@@ -1,4 +1,3 @@
-import AppKit
 import Foundation
 
 /// Serves the panel (the bundled `web/` folder) and the API it calls, on 127.0.0.1 only.
@@ -56,19 +55,20 @@ final class PanelBridge: HTTPHandling, @unchecked Sendable {
         case req.path == "/" || req.path == "/index.html":
             serveIndex(res)
         case req.path == "/info":
-            res.json(200, await Blocking.run { self.info() })
+            let saved = await MainActor.run { Settings.shared.speakers }
+            var info = await Blocking.run { self.info() }
+            info["speakers"] = saved      // the panel starts from these when it has none of its own
+            res.json(200, info)
         case req.path == "/say":
             await handleSay(req, res)
-        case req.path == "/scan" || req.path == "/scan/stream":
-            await handleScan(req, res, streaming: req.path.hasSuffix("/stream"))
+        case req.path == "/scan/stream":
+            await handleScan(req, res)
         case req.path == "/media/recent":
             let since = Double(req.query["since"] ?? "0") ?? 0
             let items = MediaLog.shared.since(since).map {
                 ["t": $0.t, "remote": $0.remote, "path": $0.path, "status": $0.status] as [String: Any]
             }
             res.json(200, ["items": items, "now": Date().timeIntervalSince1970 * 1000])
-        case req.path.hasPrefix("/static/"):
-            serveStatic(req, res)
         case req.path.hasPrefix("/css/") || req.path.hasPrefix("/js/")
             || req.path.hasPrefix("/fonts/"):
             serveAsset(req.path, res)
@@ -94,30 +94,15 @@ final class PanelBridge: HTTPHandling, @unchecked Sendable {
     }
 
     private func info() -> [String: Any] {
-        let lan = Prefs.mediaHostOverride ?? Scanner.lanIP() ?? "127.0.0.1"
         return [
             "build": "\(Version.build) (\(Version.commit)) · \(Version.builtAt)",
-            "lan_ip": lan,
-            "bound_host": "127.0.0.1",
-            "lan_reachable": mediaListenerUp,
             "media_base": mediaBase as Any,
             "media_files": MediaKit.availableFiles(),
-            "default_timeout": 15.0,
-            "speech": MediaKit.speechAvailable,
             "voice": Prefs.speechVoice,
             "voices": MediaKit.voices(),
             "cidr": Scanner.localCIDR() ?? "",
             "utc": TimeText.useUTC,
         ]
-    }
-
-    private func serveStatic(_ req: HTTPRequest, _ res: HTTPResponse) {
-        let name = String(req.path.dropFirst("/static/".count))
-        guard let url = MediaKit.fileURL(name) else {
-            res.error(404, "not found")
-            return
-        }
-        res.file(url, contentType: "audio/wav")
     }
 
     private static let assetTypes = [
@@ -182,40 +167,24 @@ final class PanelBridge: HTTPHandling, @unchecked Sendable {
 
     // — network scan ————————————————————————————————————————————
 
-    private func handleScan(_ req: HTTPRequest, _ res: HTTPResponse, streaming: Bool) async {
+    /// One JSON line per scan event, as the sweep produces them.
+    private func handleScan(_ req: HTTPRequest, _ res: HTTPResponse) async {
         let cidr = req.query["cidr"].flatMap { $0.isEmpty ? nil : $0 }
-        if streaming {
-            res.head(200, contentType: "application/x-ndjson; charset=utf-8", contentLength: nil,
-                     extraHeaders: ["X-Accel-Buffering": "no"])
-            do {
-                try await Scanner.scan(cidr: cidr) { event in
-                    guard !res.isCancelled else { return }
-                    if let line = try? JSONSerialization.data(withJSONObject: event.jsonObject) {
-                        res.write(line + Data("\n".utf8))
-                    }
-                }
-            } catch {
-                if let line = try? JSONSerialization.data(withJSONObject: ["ev": "error", "error": error.localizedDescription]) {
+        res.head(200, contentType: "application/x-ndjson; charset=utf-8", contentLength: nil,
+                 extraHeaders: ["X-Accel-Buffering": "no"])
+        do {
+            try await Scanner.scan(cidr: cidr) { event in
+                guard !res.isCancelled else { return }
+                if let line = try? JSONSerialization.data(withJSONObject: event.jsonObject) {
                     res.write(line + Data("\n".utf8))
                 }
             }
-            res.finish()
-            return
-        }
-
-        var found: [Found] = []
-        var resolved = cidr ?? Scanner.localCIDR() ?? ""
-        do {
-            try await Scanner.scan(cidr: cidr) { event in
-                if case let .done(c, list, _, _, _) = event { resolved = c; found = list }
-            }
         } catch {
-            res.error(400, error.localizedDescription)
-            return
+            if let line = try? JSONSerialization.data(withJSONObject: ["ev": "error", "error": error.localizedDescription]) {
+                res.write(line + Data("\n".utf8))
+            }
         }
-        let list = found.map { ["ip": $0.ip, "name": $0.name, "jid": $0.jid, "serial": $0.serial,
-                                "model": $0.model, "mac": $0.mac, "api": $0.api] }
-        res.json(200, ["cidr": resolved, "found": list])
+        res.finish()
     }
 
     // — the speaker proxy ————————————————————————————————————————
@@ -239,9 +208,8 @@ final class PanelBridge: HTTPHandling, @unchecked Sendable {
             return
         }
         if !req.query.isEmpty {
-            // .alphanumerics also escapes "-", "_", ".", "~" — the RFC 3986 unreserved characters — so
-            // a query name like position_ms reached the speaker as position%5Fms; some Mozart routes
-            // don't decode query names before matching them, so the write silently failed.
+            // Some Mozart routes match a query name without decoding it first, so the unreserved
+            // characters stay as they are: position_ms must not arrive as position%5Fms.
             let encoded = req.query.map { key, value in
                 let k = key.addingPercentEncoding(withAllowedCharacters: Self.queryValueAllowed) ?? key
                 let v = value.addingPercentEncoding(withAllowedCharacters: Self.queryValueAllowed) ?? value
@@ -255,6 +223,12 @@ final class PanelBridge: HTTPHandling, @unchecked Sendable {
             res.error(400, "bad request path")
             return
         }
+        #if DEBUG
+        if UICheck.refuse(req.method, base, path) {
+            res.error(403, "refused: the UI check is read-only")
+            return
+        }
+        #endif
         var request = URLRequest(url: url, timeoutInterval: timeout)
         request.httpMethod = req.method
         if !req.body.isEmpty {
@@ -280,8 +254,15 @@ final class PanelBridge: HTTPHandling, @unchecked Sendable {
             failed(base, "\(req.method) \(path): no answer within \(Int(timeout)) s")
             res.json(504, ["error": "speaker did not answer within \(Int(timeout)) s"])
         } catch let error as URLError where error.code == .notConnectedToInternet {
-            LocalNetwork.markBlocked()
-            let message = LocalNetwork.isBlocked ? LocalNetwork.explanation : error.localizedDescription
+            // With a LAN address this is macOS withholding local network access; without one the Mac
+            // is simply offline (see SpeakerAPI.send).
+            let message: String
+            if Scanner.lanIP() != nil {
+                LocalNetwork.markBlocked()
+                message = LocalNetwork.isBlocked ? LocalNetwork.explanation : error.localizedDescription
+            } else {
+                message = "this Mac has no network connection"
+            }
             failed(base, "\(req.method) \(path): \(message)")
             res.json(502, ["error": message])
         } catch {

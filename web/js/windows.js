@@ -34,7 +34,7 @@ document.addEventListener('click', e => {
   const wb = e.target.closest('.win .wb[data-w]');
   if(wb){ const w = wb.closest('.win'), id = w.dataset.win;
     if(wb.dataset.w==='min') setWin(id, w.dataset.state==='min'? 'open':'min');
-    else if(wb.dataset.w==='close'){ setWin(id, 'closed'); $(`#dock [data-dock="${id}"]`)?.focus(); }
+    else if(wb.dataset.w==='close'){ setWin(id, 'closed'); $(`#dock [data-dock="${CSS.escape(id)}"]`)?.focus(); }
     else if(wb.dataset.w==='details') toggleDetails(); return; }
   const title = e.target.closest('.win-title'); const bar = e.target.closest('.win-bar');   // any bar text that is not a control (status badge and stamps included) toggles the window
   if(bar && bar.closest('.win') && (title || !e.target.closest('button,input,select,textarea,label,a'))){ const w = bar.closest('.win'); setWin(w.dataset.win, w.dataset.state==='min'? 'open':'min'); return; }
@@ -92,7 +92,7 @@ const L = (text, tip, extra='') => `<label${tip?` title="${esc(tip)}"`:''}${extr
 // its label to the 92 px column, anything else gets the 100 px margin (see the .ls rules). Measured from the tight state each time, so a widened label is dropped again once the row has room;
 // widening only pushes later siblings down, so the passes converge in one or two rounds. Hidden rows (other tab, closed wizard) are skipped and measured when they show.
 // badge text: "applied HH:MM:SS UTC" keeps its first word in a span (.stw) that the narrow-card container query hides — the ✓ glyph already says it; everything else is plain text
-function stText(b, text){ const m = /^(applied) (.+)$/.exec(text); b.textContent = ''; if(!m){ b.textContent = text; return; } const w = document.createElement('span'); w.className = 'stw'; w.textContent = m[1] + ' '; const t = document.createElement('span'); t.className = 'stt'; t.append(w, m[2]); b.append(t); }
+function stText(b, text){ const m = /^(applied) (.+)$/.exec(text); b.textContent = ''; if(!m){ b.textContent = text; return; } const w = document.createElement('span'); w.className = 'stw'; w.textContent = m[1] + ' '; const t = document.createElement('span'); t.append(w, m[2]); b.append(t); }
 let alignReq = null;
 function scheduleAlign(){ if(alignReq) return; alignReq = setTimeout(() => { alignReq = null; alignRows(); }, 16); }   // a timer, not rAF: rAF never runs in a hidden tab, and the marks must be right when the tab comes back
 function alignRows(){

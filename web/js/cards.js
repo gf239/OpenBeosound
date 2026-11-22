@@ -1,7 +1,6 @@
 // Card helpers: side and role, ordering, adding and removing speakers, the network scan.
 'use strict';
 
-// ---- physical side of a speaker: pair channels first, then speakerlink channel, then the name
 // Room-compensation curves: measured room response, the reference the speaker aims for, and the correction it applies (frequency → gain, dB)
 function rcChart(res){
   const series = [['measuredResponse',cssVar('--terra'),'measured'],['referenceResponse',cssVar('--muted'),'reference'],['compensation',cssVar('--olive'),'correction']].filter(([k]) => Array.isArray(res[k]) && res[k].length);
@@ -34,6 +33,7 @@ function drawPadOn(cv, x, y){
   c.fillText('energetic', W/2, 26); c.fillText('relaxed', W/2, W-12); c.save(); c.translate(16, W/2); c.rotate(-Math.PI/2); c.fillText('warm', 0, 6); c.restore(); c.save(); c.translate(W-8, W/2); c.rotate(Math.PI/2); c.fillText('bright', 0, 6); c.restore();
   const px = (x+1)/2*W, py = (1-y)/2*W; c.fillStyle = cssVar('--terra'); c.beginPath(); c.arc(px, py, 12, 0, Math.PI*2); c.fill();
 }
+// ---- physical side of a speaker: pair channels first, then speakerlink channel, then the name
 function sideOf(sp){
   const a = sp.assoc;
   if(a && a.type==='stereo'){   // the primary's association carries both channels; a secondary's own association only says type "secondary"
@@ -67,8 +67,11 @@ function orderCards(){
 }
 function refreshAll(){ speakers.forEach(s => s.refetch()); }
 function persist(){ store.set([...speakers.keys()].filter(b => !b.includes('/proxy/'))); updateSetupSum(); $('#setuphint').hidden = speakers.size > 0; }
+// A base is an IPv4 address, or one with the proxy path of a paired secondary; anything else is refused here, as the app would refuse it.
+const BASE_RE = /^((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\/proxy\/[A-Za-z0-9_-]{1,64})?$/;
 // opts.reveal: only the Add button and a scan chip scroll the new card into view; startup and discoverSecondaries() add silently
-function addSpeaker(base, via, opts={}){ base = base.trim().replace(/^https?:\/\//,''); if(!base || speakers.has(base)) return speakers.get(base); const s = new Speaker(base, via); speakers.set(base, s); persist(); dockRender(); s.check(); if(opts.reveal) setWin('spk:'+base, 'open', { user:false, reveal:true }); return s; }
+function addSpeaker(base, opts={}){ base = String(base).trim().replace(/^https?:\/\//i,'').replace(/\/+$/,''); if(!base || speakers.has(base)) return speakers.get(base);
+  if(!BASE_RE.test(base)){ log(`not a speaker address: ${base}`, 'e'); return undefined; } const s = new Speaker(base); speakers.set(base, s); persist(); dockRender(); s.check(); if(opts.reveal) setWin('spk:'+base, 'open', { user:false, reveal:true }); return s; }
 function removeSpeaker(base){
   // A paired secondary is reached through its primary, so forgetting the primary forgets it too.
   const doomed = [base, ...[...speakers.values()].filter(s => s.via && s.via===speakers.get(base)?.ip && s.base!==base).map(s => s.base)];
@@ -80,13 +83,13 @@ const isCurrent = sp => speakers.get(sp.base)===sp;
 setInterval(() => speakers.forEach(s => s.check()), 5000);
 setInterval(() => { const p = $$('.st.pending'); p.forEach(b => { const secs = Math.round((Date.now() - (+b.dataset.since||Date.now()))/1000); if(secs>=1) b.textContent = `${b.dataset.base||'working…'} ${secs} s`; }); if(p.length) scheduleAlign(); }, 1000);
 $('#reset').onclick = resetAll;
-$('#add').onclick = () => { addSpeaker($('#ip').value, undefined, { reveal:true }); $('#ip').value=''; };
+$('#add').onclick = () => { const v = $('#ip').value.trim(); if(!v) return; if(!addSpeaker(v, { reveal:true })){ alert('Not a speaker address. Enter an IP such as 192.168.1.20.'); return; } $('#ip').value=''; };
 $('#ip').addEventListener('keydown', e => { if(e.key==='Enter') $('#add').click(); });
 $('#refresh').onclick = () => speakers.forEach(s => s.load());
 $('#scan').onclick = async () => {
   const btn = $('#scan'), st = $('#scanstat'), box = $('#scanres'), win = $('#w-scan'), prog = $('#scanprog'), grid = $('#scangrid'); btn.disabled = true; $('#scanagain').disabled = true; st.textContent = 'scanning…'; const t0 = Date.now();
   const F = (f, v) => setF(win, f, v), bar = win.querySelector('[data-f="scan.bar"]'), cells = new Map(), chips = new Map();
-  const paint = (ip, cls, text) => { const c = cells.get(ip); if(c){ c.className = cls; if(text && c._row){ const f = c._row._f, sp = document.createElement('span'); sp.innerHTML = `<b>■</b> ${esc(ip)} ${esc(text)}`; sp.style.marginRight = '10px'; f.appendChild(sp); } } };
+  const paint = (ip, cls, text) => { const c = cells.get(ip); if(c){ c.className = cls; if(text && c._row){ const f = c._row._f, sp = document.createElement('span'); sp.innerHTML = `<b>■</b> ${esc(ip)} ${esc(text)}`; sp.style.marginRight = '10px'; f.appendChild(sp); f.title = f.textContent; } } };
   const chip = (ip, html, cls, tip) => { let c = chips.get(ip); if(!c){ c = document.createElement('span'); c.style.cssText = 'display:inline-flex;gap:8px;align-items:center;padding:6px 10px'; chips.set(ip, c); box.appendChild(c); } c.className = 'stamp ' + cls; c.innerHTML = html; if(tip) c.dataset.tip = tip; else delete c.dataset.tip; return c; };
   const q = $('#cidr').value.trim(); let nHosts = 0, nOpen = 0, nFound = 0, nOther = 0, cidr = q || INFO.cidr || 'the local subnet';
   box.innerHTML = ''; grid.innerHTML = ''; prog.hidden = false; F('scan.phase', 'starting…'); F('scan.detail', ''); bar.style.width = '0%'; bar.parentElement.classList.remove('busy');
@@ -101,7 +104,7 @@ $('#scan').onclick = async () => {
           const PER = 64; let row = null;   // 64 columns per row (a /24 = 4 rows); a cell sits in the column of its last octet, so every row lines up
           for(let i = 1; i < n-1; i++){ const v = (first + i)>>>0, o = v & 255, ip = [v>>>24, (v>>>16)&255, (v>>>8)&255, o].join('.'), c = document.createElement('i'); c.dataset.tip = ip; cells.set(ip, c);
             if(!row || o % PER === 0){ const base = ip.replace(/\.\d+$/, ''), lo = o - (o % PER), hi = Math.min(v - o + lo + PER - 1, first + n - 2) & 255;   // row range: its first address block … last address of the row or of the subnet
-              const l = document.createElement('span'); l.className = 'rl'; l.textContent = `${base}.${lo} – ${hi}`; row = document.createElement('div'); row.className = 'rr'; row.dataset.base = base; const f = document.createElement('span'); f.className = 'rf'; row._f = f; frag.append(l, row, f); }
+              const l = document.createElement('span'); l.className = 'rl'; l.textContent = `${base}.${lo} – ${hi}`; row = document.createElement('div'); row.className = 'rr'; const f = document.createElement('span'); f.className = 'rf'; row._f = f; frag.append(l, row, f); }
             c.style.gridColumn = String((o % PER) + 1); row.appendChild(c); c._row = row; }
           grid.appendChild(frag); F('scan.phase', `Phase 1 of 2 — sweeping ${cidr}`); F('scan.detail', `${nHosts} addresses · TCP port 80 · ${ev.parallel} in parallel · ${ev.port_timeout} s per host`); break; }
         case 'open': { nOpen++; paint(ev.ip, 'open'); chip(ev.ip, `<b>${esc(ev.ip)}</b> · port 80 open · identifying…`, 'pending', 'Answers on TCP port 80; the Mozart API is being asked who it is'); break; }
@@ -109,8 +112,8 @@ $('#scan').onclick = async () => {
         case 'identify': { F('scan.phase', `Phase 2 of 2 — identifying ${ev.hosts.length} host${ev.hosts.length===1?'':'s'} with port 80 open`); F('scan.detail', ev.hosts.length? `GET /api/v1/beolink/self on ${ev.hosts.join(', ')}` : 'nothing answered on port 80'); bar.style.width = '100%'; if(ev.hosts.length) bar.parentElement.classList.add('busy'); break; }
         case 'found': { nFound++; const silent = ev.api!=='ok'; paint(ev.ip, silent? 'silent' : 'bo', ev.name || ev.model); if(ev.serial) serials.set(ev.ip, ev.serial);
           const c = chip(ev.ip, `<b>${esc(ev.name || ev.model)}</b> · ${esc(ev.ip)}${ev.serial? ' · s/n '+esc(ev.serial):''}${ev.mac? ' · '+esc(ev.mac):''}${silent? ' · <span style="color:var(--err)">API not responding</span>':''}`, silent? 'silent' : '', ev.jid || 'Port 80 open and a Bang & Olufsen MAC, but the Mozart API did not answer — usually a hung REST backend; power-cycle the speaker.');
-          const b = document.createElement('button'); b.className = 'sm'; b.textContent = speakers.has(ev.ip)? 'added' : 'Add'; b.disabled = speakers.has(ev.ip); b.onclick = () => { addSpeaker(ev.ip, undefined, { reveal:true }); b.textContent = 'added'; b.disabled = true; }; c.appendChild(b); break; }
-        case 'other': { nOther++; paint(ev.ip, 'other', ev.why); chip(ev.ip, `${esc(ev.ip)} · ${esc(ev.why)}${ev.mac? ' · '+esc(ev.mac):''}`, 'other', 'Not a Mozart speaker'); break; }
+          const b = document.createElement('button'); b.className = 'sm'; b.textContent = speakers.has(ev.ip)? 'added' : 'Add'; b.disabled = speakers.has(ev.ip); b.onclick = () => { addSpeaker(ev.ip, { reveal:true }); b.textContent = 'added'; b.disabled = true; }; c.appendChild(b); break; }
+        case 'other': { nOther++; paint(ev.ip, 'other', ev.why); chip(ev.ip, `${esc(ev.ip)} · ${esc(ev.why)}${ev.mac? ' · '+esc(ev.mac):''}`, 'other', 'Not a B&O speaker'); break; }
         case 'error': throw new Error(ev.error);
         case 'done': doneEv = ev; break;
       }
@@ -122,7 +125,7 @@ $('#scan').onclick = async () => {
     F('scan.phase', `Done — ${nFound} B&O speaker${nFound===1?'':'s'} on ${cidr}`); F('scan.detail', `${doneEv.hosts} addresses swept · ${doneEv.open} answered on port 80 · ${nOther} other web server${nOther===1?'':'s'} · ${secs} s · ${hms()}`);
     st.textContent = `${cidr}: ${nFound} speaker${nFound===1?'':'s'} in ${secs} s · ${hms()}`; log(`scan ${cidr}: ${nFound} speaker(s), ${doneEv.open} host(s) on port 80, ${secs} s`, 'g');
     lastScanAt = hms(); F('scan.sum', `${cidr} · ${nFound} speaker${nFound===1?'':'s'} · ${doneEv.open} on :80 · ${secs} s · ${hms()}`);
-    if(!nFound && !nOther) box.innerHTML = '<span class="sub" style="margin:0">No Mozart speakers found on this subnet.</span>';
+    if(!nFound && !nOther) box.innerHTML = '<span class="sub" style="margin:0">No B&amp;O speakers found on this subnet.</span>';
   } catch(e){ const msg = (e==='reset' || e?.name==='AbortError')? 'cancelled by Reset' : (e?.message || String(e)); st.textContent = 'scan failed: ' + msg; log('scan failed: ' + msg, 'e'); bar.parentElement.classList.remove('busy');
     lastScanAt = hms(); F('scan.sum', 'scan failed: ' + msg); F('scan.phase', 'Scan failed'); F('scan.detail', msg); }
   finally { INFLIGHT.delete(ctl); btn.disabled = false; $('#scanagain').disabled = false; updateSetupSum(); }

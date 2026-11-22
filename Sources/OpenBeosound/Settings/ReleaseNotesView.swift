@@ -11,8 +11,8 @@ struct ReleaseNotesView: View {
     }
     private struct Section: Identifiable {
         let id = UUID()
-        let title: String        // "2.1.0 — 2026-09-04"
-        let version: String      // "2.1.0"
+        let title: String        // "1.0.0 — 2026-11-21"
+        let version: String      // "1.0.0"
         let groups: [Group]
     }
 

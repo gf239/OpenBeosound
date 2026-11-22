@@ -15,8 +15,8 @@ struct CardBox<Content: View>: View {
     }
 }
 
-/// The write-verification badge used next to every control: the app never claims a value is
-/// applied until it has read it back from the speaker.
+/// The badge next to every control. "applied" means the speaker reported the value back; a
+/// request with nothing to read back (next or previous track) says "sent".
 struct ApplyBadge: View {
     let state: ApplyState
     var body: some View {
@@ -34,17 +34,19 @@ struct ApplyBadge: View {
 
 enum ApplyState: Equatable {
     case idle
-    case sending(String)
+    case sending
     case verifying
     case applied(Date)
+    case sent(Date)
     case failed(String)
 
     var text: String {
         switch self {
         case .idle:            return ""
-        case .sending(let s):  return s.isEmpty ? "sending…" : s
+        case .sending:         return "sending…"
         case .verifying:       return "verifying…"
         case .applied(let d):  return "applied \(TimeText.time(d))"
+        case .sent(let d):     return "sent \(TimeText.time(d))"
         case .failed(let m):   return m.count > 46 ? String(m.prefix(46)) + "…" : m
         }
     }
@@ -52,19 +54,20 @@ enum ApplyState: Equatable {
         switch self {
         case .failed(let m): return m
         case .applied(let d): return "The speaker reported this value back at \(TimeText.stamp(d))."
+        case .sent(let d): return "The speaker accepted the request at \(TimeText.stamp(d)). There is no value to read back."
         default: return ""
         }
     }
     var fg: Color {
         switch self {
-        case .applied: return Theme.okFg
+        case .applied, .sent: return Theme.okFg
         case .failed:  return Theme.failFg
         default:       return Theme.pendingFg
         }
     }
     var bg: Color {
         switch self {
-        case .applied: return Theme.oliveLight
+        case .applied, .sent: return Theme.oliveLight
         case .failed:  return Theme.failBg
         default:       return Theme.pendingBg
         }
@@ -76,5 +79,34 @@ extension View {
     /// (Light, Dark or System) is set on the application from Settings.
     func tinted() -> some View {
         self.tint(Theme.terra)
+    }
+}
+
+/// A slider that lands on multiples of `step`. macOS draws one tick mark per step, and past two dozen
+/// they run together into a solid bar, so a longer range snaps without them.
+struct SnappingSlider: View {
+    @Binding var value: Double
+    let range: ClosedRange<Double>
+    let step: Double
+    var onEditingChanged: (Bool) -> Void = { _ in }
+
+    static let maxTicks = 24.0
+
+    var body: some View {
+        if (range.upperBound - range.lowerBound) / step <= Self.maxTicks {
+            Slider(value: $value, in: range, step: step, onEditingChanged: onEditingChanged)
+        } else {
+            Slider(value: snapped, in: range, onEditingChanged: onEditingChanged)
+        }
+    }
+
+    private var snapped: Binding<Double> {
+        Binding(
+            get: { value },
+            set: { new in
+                let steps = ((new - range.lowerBound) / step).rounded()
+                value = min(range.upperBound, max(range.lowerBound, range.lowerBound + steps * step))
+            }
+        )
     }
 }

@@ -1,4 +1,3 @@
-import AppKit
 import Foundation
 
 /// Every in-flight native request, so "Reset" can abort them all at once — the same guarantee
@@ -9,7 +8,6 @@ final class RequestRegistry: @unchecked Sendable {
     private var tasks: [UUID: Task<Void, Never>] = [:]
     private var _generation = 0
 
-    var count: Int { lock.withLock { tasks.count } }
     var generation: Int { lock.withLock { _generation } }
 
     func track(_ t: Task<Void, Never>) -> UUID {

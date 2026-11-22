@@ -27,7 +27,7 @@ import Testing
     }
 
     @Test func refusesDNSRebinding() {
-        // Same cookie name would never be sent cross-site, but even with it the foreign Host is refused.
+        // The cookie would never be sent cross-site, but even with it a foreign Host is refused.
         let a = auth()
         #expect(!a.isAuthorized(request(headers: ["host": "evil.example:51234", "cookie": "obs_session=s3cret"])))
     }
@@ -53,7 +53,7 @@ import Testing
         #expect(a.count == 64 && b.count == 64 && a != b)
     }
 
-    @Test func constantTimeEquality() {
+    @Test func equalComparesWholeStrings() {
         #expect(PanelAuth.equal("abc", "abc"))
         #expect(!PanelAuth.equal("abc", "abd"))
         #expect(!PanelAuth.equal("abc", "abcd"))

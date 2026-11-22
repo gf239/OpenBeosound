@@ -40,7 +40,7 @@ enum RemovalPlan {
                         detail: "The WAV clips the app renders for the speakers to fetch.",
                         path: lib("Application Support/OpenBeosound"), when: .now),
             RemovalItem(id: "webkit", title: "Panel data",
-                        detail: "What the full panel stored in its web view: window layout, saved serials.",
+                        detail: "What the full panel stored in its web view: saved speakers and window layout.",
                         path: lib("WebKit/\(id)"), when: .onQuit),
             RemovalItem(id: "caches", title: "Caches",
                         detail: "Throwaway files macOS let the app keep between launches.",

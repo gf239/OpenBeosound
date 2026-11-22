@@ -1,8 +1,10 @@
 import AppKit
 import Foundation
 
-@MainActor final class SimpleWindowController: NSWindowController {
+/// The Control window: the same view as the menu bar popover, in a window that stays open.
+@MainActor final class ControlWindowController: NSWindowController {
     private let autosaveName = "OpenBeosoundControlWindow"
+    static let minimumContent = NSSize(width: 360, height: 420)
 
     init(content: NSView) {
         let fitting = content.fittingSize
@@ -14,7 +16,7 @@ import Foundation
         host.title = "OpenBeosound — Control"
         content.autoresizingMask = [.width, .height]
         host.contentView = content
-        host.contentMinSize = NSSize(width: 360, height: 420)
+        host.contentMinSize = Self.minimumContent
         host.isReleasedWhenClosed = false
         host.tabbingMode = .disallowed
         host.collectionBehavior.insert(.moveToActiveSpace)

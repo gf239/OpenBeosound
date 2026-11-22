@@ -1,7 +1,6 @@
-import AppKit
 import Foundation
 
-/// The upstream half of one /ws/<ip> connection. HTTPServer owns the browser channel and hands it over
+/// The upstream half of one /ws/<ip> connection. HTTPConnection owns the browser channel and hands it over
 /// once the handshake is done; `detach` is how it says the browser went away.
 protocol WebSocketPeer: AnyObject {
     func attach(_ channel: WebSocketChannel)

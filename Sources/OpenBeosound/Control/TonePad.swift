@@ -63,12 +63,12 @@ struct TonePad: View {
                     drag = nil
                     let (vx, vy) = values(p)
                     // A plain click (minimumDistance is 0, so a click is a zero-length drag) would
-                    // otherwise still commit — a Beosonic write to both speakers for an unchanged value.
+                    // otherwise still commit — a Beosonic write to every speaker for an unchanged value.
                     guard abs(vx - x) > 0.005 || abs(vy - y) > 0.005 else { return }
                     onCommit(vx, vy)
                 }
         )
-        .help("Beosonic: x warm ↔ bright, y relaxed ↔ energetic. Written to both speakers on release.")
+        .help("Beosonic: x warm ↔ bright, y relaxed ↔ energetic. Written to every speaker on release.")
     }
 
     private func axisLabel(_ text: String) -> some View {

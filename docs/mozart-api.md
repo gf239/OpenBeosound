@@ -1,7 +1,7 @@
-# The Mozart API on BeoLab 8
+# The Mozart API on Beolab 8
 
 What OpenBeosound uses, and what we learned about the speakers' local API by reading the public
-specification and by testing against real BeoLab 8 speakers (firmware 6.3). It is meant for anyone
+specification and by testing against real Beolab 8 speakers (firmware 6.3). It is meant for anyone
 building on these speakers, not only for this app.
 
 Bang & Olufsen publishes the specification of the **Mozart Open API** at
@@ -16,8 +16,8 @@ Everything marked *undocumented* below is not in that specification; it may chan
 - Notifications: WebSocket at `ws://<speaker>:9339/` (no path). On connect it sends a snapshot: volume, sound
   settings, power state, role, source, playback state and metadata.
 - Discovery: mDNS `_bangolufsen._tcp`, TXT keys `fn` (friendly name), `sn` (serial), `tn` (type number), `in`
-  (item number). Many home networks do not pass multicast, so OpenBeosound also sweeps the subnet for port 80
-  and asks `GET beolink/self`. B&O network interfaces use the MAC prefix `00:09:A7`.
+  (item number). Many home networks do not pass multicast, so OpenBeosound sweeps the subnet for port 80
+  instead and asks `GET beolink/self`. B&O network interfaces use the MAC prefix `00:09:A7`.
 - After about 30 writes in quick succession the speaker answers `429 Throttled`.
 
 ## Cautions
@@ -28,7 +28,8 @@ These are real ways to get a speaker into trouble:
 - `PUT product/info/friendlyname` with a JSON string instead of `{"friendlyName": "…"}` erases the name, and the
   REST API can stop answering until the speaker is power-cycled. After power-up, set the name again at once.
 - `DELETE setup/bluetooth/devices/<AA:BB:CC:DD:EE:FF>` really removes the pairing.
-- Never probe `setup/factoryreset`, `softwareupdate/install`, `softwareupdate/start` or `state/reboot`.
+- Never probe `setup/factoryreset`, `softwareupdate/install` or `softwareupdate/start`.
+- `PUT state/reboot` restarts the speaker at once; playback stops for about a minute.
 - Unpairing a stereo pair has a required order (see below); doing it wrong leaves the secondary searching for its
   primary and absent from the network.
 
@@ -71,13 +72,13 @@ A mode's `features.roomCompensation` is `{"value": ["@internal"]}` to apply the 
 ### Room compensation
 
 - `PUT sound/settings/roomCompensation {"value": "simple"}` starts a measurement (*undocumented*). A body without
-  `value` answers 400 "Use: simple"; `advanced` is refused on BeoLab 8.
+  `value` answers 400 "Use: simple"; `advanced` is refused on Beolab 8.
 - It fails with `microphoneSwitchOff` while the microphone slide switch on the connection panel is off.
 - In a pair, calibrate each speaker on its own: the secondary through the primary's proxy (below).
 - `GET sound/settings/roomCompensation` reports the last run. A result of `done` with zero coefficients means
   no usable correction.
 
-## Stereo pairs (Speakerlink)
+## Stereo pairs (SpeakerLink)
 
 The pairing API is *undocumented*; it is what the B&O app uses.
 
@@ -106,7 +107,7 @@ What happens when paired:
 |---|---|---|
 | GET | `playback/state`, `playback/sources` | |
 | POST | `playback/sources/active/{id}` | Bluetooth answers 400 "Source not playable" until a device is connected. |
-| POST | `playback/command/{play|pause|stop|next|previous}` | |
+| POST | `playback/command/{play|pause|stop|skip|prev}` | |
 | POST | `playback/uri` | `{"location": "http://…"}`. In a pair, this is the path that routes left and right channels. |
 | PUT | `playback/seek?position_ms=…` | |
 | POST | `overlay/play` | `{"uri": {"location": "http://…/clip.wav"}, "volumeAbsolute": 0–100}` → 202. The speaker downloads the file itself. An overlay plays only on the speaker it was sent to. `{"textToSpeech": {…}}` is rendered by B&O online. |

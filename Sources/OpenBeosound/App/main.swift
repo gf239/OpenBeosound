@@ -9,5 +9,8 @@ let appDelegate: AppDelegate = MainActor.assumeIsolated { AppDelegate() }
 MainActor.assumeIsolated {
     let application = NSApplication.shared
     application.delegate = appDelegate
+    #if DEBUG
+    if UICheck.isActive { UICheck.begin(appDelegate) }
+    #endif
     application.run()
 }

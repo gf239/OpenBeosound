@@ -13,12 +13,19 @@ remove anything private (addresses, serial numbers, names) before attaching it.
 ```bash
 scripts/build-app.sh --debug   # build the app
 scripts/test.sh                # unit tests, then the panel scripts load in page order
+scripts/ui-check.sh            # the whole app against your speakers: every window as PNG, light and dark
 ```
+
+`scripts/ui-check.sh` runs the development build in check mode and writes its pictures and `report.json` to
+`.build/ui-check/latest`. It also works over SSH on a Mac nobody is logged in to. It only reads from speakers:
+while it runs, the app refuses every request that would change one. `--fresh` starts as a first launch: it
+erases the settings and panel data of OpenBeosound on that Mac, an installed copy's included. The pictures and
+the report show your speakers' names, addresses and serial numbers, so look before you share them.
 
 - Read [docs/architecture.md](docs/architecture.md) first.
 - No third-party dependencies. The app uses Apple frameworks and its own code only; the web panel loads
   nothing from the internet.
-- Every write to a speaker is confirmed by reading it back before the UI says it was applied.
+- Every setting written to a speaker is confirmed by reading it back before the UI says it was applied.
 - All interface text is in English, short and plain.
 - Add tests for logic that can be tested without a speaker (`Tests/OpenBeosoundTests`).
 - Experimenting against real speakers: read the cautions in [docs/mozart-api.md](docs/mozart-api.md#cautions)

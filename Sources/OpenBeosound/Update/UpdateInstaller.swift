@@ -1,4 +1,3 @@
-import AppKit
 import CryptoKit
 import Foundation
 
@@ -84,7 +83,10 @@ enum UpdateInstaller {
         guard plist["CFBundleIdentifier"] as? String == Bundle.main.bundleIdentifier else {
             throw Updater.Failure.badBundle("it is a different application")
         }
-        guard let build = Int(plist["CFBundleVersion"] as? String ?? ""), build == info.build, build > currentBuild else {
+        guard let build = Int(plist["CFBundleVersion"] as? String ?? ""), build == info.build else {
+            throw Updater.Failure.badBundle("its build number is not the one the release announced")
+        }
+        guard build > currentBuild else {
             throw Updater.Failure.badBundle("it is not newer than this version")
         }
         guard systemSatisfies(plist["LSMinimumSystemVersion"] as? String) else {

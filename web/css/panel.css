@@ -146,7 +146,7 @@ table.t{border-collapse:collapse;font-size:12.5px;width:100%}table.t td{padding:
 .pp-sum{display:grid;grid-template-columns:1fr minmax(220px,280px) 1fr;gap:14px;align-items:start}
 @media (min-width:1400px){.pp-sum{grid-template-columns:1fr minmax(260px,360px) 1fr}}
 .pp-card{background:var(--k-fff);border:1px solid var(--line);border-radius:14px;padding:12px 14px;display:grid;gap:4px;font-size:12.5px;color:var(--muted);align-content:start;min-width:0;container:ppcard / inline-size}
-.pp-card h4{margin:0 0 2px;font-size:17px;color:var(--ink);display:flex;gap:8px;align-items:center;flex-wrap:nowrap} .pp-card b{color:var(--ink);font-weight:600}
+.pp-card h4{margin:0 0 2px;font-size:17px;color:var(--ink);display:flex;gap:8px;align-items:center;flex-wrap:nowrap}
 .pp-card h4 .nm{flex:1 1 0;min-width:0;contain:inline-size;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}   /* the status badge stays on the title line; a long name shrinks with an ellipsis (full name in the tooltip). contain: the nowrap name must not widen the card */
 @container ppcard (max-width:360px){.pp-card h4{gap:6px;font-size:16px} .pp-card h4 .role-mark{display:none}}   /* narrow glance card (1000 px viewport): PRI / SEC and a tighter title leave the name its room, like the card bar */
 .pp-link{display:grid;gap:6px;align-content:start;min-width:0;font-size:12.5px;color:var(--muted);text-align:center} .pp-link .q{font-family:Caprasimo,Georgia,serif;font-size:24px}
@@ -159,13 +159,13 @@ table.t{border-collapse:collapse;font-size:12.5px;width:100%}table.t td{padding:
 .mon{background:var(--k-fff);border:1px solid var(--line);border-radius:12px;padding:8px 10px 6px;min-width:0}
 .mon-h{display:flex;gap:8px;align-items:baseline;font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden} .mon-h b{font-size:15px;color:var(--ink);font-variant-numeric:tabular-nums} .mon-h .mm{margin-left:auto;font-size:11px;font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis}
 .mon-c{position:relative;height:88px;margin-top:4px;border-radius:6px;overflow:hidden;background:var(--k-fffaf0)} .mon-c svg{display:block;width:100%;height:100%}
-.mon-c .ax{position:absolute;font-size:10px;line-height:1;color:var(--muted);background:rgba(255,250,240,.85);padding:1px 3px;border-radius:3px;pointer-events:none;font-variant-numeric:tabular-nums} .mon-c .ax.tl{top:3px;left:3px} .mon-c .ax.bl{bottom:3px;left:3px} .mon-c .ax.br{bottom:3px;right:3px}
+.mon-c .ax{position:absolute;font-size:10px;line-height:1;color:var(--muted);background:color-mix(in srgb,var(--k-fffaf0) 85%,transparent);padding:1px 3px;border-radius:3px;pointer-events:none;font-variant-numeric:tabular-nums} .mon-c .ax.tl{top:3px;left:3px} .mon-c .ax.bl{bottom:3px;left:3px} .mon-c .ax.br{bottom:3px;right:3px}
 .pp-pad .pad{width:150px;height:150px}
 /* room compensation curves (measured / reference / correction) */
 .rcchart{margin:6px 0 2px} .rcchart svg{display:block;width:100%;height:auto;background:var(--k-fffaf0);border:1px solid var(--line);border-radius:10px} .rcleg{display:flex;gap:14px;flex-wrap:wrap;font-size:11.5px;color:var(--muted);margin:4px 0 0} .rcleg i{display:inline-block;width:14px;height:3px;border-radius:2px;vertical-align:middle;margin-right:5px}
 /* network scan: phase line, progress bar, one cell per address */
 #scanprog{display:grid;gap:8px;margin:0 0 12px} .pbar{height:10px;border-radius:6px;background:var(--k-efe3cd);overflow:hidden} .pbar i{display:block;height:100%;background:var(--olive);width:0;transition:width .15s linear} .pbar.busy i{background:linear-gradient(90deg,var(--olive),var(--k-9fb05a),var(--olive));background-size:200% 100%;animation:pbar 1.2s linear infinite} @keyframes pbar{to{background-position:-200% 0}}
-.scangrid{display:grid;gap:3px 10px;align-items:center;grid-template-columns:max-content max-content max-content;overflow-x:auto;padding-bottom:4px} .scangrid .rl{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap} .scangrid .rr{display:grid;grid-template-columns:repeat(64,12px);gap:2px} .scangrid .rf{font-size:11px;color:var(--ink);white-space:nowrap} .scangrid .rf b{color:var(--terra)} .scangrid i{display:block;width:12px;height:12px;border-radius:3px;background:var(--k-e4d8c0)} .scangrid i.no{background:var(--k-f7f0e2)} .scangrid i.open{background:var(--olive)} .scangrid i.bo{background:var(--terra)} .scangrid i.other{background:var(--k-b9b08c)} .scangrid i.silent{background:var(--k-e0a48c)}
+.scangrid{display:grid;gap:3px 10px;align-items:center;grid-template-columns:max-content max-content minmax(0,1fr);overflow-x:auto;padding-bottom:4px} .scangrid .rl{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap} .scangrid .rr{display:grid;grid-template-columns:repeat(64,12px);gap:2px} .scangrid .rf{font-size:11px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0} .scangrid .rf b{color:var(--terra)} .scangrid i{display:block;width:12px;height:12px;border-radius:3px;background:var(--k-e4d8c0)} .scangrid i.no{background:var(--k-f7f0e2)} .scangrid i.open{background:var(--olive)} .scangrid i.bo{background:var(--terra)} .scangrid i.other{background:var(--k-b9b08c)} .scangrid i.silent{background:var(--k-e0a48c)}
 .scanleg{display:flex;gap:12px;flex-wrap:wrap;font-size:11.5px;color:var(--muted)} .scanleg i{display:inline-block;width:10px;height:10px;border-radius:2px;vertical-align:-1px;margin-right:4px}
 .stamp.pending{background:var(--k-f3e3b8)} .stamp.other{opacity:.7} .stamp.silent{background:var(--k-f6e0d5)}
 /* remote menu: one line per folder */
@@ -188,18 +188,16 @@ table.t{border-collapse:collapse;font-size:12.5px;width:100%}table.t td{padding:
 .modal{position:fixed;inset:0;background:rgba(43,35,32,.55);display:none;align-items:flex-start;justify-content:center;padding:calc(var(--hdr-h) + 16px) 16px 40px;overflow:auto;z-index:10}
 .modal.on{display:flex}
 .wiz{background:var(--card);border-radius:18px;padding:0 0 22px;width:min(720px,100%);box-shadow:0 10px 40px rgba(0,0,0,.25)}
-.wiz .win-bar{cursor:default} .wiz .win-bar h2{font-size:24px;line-height:1.2;margin:0;color:var(--terra)}   /* 28.8 px line box + 5+5 px padding + 1 px border stays under the 44 px bar cap */ .wiz #wizbody{padding:14px 26px 0}
+.wiz .win-bar{cursor:default} .wiz .win-bar h2{font-size:24px;line-height:1.2;margin:0;color:var(--terra)}   /* 28.8 px line box + 5+5 px padding + 1 px border: no taller than the bar's 42 px minimum */ .wiz #wizbody{padding:14px 26px 0}
 .steps{display:flex;gap:6px;flex-wrap:wrap}
 .steps span{font-size:12px;border-radius:999px;padding:3px 10px;background:var(--olive-l);color:var(--muted)}
 .steps span.on{background:var(--olive);color:var(--k-fff)}.steps span.done{background:var(--k-dfe9c8);color:var(--k-3f5f1a)}
 .big{font-size:17px;padding:12px 20px}
 .plan{font-size:13.5px;line-height:1.6}
-.plan li b{color:var(--ink)}
 .wiz details{margin:4px 0 12px} .wiz summary{cursor:pointer;color:var(--muted);font-size:13px;user-select:none} .wiz .lead{font-size:16px;margin:4px 0 6px}
 .prog div{font-size:13px;margin:3px 0;display:flex;gap:8px;align-items:center}.prog .ok{color:var(--ok)}.prog .bad{color:var(--err)}.prog .run{color:var(--warn)}
 .prog div::before{content:'';width:12px;flex:none;text-align:center} .prog .ok::before{content:'✓'} .prog .bad::before{content:'×'}
 .prog .run::before{content:'';width:9px;height:9px;border-radius:50%;border:1.5px solid currentColor;border-right-color:transparent;animation:spin .8s linear infinite}
-.side{display:inline-block;min-width:150px;padding:14px;border-radius:14px;background:var(--k-fff);border:1.5px solid var(--line);text-align:center}
+.side{display:inline-block;min-width:150px;padding:14px;border-radius:14px;background:var(--k-fff);color:var(--ink);border:1.5px solid var(--line);text-align:center} .side:hover{background:var(--hover)}
 .side b{display:block;font-size:18px;color:var(--terra)}
 @media (prefers-reduced-motion:reduce){.win-body,.win-inner,.fold,.fold-inner,.wb svg{transition:none!important}.win.reveal,.st.pending::before,.prog .run::before{animation:none!important}}
-/* dark: the same names, the night values */

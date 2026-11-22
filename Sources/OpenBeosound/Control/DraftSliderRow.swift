@@ -42,9 +42,7 @@ struct DraftSliderRow<Trailing: View>: View {
             set: { new in
                 draft = new
                 // A keyboard nudge or a click on the track produces no drag session. Debounce these:
-                // held arrow-key repeat would otherwise fire a full verified write (with its own
-                // 0.5-4s read-back poll) per step, and PairModel.write doesn't cancel the previous
-                // in-flight write for the same key, so late read-backs could clobber a newer value.
+                // a held arrow key would otherwise start a verified write, with its read-back, per step.
                 if !dragging {
                     pendingCommit?.cancel()
                     pendingCommit = Task {
@@ -77,7 +75,7 @@ struct DraftSliderRow<Trailing: View>: View {
                         .fill(Theme.line)
                         .frame(width: 1, height: 12)
                 }
-                Slider(value: binding, in: range, step: step, onEditingChanged: { editing in
+                SnappingSlider(value: binding, range: range, step: step, onEditingChanged: { editing in
                     if editing {
                         pendingCommit?.cancel()      // an actual drag supersedes any debounced nudge
                         dragging = true

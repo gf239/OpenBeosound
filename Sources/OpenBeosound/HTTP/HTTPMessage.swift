@@ -1,4 +1,3 @@
-import AppKit
 import Foundation
 
 /// One parsed request. Header keys are lowercased so callers never have to guess the casing.
@@ -88,9 +87,9 @@ final class HTTPResponse: @unchecked Sendable {
 
     func finish() {
         lock.lock()
-        guard !done, sentHead else { done = true; lock.unlock(); connection?.responseFinished(); return }
+        guard !done else { lock.unlock(); return }
         done = true
-        let streaming = chunked
+        let streaming = chunked && sentHead
         lock.unlock()
         if streaming && !head { connection?.sendRaw(Data("0\r\n\r\n".utf8)) }
         connection?.responseFinished()
@@ -172,8 +171,8 @@ final class HTTPResponse: @unchecked Sendable {
         case 501: return "Not Implemented"
         case 502: return "Bad Gateway"
         case 504: return "Gateway Timeout"
-        // The proxy passes a speaker's status code straight through (e.g. 201/202 on some routes),
-        // so anything not spelled out above still gets a real reason phrase instead of "Status".
+        // The proxy passes a speaker's status code straight through, so a code not listed above
+        // still gets a real reason phrase.
         default:  return HTTPURLResponse.localizedString(forStatusCode: code).capitalized
         }
     }

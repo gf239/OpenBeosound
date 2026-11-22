@@ -4,7 +4,7 @@ import Foundation
 /// A device found on the subnet. `api` is "ok" for a speaker that answered the Mozart API, or
 /// "silent" for a Bang & Olufsen MAC whose REST backend is not responding — which is exactly how a
 /// speaker with a hung API looks, and worth showing rather than hiding.
-struct Found: Codable {
+struct Found {
     let ip: String, name: String, jid: String, serial: String, model: String, mac: String, api: String
 }
 
@@ -50,10 +50,11 @@ enum Scanner {
     static let identifyParallel = 16
 
     enum Failure: LocalizedError {
-        case badCIDR(String), tooLarge(String), noNetwork
+        case badCIDR(String), tooLarge(String), notPrivate(String), noNetwork
         var errorDescription: String? {
             switch self {
             case .badCIDR(let s):  return "“\(s)” is not a subnet in CIDR form, for example 192.168.1.0/24"
+            case .notPrivate(let s): return "\(s) is not a private network; a sweep only covers 10.x, 172.16–31.x, 192.168.x and 169.254.x"
             case .tooLarge(let s): return "\(s) is too large to sweep (up to /20)"
             case .noNetwork:       return "this Mac has no Wi-Fi or Ethernet address to scan from"
             }
@@ -134,14 +135,14 @@ enum Scanner {
 
     /// nil when the Mac has no usable interface: a sweep of an invented subnet would only find nothing slowly.
     /// Clamped to /20 (the widest `scan(cidr:)` accepts): the interface's own prefix can be much wider
-    /// (a corporate /16, or a 169.254.0.0/16 link-local block), and without this the auto-detect path
-    /// (an empty CIDR field) would throw "too large to sweep" on every attempt with no way to recover.
+    /// (a corporate /16), and without this the auto-detect path (an empty CIDR field) would throw
+    /// "too large to sweep" on every attempt.
     static func localCIDR() -> String? {
         guard let iface = primaryInterface(),
               let ip = ipv4(iface.ip), let mask = ipv4(iface.mask) else { return nil }
         let bits = (0..<32).reduce(0) { $0 + Int((mask >> UInt32(31 - $1)) & 1) }
         let clampedBits = max(bits, 20)
-        let clampedMask: UInt32 = clampedBits == 0 ? 0 : ~UInt32(0) << UInt32(32 - clampedBits)
+        let clampedMask = ~UInt32(0) << UInt32(32 - clampedBits)
         let network = ip & clampedMask
         return "\(text(network))/\(clampedBits)"
     }
@@ -200,6 +201,10 @@ enum Scanner {
 
         let mask: UInt32 = bits == 0 ? 0 : ~UInt32(0) << UInt32(32 - bits)
         let network = base & mask
+        // The sweep opens a connection to every address, so it stays inside the ranges a speaker can
+        // be in, the same ones SpeakerAPI.validate accepts.
+        guard SpeakerAPI.isSpeakerAddress(text(network)),
+              SpeakerAPI.isSpeakerAddress(text(network &+ UInt32(size - 1))) else { throw Failure.notPrivate(cidr) }
         // Skip the network and broadcast addresses: nothing answers there and probing them is noise.
         // A /31 (size 2) is the RFC 3021 exception — it has no network/broadcast address, both are hosts.
         let hosts: [String] = size == 1 ? [text(network)]
@@ -295,7 +300,7 @@ enum Scanner {
         }
         let idParts = jid.split(separator: "@").first?.split(separator: ".").map(String.init) ?? []
         var serial = idParts.count > 2 ? idParts[2] : ""
-        var model = idParts.first == "3150" ? "BeoLab 8" : (idParts.first.map { "type \($0)" } ?? "?")
+        var model = idParts.first == "3150" ? "Beolab 8" : (idParts.first.map { "type \($0)" } ?? "?")
         if let info = try? await SpeakerAPI.json(base: ip, path: "product/info", timeout: apiTimeout) as? [String: Any],
            let production = info["production"] as? [String: Any] {
             model = production["productDefaultName"] as? String ?? model

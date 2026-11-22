@@ -1,7 +1,6 @@
-import AppKit
 import Foundation
 
-/// A short in-memory diagnostic log, shown in the app's log window and in the panel.
+/// The app's diagnostic log: the last lines in memory, and every line in a rolling file.
 final class AppLog: @unchecked Sendable {
     static let shared = AppLog()
     struct Line: Identifiable { let id = UUID(); let at: Date; let text: String; let kind: Kind }
@@ -9,12 +8,10 @@ final class AppLog: @unchecked Sendable {
 
     private let lock = NSLock()
     private var lines: [Line] = []
-    var onAppend: ((Line) -> Void)?
 
     func add(_ text: String, _ kind: Kind = .info) {
         let l = Line(at: Date(), text: text, kind: kind)
         lock.withLock { lines.append(l); if lines.count > 800 { lines.removeFirst(lines.count - 800) } }
-        onAppend?(l)
         appendToFile(l)
     }
 
@@ -50,11 +47,4 @@ final class AppLog: @unchecked Sendable {
 
     private let fileQueue = DispatchQueue(label: "openbeosound.log")
     func recent(_ n: Int = 200) -> [Line] { lock.withLock { Array(lines.suffix(n)) } }
-}
-
-extension NSLock {
-    func withLock<T>(_ body: () throws -> T) rethrows -> T {
-        lock(); defer { unlock() }
-        return try body()
-    }
 }

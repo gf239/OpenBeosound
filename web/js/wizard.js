@@ -2,9 +2,7 @@
 'use strict';
 
 // ---------- pairing wizard ----------
-const wiz = { a:null, b:null, sideA:null, base:'Beolab 8', vol:50, step:1, abort:false, running:false, opener:null };
-const TEST_VOL = 50;   // overlay volume for test sounds (0–100); files are peak-normalised
-let INFO = {}; fetch('/info').then(r => r.json()).then(i => { INFO = i; TIME_UTC = !!i.utc; tickClock(); for(const sp of speakers.values()) fillMediaSelects(sp.el); log(`server build ${i.build}; test sounds ${i.media_base? 'served from '+i.media_base : 'unavailable (media server off) — using cloud TTS'}`); }).catch(()=>{});
+const wiz = { a:null, b:null, sideA:null, base:'Beolab 8', vol:TEST_VOL, step:1, abort:false, running:false, opener:null };
 async function openWizard(preselect){
   wiz.step = 1; wiz.sideA = null; wiz.opener = document.activeElement; $$('section.win, #grid').forEach(el => el.inert = true);   // Tab stays inside the modal (the header remains reachable)
   $('#wiz').classList.add('on'); wizSteps(); $('#wizbody').innerHTML = '<p class="sub">Checking the speakers…</p>';
@@ -82,13 +80,12 @@ function closeWizard(){ $('#wiz').classList.remove('on'); $$('section.win, #grid
 // ×, Esc and the backdrop go through here: a running pairing asks first, then aborts exactly like Reset UI
 function wizClose(){ if(wiz.running){ if(!confirm('Pairing is in progress. Cancel it and close? Every request in flight on this page is aborted.')) return; wiz.abort = true; resetAll(); } closeWizard(); }
 function wizSteps(){ $$('#wiz .steps span').forEach(s => { const n = +s.dataset.step; s.className = n===wiz.step? 'on' : n<wiz.step? 'done' : ''; }); }
-// Test sound: a clip the speaker fetches from this Mac. Only when the app's test-sound listener is off does
-// it fall back to the speaker's own text-to-speech, which B&O renders online; the log says so.
-async function say(sp, text, letter){
-  if(INFO.media_base){ const has = f => (INFO.media_files||[]).includes(f); const spoken = letter==='A'? 'speaker-a.wav' : letter==='B'? 'speaker-b.wav' : 'speaker-c.wav'; const file = has(spoken)? spoken : (letter==='A'? 'beep-a.wav' : letter==='B'? 'beep-b.wav' : 'beep-c.wav');
-    return api(sp.base, 'POST', 'overlay/play', { uri:{ location:`${INFO.media_base}/${file}` }, volumeAbsolute: wiz.vol }, 30000); }
-  log(`${sp.name}: the test-sound listener is off; using the speaker's online text-to-speech instead`, 'w');
-  return api(sp.base, 'POST', 'overlay/play', { textToSpeech:{ text, lang:'en-us' }, volumeAbsolute: wiz.vol }, 30000);
+// Test sound: a clip the speaker fetches from this Mac. There is no fallback to the speaker's own
+// text-to-speech, because B&O renders that online.
+async function say(sp, letter){
+  if(!INFO.media_base) throw new Error('the test-sound listener is off — see the app’s Settings › Sound tests');
+  const has = f => (INFO.media_files||[]).includes(f); const spoken = letter==='A'? 'speaker-a.wav' : letter==='B'? 'speaker-b.wav' : 'speaker-c.wav'; const file = has(spoken)? spoken : (letter==='A'? 'beep-a.wav' : letter==='B'? 'beep-b.wav' : 'beep-c.wav');
+  return api(sp.base, 'POST', 'overlay/play', { uri:{ location:`${INFO.media_base}/${file}` }, volumeAbsolute: wiz.vol }, 30000);
 }
 function renderWiz(){
   wizSteps(); const body = $('#wizbody'); const cands = standaloneOnline(); scheduleAlign();
@@ -104,23 +101,23 @@ function renderWiz(){
       <div class="row"><label>Pair name</label><input type="text" id="wname" value="${esc(wiz.base)}" style="width:200px"> <span class="sub">speakers become “${esc(wiz.base)} Left” and “${esc(wiz.base)} Right”</span></div>
       <div class="row"><label>Test volume</label><input type="number" id="wvol" min="5" max="60" value="${wiz.vol}"></div>
       <div class="row"><button class="big" id="wnext">Play test on A →</button><button class="ghost" onclick="wizClose()">Cancel</button></div>`;
-    $('#wnext').onclick = async () => { wiz.a = speakers.get($('#wa').value); wiz.b = speakers.get($('#wb').value); wiz.base = $('#wname').value.trim() || 'Beolab 8'; wiz.vol = +$('#wvol').value || 25;
+    $('#wnext').onclick = async () => { wiz.a = speakers.get($('#wa').value); wiz.b = speakers.get($('#wb').value); wiz.base = $('#wname').value.trim() || 'Beolab 8'; const vi = $('#wvol'); wiz.vol = Math.min(+vi.max, Math.max(+vi.min, +vi.value || TEST_VOL));
       if(wiz.a===wiz.b){ alert('Pick two different speakers'); return; } wiz.step = 2; renderWiz(); };
   } else if(wiz.step===2 || wiz.step===3){
     const sp = wiz.step===2? wiz.a : wiz.b, other = wiz.step===2? wiz.b : wiz.a, letter = wiz.step===2? 'A' : 'B';
     const guess = wiz.step===3 ? (wiz.sideA==='left'? 'right' : 'left') : null;
-    body.innerHTML = `<p>Playing on <b>${esc(sp.name)}</b> (${esc(sp.ip)}): ${INFO.media_base && !(INFO.media_files||[]).includes('speaker-a.wav')? (letter==='A'? '<b>one beep</b>' : '<b>two beeps</b>') : `<b>“This is speaker ${letter}”</b>`}${guess? ` Since A is ${wiz.sideA}, B should be the <b>${guess}</b> one — confirm what you hear.` : ' Which side is it on, as you face the speakers?'}</p>
-      <div class="row"><span id="wsay" class="st pending" style="display:inline">sending voice test…</span><button class="sm ghost" id="wagain">Play again</button></div>
+    body.innerHTML = `<p>Playing on <b>${esc(sp.name)}</b> (${esc(sp.ip)}): ${(INFO.media_files||[]).includes('speaker-a.wav')? `<b>“This is speaker ${letter}”</b>` : (letter==='A'? '<b>one beep</b>' : '<b>two beeps</b>')}${guess? ` Since A is ${wiz.sideA}, B should be the <b>${guess}</b> one — confirm what you hear.` : ' Which side is it on, as you face the speakers?'}</p>
+      <div class="row"><span id="wsay" class="st pending" style="display:inline">sending test sound…</span><button class="sm ghost" id="wagain">Play again</button></div>
       <div class="row" style="gap:16px;margin-top:14px">
         <button class="side" data-side="left"><b>◀ LEFT</b>this one is on the left</button>
         <button class="side" data-side="right"><b>RIGHT ▶</b>this one is on the right</button>
         <button class="ghost" id="wback">← Back</button></div>`;
     const play = async () => { const s = $('#wsay'); s.className = 'st pending'; s.dataset.since = Date.now(); s.dataset.base = 'sending test sound…'; s.textContent = 'sending test sound…';
-      try { await say(sp, `This is speaker ${letter}. Speaker ${letter}.`, letter); s.className = 'st ok'; s.textContent = `${INFO.media_base? ((INFO.media_files||[]).includes('speaker-a.wav')? `“This is speaker ${letter}”` : (letter==='A'?'one beep':'two beeps')) : 'voice'} sent at ${hms()} — listen`; }
+      try { await say(sp, letter); s.className = 'st ok'; s.textContent = `${(INFO.media_files||[]).includes('speaker-a.wav')? `“This is speaker ${letter}”` : (letter==='A'?'one beep':'two beeps')} sent at ${hms()} — listen`; }
       catch(e){ s.className = 'st fail'; s.textContent = 'test sound failed: '+e.message; } };
     play(); $('#wagain').onclick = play; $('#wback').onclick = () => { wiz.step--; renderWiz(); };
     $$('[data-side]', body).forEach(b => b.onclick = () => { const side = b.dataset.side;
-      if(wiz.step===2){ wiz.sideA = side; wiz.step = 3; } else { if(side===wiz.sideA){ if(!confirm('You marked both speakers as ' + side + '. Swap A?')) return; wiz.sideA = side==='left'? 'right':'left'; } wiz.step = 4; } renderWiz(); });
+      if(wiz.step===2){ wiz.sideA = side; wiz.step = 3; } else { if(side===wiz.sideA){ const other = side==='left'? 'right' : 'left'; if(!confirm(`Both marked as ${side}. Is A the one on the ${other}?`)) return; wiz.sideA = other; } wiz.step = 4; } renderWiz(); });
   } else if(wiz.step===4){
     const left = wiz.sideA==='left'? wiz.a : wiz.b, right = wiz.sideA==='left'? wiz.b : wiz.a;
     const nl = `${wiz.base} Left`, nr = `${wiz.base} Right`;
@@ -163,6 +160,7 @@ async function runPairing(left, right){
   catch(e){ if(!alive()) return stop(); set(l, `Could not reach a speaker: ${e.message}`, 'bad'); return bail(); }
   if(!alive()) return stop();
   if(left.assoc?.type!=='standalone' || right.assoc?.type!=='standalone'){ wiz.running = false; wiz.step = 1; renderWiz(); return false; }   // step 1 offers to unpair
+  if(!right.serial){ set(l, `The serial number of ${right.name} is not known yet. Reload its card, then start again.`, 'bad'); return bail(); }   // the association names the secondary by serial
   set(l, 'Both speakers are ready', 'ok');
   for(const [sp, n] of [[left, nl], [right, nr]]){
     if(sp.name===n) continue;   // already named: no write
@@ -190,8 +188,7 @@ async function runPairing(left, right){
   if(!joined){ set(l, `${nr} did not join within 90 s.`, 'bad'); return pairFailed(left, right, prog); }
   set(l, `${nr} joined`, 'ok');
   left.discoverSecondaries();
-  // clockSync lives in speakerlink/status.roleInfo. speakerlink/role has no such field: reading it there always gave "?",
-  // and the line kept spinning after DONE.
+  // clockSync lives in speakerlink/status.roleInfo; speakerlink/role has no such field.
   l = line('Checking that both play in sync…', 'run');
   let role = null, clock = null;
   for(let i=0; i<10 && alive(); i++){ await sleep(i? 4000 : 1500); if(!alive()) break;

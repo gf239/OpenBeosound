@@ -1,5 +1,4 @@
 import AVFoundation
-import AppKit
 import CryptoKit
 import Foundation
 
@@ -9,7 +8,7 @@ enum MediaKit {
     static let sampleRate: Double = 44_100
     private static let sayPath = "/usr/bin/say"
 
-    static var directory: URL = {
+    static let directory: URL = {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSTemporaryDirectory())
         let dir = base.appendingPathComponent("OpenBeosound/media", isDirectory: true)
@@ -41,9 +40,8 @@ enum MediaKit {
 
     private enum Channel { case mono, left, right }
 
-    /// Serialises ensureFiles(): it is called from the launch task, from Regenerate, and from every
-    /// /info request with no coordination between them — without a lock, two overlapping calls can
-    /// each spawn `say` for the same missing file and write it twice at once.
+    /// Serialises ensureFiles(): the launch task and Regenerate call it with no coordination between
+    /// them, and two overlapping calls would each run `say` for the same missing file.
     private static let generationLock = NSLock()
 
     /// Creates whatever is missing and returns the file names, excluding the on-demand say-* cache.

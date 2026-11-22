@@ -6,24 +6,25 @@
 
 if [ -z "${SDKROOT:-}" ]; then
   _default_sdk="$(xcrun --show-sdk-path)"
-  _probe="$(mktemp -t obs-sdk-probe).swift"
+  _probe_dir="$(mktemp -d -t obs-sdk-probe)"
+  _probe="$_probe_dir/probe.swift"
   printf 'import SwiftUI\nstruct P: View { @State var x = 0; var body: some View { Text("\\(x)") } }\n' > "$_probe"
   _sdk_ok() { swiftc -typecheck -target arm64-apple-macos14.0 -sdk "$1" "$_probe" >/dev/null 2>&1; }
   if _sdk_ok "$_default_sdk"; then
     SDKROOT="$_default_sdk"
   else
-    for _cand in $(ls -d "$(dirname "$_default_sdk")"/MacOSX[0-9]*.sdk 2>/dev/null | sort -rV); do
+    while IFS= read -r _cand; do
       [ -L "$_cand" ] && continue
       if _sdk_ok "$_cand"; then SDKROOT="$_cand"; break; fi
-    done
+    done < <(ls -d "$(dirname "$_default_sdk")"/MacOSX[0-9]*.sdk 2>/dev/null | sort -rV)
     if [ -z "${SDKROOT:-}" ]; then
-      rm -f "$_probe"
+      rm -rf "$_probe_dir"
       echo "error: no installed macOS SDK can compile SwiftUI's @State with this toolchain; install Xcode" >&2
       exit 1
     fi
     echo "note: $(basename "$_default_sdk") needs Xcode's SwiftUI macros; building with $(basename "$SDKROOT")" >&2
   fi
-  rm -f "$_probe"
+  rm -rf "$_probe_dir"
   unset -f _sdk_ok
   export SDKROOT
 fi

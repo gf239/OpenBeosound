@@ -1,4 +1,3 @@
-import AppKit
 import Foundation
 
 /// macOS asks the user before an app may talk to devices on the local network. Until that is granted

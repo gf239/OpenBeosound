@@ -117,13 +117,3 @@ final class ScanModel: ObservableObject {
         if !added.isEmpty { PairModel.shared.refreshNow() }
     }
 }
-
-#if PREVIEW
-// Only the offscreen render harness compiles this: it has no network and needs a finished sweep to draw.
-extension ScanModel {
-    func preview(phase: Phase, cidr: String, hosts: Int, done: Int, open: Int, seconds: Double, found: [Found], added: [String]) {
-        self.phase = phase; self.cidr = cidr; self.hosts = hosts; self.done = done; self.open = open
-        self.seconds = seconds; self.found = found; self.added = added; self.finishedAt = Date()
-    }
-}
-#endif

@@ -1,4 +1,3 @@
-import AppKit
 import Foundation
 import Network
 
@@ -187,7 +186,8 @@ final class HTTPConnection: @unchecked Sendable {
     }
 
     private func dispatch(_ request: HTTPRequest) {
-        guard let server, let handler = server.handler else { fail(500, "no handler"); return }
+        guard let server else { fail(500, "the listener is gone"); return }
+        let handler = server.handler
         let response = HTTPResponse(connection: self, request: request)
         let task = Task {
             await handler.handle(request, response)
@@ -238,11 +238,15 @@ final class HTTPConnection: @unchecked Sendable {
         \r
 
         """
+        sendThenShutdown(Data(head.utf8) + body)
+    }
+
+    /// Sends the connection's last bytes and closes it once they have reached the socket. cancel()
+    /// does not wait for a pending send, so closing right after queuing could drop them and leave
+    /// the client with a bare connection reset.
+    private func sendThenShutdown(_ data: Data) {
         guard !isClosed else { return }
-        // Shut down from the send's own completion instead of right after queuing it: cancel() does not
-        // wait for a pending send to actually reach the socket, so calling it immediately could drop the
-        // error body the client was meant to see and leave it with a bare connection reset instead.
-        connection.send(content: Data(head.utf8) + body, completion: .contentProcessed { [weak self] _ in
+        connection.send(content: data, completion: .contentProcessed { [weak self] _ in
             self?.shutdown()
         })
     }
@@ -250,7 +254,7 @@ final class HTTPConnection: @unchecked Sendable {
     // — WebSocket ————————————————————————————————————————————————
 
     private func handleUpgrade(_ request: HTTPRequest) {
-        guard let peer = server?.handler?.webSocketPeer(for: request), let key = request.headers["sec-websocket-key"] else {
+        guard let peer = server?.handler.webSocketPeer(for: request), let key = request.headers["sec-websocket-key"] else {
             fail(404, "not found")
             return
         }
@@ -264,9 +268,9 @@ final class HTTPConnection: @unchecked Sendable {
         
         """
         sendRaw(Data(head.utf8))
-        lock.withLock { upgraded = true; awaitingResponse = false }
-        wsPeer = peer
+        lock.withLock { upgraded = true; awaitingResponse = false; wsPeer = peer }
         peer.attach(self)
+        if isClosed { peer.detach() }       // closed while attaching: shutdown() may have run before the peer had anything to release
         server?.onRequest?(request, 101)
         pumpWebSocket()
     }
@@ -285,8 +289,7 @@ final class HTTPConnection: @unchecked Sendable {
                 case .ping(let payload): send(.pong(payload))
                 case .pong: break
                 case .close:
-                    sendRaw(WSFraming.encode(frame))
-                    shutdown()
+                    sendThenShutdown(WSFraming.encode(frame))
                     return
                 }
             }
@@ -336,7 +339,6 @@ extension HTTPConnection: WebSocketChannel {
     }
     func send(_ frame: WSFrame) { sendRaw(WSFraming.encode(frame)) }
     func close(code: UInt16, reason: String) {
-        sendRaw(WSFraming.encode(.close(code: code, reason: reason)))
-        shutdown()
+        sendThenShutdown(WSFraming.encode(.close(code: code, reason: reason)))
     }
 }

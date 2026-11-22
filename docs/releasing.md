@@ -32,4 +32,6 @@ copies cannot be updated any more.
 
 By default the app is signed ad hoc, so macOS asks the user to allow it on first launch. With an Apple
 Developer ID, set `SIGN_IDENTITY="Developer ID Application: …"`, then notarize the zip with
-`xcrun notarytool submit … --wait` and staple it with `xcrun stapler staple` before uploading.
+`xcrun notarytool submit … --wait` before uploading. Do not staple: a zip cannot carry a ticket, and stapling
+the app inside would change the archive after `release.sh` signed it for the updater. macOS fetches the ticket
+online at first launch.

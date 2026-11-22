@@ -1,9 +1,8 @@
 import Foundation
 import SwiftUI
 
-// The everyday mode: what the speakers are doing and the handful of controls worth reaching for
+// The everyday view: what the speakers are doing and the handful of controls worth reaching for
 // while music is playing. The full panel exists for inspection; this view stays quiet on purpose.
-
 
 @MainActor
 struct ControlView: View {
@@ -22,19 +21,6 @@ struct ControlView: View {
         self.scrolls = scrolls
     }
 
-    // Chainable setters, because a view built inside another view's body cannot be mutated after init.
-    func openingFullPanel(_ action: @escaping () -> Void) -> ControlView {
-        var copy = self
-        copy.onOpenFullPanel = action
-        return copy
-    }
-
-    func openingSettings(_ action: @escaping () -> Void) -> ControlView {
-        var copy = self
-        copy.onOpenSettings = action
-        return copy
-    }
-
     private var gap: CGFloat { compact ? 10 : 14 }
     private var pad: CGFloat { compact ? 12 : 16 }
     private var padSize: CGFloat { compact ? 120 : 140 }
@@ -42,8 +28,7 @@ struct ControlView: View {
     /// The speaker whose values represent the pair: the primary drives it, a lone speaker represents itself.
     private var lead: PairModel.Speaker? { model.primary ?? model.speakers.first }
 
-    /// Mode the user just tapped, shown active immediately instead of waiting for the next slow-tick
-    /// refresh of model.activeModeID (up to ~20s at the default interval).
+    /// The mode the user just tapped, shown active at once while its write is being verified.
     @State private var pendingMode: Int?
 
     var body: some View {
@@ -94,7 +79,8 @@ struct ControlView: View {
                 Text(Version.stamp)
                     .font(Theme.mono(9))
                     .foregroundColor(Theme.muted)
-                    .lineLimit(1)
+                    .lineLimit(2)                      // wraps rather than hiding the build time
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 8)
             if model.pairName != nil && !model.linkQuality.isEmpty {
@@ -217,7 +203,7 @@ struct ControlView: View {
             VStack(alignment: .leading, spacing: gap) {
                 DraftSliderRow(title: "Volume", value: Double(lead?.volume ?? 0), range: 0...100, step: 1,
                                prominent: true, format: { String(Int($0.rounded())) },
-                               badge: applyState("volume", "mute"),
+                               badge: applyState("volume"),       // mute reports here too
                                onCommit: { model.setVolume(Int($0.rounded())) },
                                trailing: { muteButton })
                 DraftSliderRow(title: "Bass", value: Double(lead?.bass ?? 0), range: -6...6, step: 1,
@@ -253,13 +239,9 @@ struct ControlView: View {
                             onCommit: { x, y in model.setTone(x: x, y: y) })
                     VStack(alignment: .leading, spacing: 6) {
                         label("Beosonic")
-                        Text(String(format: "x %.2f   warm ↔ bright", lead?.toneX ?? 0))
-                            .font(Theme.mono(10))
-                            .foregroundColor(Theme.muted)
-                        Text(String(format: "y %.2f   relaxed ↔ energetic", lead?.toneY ?? 0))
-                            .font(Theme.mono(10))
-                            .foregroundColor(Theme.muted)
-                        ApplyBadge(state: applyState("tone", "toneTouch", "tt"))
+                        axisReading("x", lead?.toneX ?? 0, "warm ↔ bright")
+                        axisReading("y", lead?.toneY ?? 0, "relaxed ↔ energetic")
+                        ApplyBadge(state: applyState("tone"))
                         Spacer(minLength: 0)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -273,7 +255,7 @@ struct ControlView: View {
                         }
                         .pickerStyle(.segmented)
                         .labelsHidden()
-                        ApplyBadge(state: applyState("directivity", "dirloud"))
+                        ApplyBadge(state: applyState("directivity"))
                     }
                     VStack(alignment: .leading, spacing: 4) {
                         label("Loudness")
@@ -283,7 +265,7 @@ struct ControlView: View {
                         }
                         .pickerStyle(.segmented)
                         .labelsHidden()
-                        ApplyBadge(state: applyState("loudness", "dirloud"))
+                        ApplyBadge(state: applyState("loudness"))
                     }
                 }
             }
@@ -308,6 +290,16 @@ struct ControlView: View {
                 model.setLoudness(new)
             }
         )
+    }
+
+    private func axisReading(_ axis: String, _ value: Double, _ meaning: String) -> some View {
+        HStack(spacing: 6) {
+            Text(String(format: "\(axis) %.2f", value)).font(Theme.mono(10))
+            Text(meaning).font(Theme.body(10))
+        }
+        .foregroundColor(Theme.muted)
+        .lineLimit(1)
+        .minimumScaleFactor(0.85)
     }
 
     // MARK: - Listening modes
@@ -354,11 +346,10 @@ struct ControlView: View {
                 ApplyBadge(state: applyState("mode"))
             }
         }
-        // Once the write settles (either way) model.activeModeID is authoritative again; stop
-        // overriding the highlight so a later external change is reflected instead of stuck on tap.
+        // Once the write settles, either way, or Reset clears it, model.activeModeID decides again.
         .onChange(of: model.apply["mode"]) { _, state in
             switch state {
-            case .applied, .failed: pendingMode = nil
+            case .applied, .failed, nil: pendingMode = nil
             default: break
             }
         }
@@ -378,11 +369,11 @@ struct ControlView: View {
                     Button("Standby") { model.standby() }
                         .buttonStyle(.bordered)
                         .tint(Theme.muted)
-                        .help("Send the pair to standby")
+                        .help("Send the speakers to standby")
                 }
                 HStack(spacing: 8) {
-                    ApplyBadge(state: applyState("transport", "play"))
-                    ApplyBadge(state: applyState("standby", "power", "pair"))
+                    ApplyBadge(state: applyState("transport"))
+                    ApplyBadge(state: applyState("standby"))
                 }
                 VStack(alignment: .leading, spacing: 6) {
                     label("Speaker test")
@@ -457,13 +448,8 @@ struct ControlView: View {
         value > 0 ? "+\(value)" : "\(value)"
     }
 
-    /// The badge for one control. Several spellings are accepted for the same control so the view
-    /// keeps working whichever key the model files the write under.
-    private func applyState(_ keys: String...) -> ApplyState {
-        for key in keys {
-            if let state = model.apply[key], state != .idle { return state }
-        }
-        guard let first = keys.first else { return .idle }
-        return model.apply[first] ?? .idle
+    /// The badge for one control, by the key PairModel reports its writes under.
+    private func applyState(_ key: String) -> ApplyState {
+        model.apply[key] ?? .idle
     }
 }

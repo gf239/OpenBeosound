@@ -81,6 +81,11 @@ enum SpeakerAPI {
         guard let u = url(base: base, path: path) else {
             throw APIError(method: method, path: path, status: 0, message: "bad request path “\(path)”")
         }
+        #if DEBUG
+        if UICheck.refuse(method, base, path) {
+            throw APIError(method: method, path: path, status: 0, message: "refused: the UI check is read-only")
+        }
+        #endif
         var r = URLRequest(url: u, timeoutInterval: timeout)
         r.httpMethod = method
         if let body {
@@ -131,9 +136,9 @@ enum SpeakerAPI {
         return String(s.prefix(160))
     }
 
-    /// A decoded JSON object, or nil when the body is empty (204) or not an object. A non-empty body
-    /// that fails to parse throws instead of returning nil — indistinguishable-from-empty would hide
-    /// a proxy error page or a truncated reply behind the ordinary "no value" path callers already use.
+    /// The decoded JSON value, or nil when the body is empty (204). A non-empty body that fails to
+    /// parse throws: returning nil would hide a proxy error page or a truncated reply behind the
+    /// ordinary "no value" path.
     static func json(base: String, method: String = "GET", path: String,
                      body: Data? = nil, timeout: TimeInterval = 15) async throws -> Any? {
         let d = try await send(base: base, method: method, path: path, body: body, timeout: timeout)

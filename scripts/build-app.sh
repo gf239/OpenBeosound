@@ -4,6 +4,7 @@
 #   scripts/build-app.sh            release build into .build/app/OpenBeosound.app
 #   scripts/build-app.sh --debug    debug build (faster to compile)
 #   scripts/build-app.sh --zip      also write .build/app/OpenBeosound-<version>.zip for a release
+#   scripts/build-app.sh --icons    also redraw Resources/ from scripts/make-icon.swift
 #
 # Environment:
 #   SIGN_IDENTITY      codesign identity (default "-", an ad-hoc signature)
@@ -21,10 +22,12 @@ BUNDLE_ID="com.openbeosound.app"
 MIN_MACOS="14.0"
 CONFIG="release"
 ZIP=0
+ICONS=0
 for arg in "$@"; do
   case "$arg" in
     --debug) CONFIG="debug" ;;
     --zip)   ZIP=1 ;;
+    --icons) ICONS=1 ;;
     *) echo "unknown option: $arg" >&2; exit 2 ;;
   esac
 done
@@ -32,7 +35,7 @@ done
 VERSION="$(tr -d '[:space:]' < VERSION)"
 BUILD_NUM="$(git rev-list --count HEAD 2>/dev/null || echo 0)"
 COMMIT="$(git rev-parse --short HEAD 2>/dev/null || echo local)"
-git diff --quiet HEAD 2>/dev/null || COMMIT="${COMMIT}+"
+[ -z "$(git status --porcelain 2>/dev/null)" ] || COMMIT="${COMMIT}+"     # built from uncommitted changes
 BUILT_AT="$(date -u '+%Y-%m-%d %H:%M UTC')"
 echo "$NAME $VERSION build $BUILD_NUM ($COMMIT) · $BUILT_AT"
 
@@ -40,8 +43,8 @@ echo "$NAME $VERSION build $BUILD_NUM ($COMMIT) · $BUILT_AT"
 swift build -c "$CONFIG" --product "$NAME"
 BIN="$(swift build -c "$CONFIG" --show-bin-path)/$NAME"
 
-# — icons: regenerated only when the generator is newer than the icon ———————————————
-if [ ! -f Resources/AppIcon.icns ] || [ scripts/make-icon.swift -nt Resources/AppIcon.icns ]; then
+# — icons: the drawn files are in the repository; redrawn only on request ———————————————
+if [ "$ICONS" = 1 ] || [ ! -f Resources/AppIcon.icns ]; then
   echo "  regenerating icons"
   mkdir -p .build/tools
   swiftc -O scripts/make-icon.swift -o .build/tools/make-icon
@@ -56,9 +59,9 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/web"
 cp "$BIN" "$APP/Contents/MacOS/$NAME"
 cp Resources/AppIcon.icns Resources/MenuBarIcon.png Resources/MenuBarIcon@2x.png Resources/Logo256.png \
    "$APP/Contents/Resources/"
-cp CHANGELOG.md "$APP/Contents/Resources/"
-# The panel, without generated test clips. Its fonts double as the native UI fonts (ATSApplicationFontsPath).
-rsync -a --exclude static --exclude .DS_Store web/ "$APP/Contents/Resources/web/"
+cp CHANGELOG.md LICENSE "$APP/Contents/Resources/"
+# The panel. Its fonts double as the native UI fonts (ATSApplicationFontsPath).
+rsync -a --exclude .DS_Store web/ "$APP/Contents/Resources/web/"
 
 UPDATE_KEYS=""
 if [ -n "${UPDATE_FEED:-}" ] && [ -n "${UPDATE_PUBLIC_KEY:-}" ]; then
@@ -92,8 +95,6 @@ $UPDATE_KEYS
   <dict><key>NSAllowsLocalNetworking</key><true/><key>NSAllowsArbitraryLoads</key><true/></dict>
   <key>NSLocalNetworkUsageDescription</key>
   <string>OpenBeosound finds and controls your Bang &amp; Olufsen speakers on this network.</string>
-  <key>NSBonjourServices</key>
-  <array><string>_bangolufsen._tcp</string></array>
   <key>NSSupportsSuddenTermination</key><false/>
 </dict>
 </plist>
@@ -103,12 +104,14 @@ printf 'APPL????' > "$APP/Contents/PkgInfo"
 # — sign —————————————————————————————————————————————————————————————————
 IDENTITY="${SIGN_IDENTITY:--}"
 if [ "$IDENTITY" = "-" ]; then
+  SIGNED_AS="ad-hoc"
   codesign --force --sign - "$APP"
 else
+  SIGNED_AS="$IDENTITY"
   codesign --force --options runtime --timestamp --sign "$IDENTITY" "$APP"
 fi
 codesign --verify --strict "$APP"
-echo "built $APP ($(du -sh "$APP" | cut -f1), signature: ${IDENTITY/-/ad-hoc})"
+echo "built $APP ($(du -sh "$APP" | cut -f1), signature: $SIGNED_AS)"
 
 if [ "$ZIP" = 1 ]; then
   ARCHIVE="$OUT/$NAME-$VERSION.zip"

@@ -113,7 +113,7 @@ try p.run(); p.waitUntilExit()
 guard p.terminationStatus == 0 else { FileHandle.standardError.write("iconutil failed\n".data(using: .utf8)!); exit(1) }
 try? fm.removeItem(at: iconset)
 
-// menu bar template (1x/2x) and a flat mark for the About box
+// menu bar template (1x/2x) and the mark for the About pane and the README
 for (px, name) in [(22, "MenuBarIcon.png"), (44, "MenuBarIcon@2x.png")] {
     try templatePNG(size: px).write(to: out.appendingPathComponent(name))
 }

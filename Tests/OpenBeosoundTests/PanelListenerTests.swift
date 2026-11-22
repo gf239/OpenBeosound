@@ -142,7 +142,7 @@ import Testing
         }
         #expect(checked.contains { $0.hasPrefix("/fonts/") })
         // The same files without the session are refused.
-        if let first = links.first { #expect(try l.send(first).status == 403) }
+        for link in checked { #expect(try l.send(link).status == 403, "\(link)") }
     }
 
     @Test func refusesPathsOutsideThePanel() async throws {
@@ -162,7 +162,7 @@ import Testing
         #expect(patch.status == 405)
     }
 
-    @Test func webSocketNeedsTheSession() async throws {
+    @Test func webSocketNeedsTheSessionAndASpeakerAddress() async throws {
         let l = try await Listener()
         let upgrade = ["Upgrade": "websocket", "Connection": "Upgrade", "Sec-WebSocket-Version": "13",
                        "Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ=="]

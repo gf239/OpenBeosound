@@ -55,7 +55,7 @@ final class Uninstaller: ObservableObject {
 
         for item in liveItems {
             guard item.exists else {
-                say(.skip, "not present — \(item.displayPath)")
+                say(.skip, item.path == nil ? "the login item is not registered" : "not present — \(item.displayPath)")
                 continue
             }
             if item.path == nil {                       // the login-item registration
@@ -152,15 +152,3 @@ final class Uninstaller: ObservableObject {
         lines.append(Line(kind: kind, text: text))
     }
 }
-
-#if PREVIEW
-// Only the offscreen render harness compiles this: it must not delete anything to draw the finished log.
-extension Uninstaller {
-    func preview(items: [RemovalItem], lines: [Line], phase: Phase, freed: Int64) {
-        self.items = items
-        self.lines = lines
-        self.phase = phase
-        self.freed = freed
-    }
-}
-#endif

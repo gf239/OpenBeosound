@@ -1,6 +1,5 @@
 import AppKit
 import Foundation
-import WebKit
 
 // The full panel is the web page in web/, hosted in a WKWebView and served by the app's loopback
 // listener. Nothing is injected into the page; what it expects from a browser (JavaScript dialogs,
@@ -20,7 +19,7 @@ import WebKit
 /// it is opaque — a visual-effect view would let the failed page show through the message.
 @MainActor final class OpaqueBackgroundView: NSView {
     override func draw(_ dirtyRect: NSRect) {
-        NSColor.windowBackgroundColor.setFill()
+        Theme.creamNS.setFill()
         dirtyRect.fill()
     }
 }

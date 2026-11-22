@@ -1,12 +1,11 @@
 import CryptoKit
 import Foundation
 
-// RFC 6455 framing for the browser side of /ws/<ip>, and the upstream half that bridges it to the
+// RFC 6455 framing for the browser side of /ws/<ip>. SpeakerSocket bridges that channel to the
 // speaker's notification socket on ws://<ip>:9339/.
 //
 // The page opens one socket per speaker and parses the speaker's JSON itself, so the bridge stays dumb:
-// text in, text out, verbatim. The only frame this file invents is the ProxyError event the page already
-// knows how to log when the upstream dies.
+// text in, text out, verbatim.
 
 enum WSFrame: Equatable {
     case text(String)

@@ -1,4 +1,3 @@
-import AppKit
 import Foundation
 import Network
 
@@ -26,7 +25,7 @@ final class HTTPServer: @unchecked Sendable {
         func first() -> Bool { lock.withLock { defer { fired = true }; return !fired } }
     }
 
-    let handler: HTTPHandling?
+    let handler: HTTPHandling
     private let requestedPort: UInt16
     private let loopbackOnly: Bool
     private let queue = DispatchQueue(label: "openbeosound.http", attributes: .concurrent)
@@ -112,8 +111,7 @@ final class HTTPServer: @unchecked Sendable {
             throw Failure.couldNotBind(requestedPort, "the listener reported no port")
         }
         listener = created
-        // Replace the one-shot readiness handler with a persistent one now that start() is done, so a
-        // failure later in the listener's life is actually seen instead of silently doing nothing.
+        // start() is done: from here on the handler reports a failure later in the listener's life.
         created.stateUpdateHandler = { [weak self] state in
             if case .failed(let error) = state { self?.onFailure?(error.localizedDescription) }
         }

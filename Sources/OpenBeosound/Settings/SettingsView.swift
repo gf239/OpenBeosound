@@ -28,12 +28,12 @@ struct SettingsView: View {
     private var detectedCIDR: String { Scanner.localCIDR() ?? "" }
 
     enum Pane: String, CaseIterable, Identifiable {
-        case speakers, modes, sound, behaviour, updates, about
+        case speakers, general, sound, behaviour, updates, about
         var id: String { rawValue }
         var label: String {
             switch self {
             case .speakers: return "Speakers"
-            case .modes: return "Modes"
+            case .general: return "General"
             case .sound: return "Sound tests"
             case .behaviour: return "Behaviour"
             case .updates: return "Updates"
@@ -93,7 +93,7 @@ struct SettingsView: View {
     @ViewBuilder private var content: some View {
         switch router.pane {
         case .speakers: speakersPane
-        case .modes: modesPane
+        case .general: generalPane
         case .sound: soundPane
         case .behaviour: behaviourPane
         case .updates: updatesPane
@@ -346,9 +346,9 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: - Modes
+    // MARK: - General
 
-    private var modesPane: some View {
+    private var generalPane: some View {
         VStack(alignment: .leading, spacing: 12) {
             CardBox {
                 VStack(alignment: .leading, spacing: 8) {
@@ -376,8 +376,8 @@ struct SettingsView: View {
             CardBox {
                 VStack(alignment: .leading, spacing: 8) {
                     heading("Menu bar")
-                    Toggle("Menu bar only", isOn: $settings.menuBarOnly)
-                    note("No Dock icon and no entry in the app switcher. The menu bar item stays the only way in.")
+                    Toggle("Hide the Dock icon", isOn: $settings.menuBarOnly)
+                    note("Also removes the app from the app switcher. The menu bar item stays the only way in.")
                     Toggle("Show the volume next to the icon", isOn: $settings.showVolumeInMenuBar)
                 }
             }
@@ -392,7 +392,7 @@ struct SettingsView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     heading("How the speakers reach us")
                     HStack(spacing: 8) {
-                        Text("Media port").font(Theme.body(12)).foregroundStyle(Theme.ink)
+                        Text("Test-sound port").font(Theme.body(12)).foregroundStyle(Theme.ink)
                         TextField("8790", value: mediaPort, format: .number.grouping(.never))
                             .textFieldStyle(.roundedBorder)
                             .font(Theme.mono(12))
@@ -411,12 +411,12 @@ struct SettingsView: View {
             }
             CardBox {
                 VStack(alignment: .leading, spacing: 10) {
-                    heading("Test clips")
+                    heading("Test sounds")
                     slider("Test volume", value: testVolume, range: 0...100, step: 1, suffix: "")
                     voicePicker
                     Button(regenerating ? "Regenerating…" : "Regenerate test sounds") { regenerate() }
                         .disabled(onRegenerateSounds == nil || regenerating)
-                    note("Rebuilds the beeps and the spoken Left/Right clips with the voice above.")
+                    note("Rebuilds the beeps and the spoken clips (Left, Right, This is speaker A, B and C) with the voice above.")
                 }
             }
         }
@@ -477,8 +477,7 @@ struct SettingsView: View {
             CardBox {
                 VStack(alignment: .leading, spacing: 10) {
                     heading("Polling")
-                    // Ranges match Settings' own clamps (1...60, 2...120) so a value stored by an
-                    // earlier build, or any other code path, never lands outside what the slider can show.
+                    // The ranges are Settings' own clamps, so a stored value always fits the slider.
                     slider("Health check", value: $settings.healthIntervalSeconds, range: 1...60, step: 1, suffix: " s")
                     note("How often the app asks each speaker how it is doing.")
                     slider("Request timeout", value: $settings.requestTimeoutSeconds, range: 2...120, step: 1, suffix: " s")
@@ -518,10 +517,10 @@ struct SettingsView: View {
                         ProgressView().progressViewStyle(.linear).tint(Theme.terra)
                     }
                     HStack(spacing: 8) {
-                        Button("Check Now") { updater.checkNow() }
+                        Button("Check now") { updater.checkNow() }
                             .disabled(!updater.isAvailable || updater.busy)
                         if let version = updater.availableVersion {
-                            Button("Install \(version) and Restart") { updater.installAndRelaunch() }
+                            Button("Install \(version) and restart") { updater.installAndRelaunch() }
                                 .disabled(updater.busy)
                         }
                     }
@@ -566,7 +565,7 @@ struct SettingsView: View {
                         Text(Version.stamp).font(Theme.mono(11)).foregroundStyle(Theme.muted)
                     }
                 }
-                Text("A local control panel for Bang & Olufsen speakers on this network. It talks to them directly over their own HTTP API — volume, tone, listening modes, transport and the stereo pair link — and serves the test clips from this Mac so the speakers can fetch and play them. Nothing leaves the LAN and no account is involved.")
+                Text("A local control panel for Bang & Olufsen speakers on this network. It talks to them directly over their own HTTP API — volume, tone, listening modes, transport and the stereo pair link — and serves the test clips from this Mac so the speakers can fetch and play them. Nothing leaves the LAN except the update check, which is off until you turn it on. No account is involved.")
                     .font(Theme.body(12)).foregroundStyle(Theme.ink)
                     .fixedSize(horizontal: false, vertical: true)
                 Text("Built with Apple frameworks and our own code. No third-party libraries.")
@@ -613,7 +612,7 @@ struct SettingsView: View {
                 Text(String(format: "%.0f", value.wrappedValue) + suffix)
                     .font(Theme.mono(11)).foregroundStyle(Theme.muted)
             }
-            Slider(value: value, in: range, step: step).tint(Theme.terra)
+            SnappingSlider(value: value, range: range, step: step).tint(Theme.terra)
                 .accessibilityLabel(title)
         }
     }

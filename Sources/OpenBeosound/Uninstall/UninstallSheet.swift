@@ -149,7 +149,7 @@ struct UninstallSheet: View {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("Everything removable while running is gone.")
                             .font(Theme.body(13, weight: .semibold)).foregroundStyle(Theme.ink)
-                        Text("\(Uninstaller.size(uninstaller.freed)) freed. Quitting now removes the settings, the log, the panel's stored data and caches, and the app itself (\(uninstaller.moveToTrash ? "the app to the Trash" : "permanently")).")
+                        Text("\(Uninstaller.size(uninstaller.freed)) freed. Quitting now removes the settings, the log, the panel's stored data and caches, and the app itself (\(uninstaller.moveToTrash ? "moved to the Trash" : "deleted permanently")).")
                             .font(Theme.body(12)).foregroundStyle(Theme.ink)
                             .fixedSize(horizontal: false, vertical: true)
                     }

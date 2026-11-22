@@ -26,7 +26,7 @@ fi
 UPDATE_PUBLIC_KEY="$(swift scripts/release-key.swift public "$RELEASE_KEY")"
 export UPDATE_FEED UPDATE_PUBLIC_KEY
 
-git diff --quiet HEAD || { echo "the working tree has uncommitted changes; commit them first" >&2; exit 1; }
+[ -z "$(git status --porcelain)" ] || { echo "the working tree has uncommitted or untracked files; commit them first" >&2; exit 1; }
 scripts/build-app.sh --zip
 
 OUT="$ROOT/.build/release"
@@ -36,8 +36,10 @@ mv ".build/app/OpenBeosound-$VERSION.zip" "$ZIP"
 SIGNATURE="$(swift scripts/release-key.swift sign "$RELEASE_KEY" "$ZIP")"
 BUILD_NUM="$(git rev-list --count HEAD)"
 
-# Release notes for exactly this version, from CHANGELOG.md.
-NOTES="$(awk -v v="## $VERSION" 'index($0, v)==1 {on=1; next} /^## / {on=0} on' CHANGELOG.md | sed '/^$/d')"
+# Release notes for exactly this version, from CHANGELOG.md, as the plain text Settings › Updates shows:
+# "### Features" becomes "Features:", "- item" becomes "• item".
+NOTES="$(awk -v v="## $VERSION" '$0 == v || index($0, v " ") == 1 {on=1; next} /^## / {on=0} on' CHANGELOG.md \
+  | sed -E '/^$/d; s/^### (.*)$/\1:/; s/^- /• /')"
 
 python3 -I - "$OUT/appcast.json" "$VERSION" "$BUILD_NUM" "$(basename "$ZIP")" "$SIGNATURE" "$NOTES" <<'PY'
 import json, sys, datetime

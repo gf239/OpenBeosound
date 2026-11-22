@@ -28,7 +28,7 @@ final class Settings: ObservableObject {
         set { set("scanCIDR", newValue) }
     }
 
-    // — Modes and windows ——————————————————————————————————————————
+    // — Launch and windows —————————————————————————————————————————
     enum StartMode: String, CaseIterable, Identifiable {
         case menuBar, control, full
         var id: String { rawValue }
@@ -78,9 +78,8 @@ final class Settings: ObservableObject {
     }
 
     // — Polling ————————————————————————————————————————————————
-    // Getters clamp too, not just setters: a value written before a clamp existed, or edited by hand
-    // in the plist, must never reach call sites that convert it to UInt64/UInt16 — those trap on
-    // negative or out-of-range input instead of failing gracefully.
+    // Getters clamp too, not just setters: a value edited by hand in the plist must never reach
+    // call sites that convert it to UInt64/UInt16 — those trap on negative or out-of-range input.
     var healthIntervalSeconds: Double {
         get { max(1, min(60, get("healthIntervalSeconds", 5.0))) }
         set { set("healthIntervalSeconds", max(1, min(60, newValue))) }
@@ -88,6 +87,14 @@ final class Settings: ObservableObject {
     var requestTimeoutSeconds: Double {
         get { max(2, min(120, get("requestTimeoutSeconds", 15.0))) }
         set { set("requestTimeoutSeconds", max(2, min(120, newValue))) }
+    }
+
+    /// Port of the panel listener at the last launch. The panel keeps its saved speakers and layout in
+    /// the web view's storage, which belongs to the page's origin, port included: a new port each
+    /// launch would start the panel from nothing. 0 = none yet.
+    var panelPort: Int {
+        get { max(0, min(65535, get("panelPort", 0))) }
+        set { set("panelPort", max(0, min(65535, newValue))) }
     }
 
     // — Test sounds ————————————————————————————————————————————
@@ -174,8 +181,4 @@ final class Settings: ObservableObject {
 /// hop actors to learn which voice to use.
 enum Prefs {
     static var speechVoice: String { UserDefaults.standard.string(forKey: "speechVoice") ?? "Samantha" }
-    static var mediaHostOverride: String? {
-        let value = UserDefaults.standard.string(forKey: "mediaHostOverride") ?? ""
-        return value.isEmpty ? nil : value
-    }
 }

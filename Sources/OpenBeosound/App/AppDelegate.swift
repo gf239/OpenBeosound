@@ -10,23 +10,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let settings = Settings.shared
     private let model = PairModel.shared
     private let scan = ScanModel.shared
-    private let settingsRouter = SettingsRouter()
+    let settingsRouter = SettingsRouter()
 
     private var panelServer: HTTPServer?
     private var mediaServer: HTTPServer?
-    private var panelBridge: PanelBridge?
+    private(set) var panelBridge: PanelBridge?
     private var panelPort: UInt16 = 0
     private var mediaPort: UInt16 = 0
 
-    private var statusItem: NSStatusItem?
-    private let popover = NSPopover()
-    private var popoverHost: NSViewController?          // kept only so the popover's controller outlives setup
-    private var panelWindow: PanelWindowController?
-    private var controlWindow: SimpleWindowController?
-    private var settingsWindow: NSWindowController?
+    private(set) var statusItem: NSStatusItem?
+    let popover = NSPopover()
+    private(set) var popoverHost: NSViewController?          // the popover's content
+    private(set) var panelWindow: PanelWindowController?
+    private(set) var controlWindow: ControlWindowController?
+    private(set) var settingsWindow: NSWindowController?
     private var volumeObserver: Task<Void, Never>?
     private var settingsObserver: AnyCancellable?
     private var lastPopoverHeight: Int?
+    private var rejectedMediaHost: String?
 
     // — launch ————————————————————————————————————————————————
 
@@ -50,7 +51,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // waits for them.
         Task { @MainActor in
             await startServers()
-            model.mediaBase = mediaBaseURL()
+            applyMediaBase()
             switch settings.startMode {
             case .menuBar: break                 // the status item is the whole UI until the user asks for more
             case .control: showControlWindow()
@@ -66,8 +67,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         observeVolumeForMenuBar()
 
-        Task { await Updater.shared.checkIfDue() }
-        Updater.shared.startSchedule()
+        Updater.shared.startSchedule()          // checks at once when a check is due
         AppLog.shared.add("OpenBeosound \(Version.stamp) started", .good)
 
         // The app is useless while macOS withholds local network access, and the system's own error
@@ -111,8 +111,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// one on the LAN serving only the test-sound files, because the speakers fetch those themselves.
     private func startServers() async {
         // Generating the clips means running the speech synthesiser once per sentence: seconds of work
-        // on a first launch, with no business delaying the menu bar icon. The panel's /info route
-        // generates anything still missing on demand.
+        // on a first launch, with no business delaying the menu bar icon.
         Task.detached(priority: .utility) {
             let files = MediaKit.ensureFiles()
             AppLog.shared.add("test sounds ready: \(files.count) file(s)")
@@ -124,11 +123,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         media.onRequest = { req, status in
             MediaLog.shared.add(remote: req.remote, path: req.path, status: status)
         }
+        media.onFailure = { AppLog.shared.add("the test-sound listener stopped: \($0)", .error) }
         do {
             mediaPort = try await media.start()
             mediaServer = media
         } catch {
-            AppLog.shared.add("could not start the test-sound listener on port \(settings.mediaPort): \(error.localizedDescription). Change the port in Settings.", .error)
+            AppLog.shared.add("the test-sound listener did not start: \(error.localizedDescription). Change the port in Settings.", .error)
         }
 
         guard let web = Bundle.main.resourceURL?.appendingPathComponent("web"),
@@ -140,17 +140,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         bridge.mediaListenerUp = mediaServer != nil
         bridge.mediaBase = mediaBaseURL()
         panelBridge = bridge
-        let panel = HTTPServer(port: 0, loopbackOnly: true, handler: bridge)
-        do {
-            panelPort = try await panel.start()
+        // The port of the last launch first, so the panel finds its saved data again (see
+        // Settings.panelPort); any free port if that one is taken.
+        let remembered = UInt16(settings.panelPort)
+        var failure: Error?
+        for port in remembered == 0 ? [0] : [remembered, 0] {
+            let panel = HTTPServer(port: port, loopbackOnly: true, handler: bridge)
+            panel.onFailure = { AppLog.shared.add("the panel listener stopped: \($0)", .error) }
+            do {
+                panelPort = try await panel.start()
+            } catch {
+                failure = error
+                continue
+            }
             bridge.auth.port = panelPort
             panelServer = panel
+            if remembered != 0, panelPort != remembered {
+                AppLog.shared.add("panel port \(remembered) is in use; the full panel starts without its saved speakers and layout this time", .warn)
+            }
+            if settings.panelPort != Int(panelPort) { settings.panelPort = Int(panelPort) }
             AppLog.shared.add("panel listener on 127.0.0.1:\(panelPort)", .info)
-        } catch {
-            AppLog.shared.add("could not start the panel listener: \(error.localizedDescription)", .error)
+            break
         }
-        if mediaServer != nil {
-            AppLog.shared.add("test sounds served on \(mediaBaseURL() ?? "?")", .info)
+        if panelServer == nil {
+            AppLog.shared.add("the panel listener did not start: \(failure?.localizedDescription ?? "unknown error")", .error)
         }
     }
 
@@ -161,8 +174,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard mediaPort != 0 else { return nil }
         var host = settings.mediaHostOverride.trimmingCharacters(in: .whitespacesAndNewlines)
         if !host.isEmpty && (host.contains("://") || host.contains(":") || host.contains(" ")) {
-            AppLog.shared.add("LAN address override '\(host)' is not a bare host or IP — using the detected address instead", .error)
+            // Asked for every second by the heartbeat: one line per rejected value, not per call.
+            if rejectedMediaHost != host {
+                rejectedMediaHost = host
+                AppLog.shared.add("LAN address override “\(host)” is not a bare host or IP — using the detected address instead", .error)
+            }
             host = ""
+        } else {
+            rejectedMediaHost = nil
         }
         if host.isEmpty {
             guard let lan = Scanner.lanIP() else { return nil }
@@ -202,7 +221,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         view.onOpenFullPanel = { [weak self] in self?.popover.performClose(nil); self?.showFullPanel() }
         view.onOpenSettings = { [weak self] in self?.popover.performClose(nil); self?.showSettings() }
         let host = NSHostingController(rootView: view.tinted())
-        // Do not let the content drive the popover's size: that is what pushed its top off screen.
+        // The content must not drive the popover's size: popoverSize() fits it to the screen.
         host.sizingOptions = []
         popoverHost = host
         popover.contentViewController = host
@@ -225,19 +244,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// A popover hangs below the menu bar, so its height must fit the space that is actually there.
-    /// Anything taller is slid upward by AppKit until its top disappears behind the menu bar, which is
-    /// exactly what the user saw. The natural height is measured from the content itself rather than
-    /// guessed, then clamped to the screen; whatever does not fit scrolls.
+    /// A popover hangs below the menu bar, so its height must fit the space that is actually there:
+    /// AppKit slides anything taller upward until its top disappears behind the menu bar. The natural
+    /// height is measured from the content, then clamped to the screen; whatever does not fit scrolls.
     private func popoverSize(anchoredTo button: NSStatusBarButton) -> NSSize {
         let width: CGFloat = 340
         let screen = button.window?.screen ?? NSScreen.main
         let available = (screen?.visibleFrame.height ?? 800) - 24
 
+        // Measured at the popover's width, so text that wraps there (the version line) is counted
+        // with all its lines.
         let probe = NSHostingView(rootView: ControlView(model: model, compact: true, scrolls: false))
-        probe.frame = NSRect(x: 0, y: 0, width: width, height: 4000)
+        probe.translatesAutoresizingMaskIntoConstraints = false
+        probe.widthAnchor.constraint(equalToConstant: width).isActive = true
         probe.layoutSubtreeIfNeeded()
-        let natural = max(probe.fittingSize.height, 200)
+        let measured = probe.fittingSize.height
+        let natural = measured.isFinite ? max(measured, 200) : available
 
         let height = min(natural, available)
         if lastPopoverHeight != Int(height) {
@@ -313,12 +335,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             alert("The panel listener did not start", "Without it the full panel cannot load. The reason is in ~/Library/Logs/OpenBeosound.log.")
             return
         }
-        // No onClose: the controller is designed to outlive its window (see PanelWindowController)
-        // so the web view stays loaded and reopening is instant, with the scan results still there.
+        // The controller outlives its window: the web view stays loaded, so reopening is instant and
+        // the scan results are still there.
         if panelWindow == nil {
             panelWindow = PanelWindowController(url: url)
         }
-        NSApp.activate(ignoringOtherApps: true)
         panelWindow?.show()
     }
 
@@ -327,13 +348,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             var view = ControlView(model: model, compact: false)
             view.onOpenFullPanel = { [weak self] in self?.showFullPanel() }
             view.onOpenSettings = { [weak self] in self?.showSettings() }
-            controlWindow = SimpleWindowController(content: NSHostingView(rootView: view.tinted()))
+            // The hosting view gives the window SwiftUI's minimum size, and a scroll view's minimum
+            // height is zero: without this frame the window could be shrunk to its title bar.
+            let root = view.tinted().frame(minWidth: ControlWindowController.minimumContent.width,
+                                           minHeight: ControlWindowController.minimumContent.height)
+            controlWindow = ControlWindowController(content: NSHostingView(rootView: root))
         }
-        NSApp.activate(ignoringOtherApps: true)
         controlWindow?.show()
     }
 
     @objc func showSettings() { openSettings(pane: nil) }
+    @objc private func showAbout() { openSettings(pane: .about) }
 
     /// Opens Settings, on a given tab when the caller has one in mind ("Check for Updates…" → Updates).
     func openSettings(pane: SettingsView.Pane?) {
@@ -349,7 +374,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             let host = NSHostingController(rootView: view.tinted())
             let window = NSWindow(contentViewController: host)
-            window.title = "OpenBeosound Settings"
+            window.title = "OpenBeosound — Settings"
             window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
             window.setContentSize(NSSize(width: 600, height: 600))
             window.contentMinSize = NSSize(width: 560, height: 470)
@@ -411,7 +436,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if NSApp.appearance?.name != wanted?.name { NSApp.appearance = wanted }
     }
 
-    /// Menu-bar-only hides the Dock icon; the switch takes effect immediately, without a restart.
+    /// Shows or hides the Dock icon; the switch takes effect immediately, without a restart.
     func applyActivationPolicy() {
         let wanted: NSApplication.ActivationPolicy = settings.menuBarOnly ? .accessory : .regular
         guard NSApp.activationPolicy() != wanted else { return }
@@ -435,7 +460,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let appItem = NSMenuItem()
         main.addItem(appItem)
         let appMenu = NSMenu()
-        appMenu.addItem(withTitle: "About OpenBeosound", action: #selector(showSettings), keyEquivalent: "").target = self
+        appMenu.addItem(withTitle: "About OpenBeosound", action: #selector(showAbout), keyEquivalent: "").target = self
         appMenu.addItem(.separator())
         appMenu.addItem(withTitle: "Settings…", action: #selector(showSettings), keyEquivalent: ",").target = self
         appMenu.addItem(withTitle: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: "").target = self

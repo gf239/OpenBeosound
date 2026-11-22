@@ -3,7 +3,7 @@ import Foundation
 import SwiftUI
 
 /// The panel's design language, in native form: cream ground, terracotta and olive accents,
-/// Caprasimo headings and Figtree body when those fonts are installed, otherwise the system face.
+/// Caprasimo headings and Figtree body.
 enum Theme {
     /// A colour with a day and a night value, resolved by AppKit against the appearance in force
     /// when it is drawn — so the app follows Light, Dark or System without any observer of its own.
@@ -25,7 +25,6 @@ enum Theme {
     static let muted      = dyn((0.478, 0.416, 0.369), (0.702, 0.635, 0.569))   // #7a6a5e / #b3a291
     static let line       = dyn((0.851, 0.788, 0.678), (0.290, 0.243, 0.208))   // #d9c9ad / #4a3e35
     static let terra      = dyn((0.760, 0.349, 0.227), (0.851, 0.443, 0.310))   // #c2593a / #d9714f
-    static let terraDark  = dyn((0.647, 0.286, 0.180), (0.760, 0.349, 0.227))
     static let olive      = dyn((0.420, 0.490, 0.227), (0.576, 0.647, 0.322))   // #6b7d3a / #93a552
     static let oliveLight = dyn((0.898, 0.914, 0.831), (0.220, 0.251, 0.165))   // #e6ead6 / #38402a
     static let err        = dyn((0.659, 0.227, 0.157), (0.878, 0.478, 0.408))   // #a83a2a / #e07a68
@@ -60,16 +59,14 @@ enum Theme {
     }
     static func mono(_ size: CGFloat) -> Font { .system(size: size, weight: .regular, design: .monospaced) }
 
-    /// One-word speaker status → colour, matching the panel's badges.
+    /// The colour of a one-word speaker status (`PairModel.statusWord`) or link quality
+    /// (`PairModel.linkHealth`). Everything unremarkable is muted.
     static func statusColor(_ word: String) -> Color {
         switch word {
-        case "PLAYING":                          return olive
-        case "PAUSED", "IDLE", "MUTED":          return muted
-        case "STANDBY":                          return muted
-        case "BOOTING", "UPDATING", "CALIBRATING", "DIAGNOSING": return warn
-        case "ERROR", "OFFLINE":                 return err
-        case "CHECKING":                         return muted
-        default:                                  return muted
+        case "PLAYING", "EXCELLENT", "GOOD":                                 return olive
+        case "BOOTING", "UPDATING", "CALIBRATING", "DIAGNOSING", "SHUTDOWN", "FAIR": return warn
+        case "ERROR", "OFFLINE", "POOR", "DOWN":                             return err
+        default:                                                             return muted
         }
     }
 }

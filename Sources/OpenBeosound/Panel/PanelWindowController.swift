@@ -3,11 +3,9 @@ import Foundation
 import WebKit
 
 @MainActor final class PanelWindowController: NSWindowController, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate {
-    var onClose: (() -> Void)?
-
     private let panelURL: URL
     private let autosaveName = "OpenBeosoundPanelWindow"
-    private var webView: WKWebView?
+    private(set) var webView: WKWebView?
     private var errorBox: OpaqueBackgroundView?
     private var errorDetail: NSTextField?
 
@@ -51,6 +49,9 @@ import WebKit
         configuration.websiteDataStore = .default()   // the page keeps its layout and saved speakers in localStorage
         configuration.defaultWebpagePreferences.allowsContentJavaScript = true
         configuration.applicationNameForUserAgent = "OpenBeosound/\(Version.short)"
+        #if DEBUG
+        if UICheck.isActive { configuration.userContentController.addUserScript(UICheck.pageProbe) }
+        #endif
 
         let web = WKWebView(frame: .zero, configuration: configuration)
         web.navigationDelegate = self
@@ -275,12 +276,4 @@ import WebKit
         presentSheet(alert) { completionHandler($0 == .alertFirstButtonReturn ? field.stringValue : nil) }
     }
 
-    // MARK: - Window
-
-    func windowWillClose(_ notification: Notification) {
-        // The web view stays loaded so reopening is instant and the page keeps its scan
-        // results; WebKit throttles a hidden page, and the owner can release this
-        // controller when it wants the page's polling stopped outright.
-        onClose?()
-    }
 }

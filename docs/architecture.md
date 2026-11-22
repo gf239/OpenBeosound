@@ -7,18 +7,19 @@ third-party code. It talks to the speakers over their local HTTP API (see [mozar
 
 - **Control**: the native popover and window. Volume, bass, treble, Beosonic, listening modes, directivity,
   loudness, transport and left/right test sounds. Backed by `PairModel`, which polls the speakers, works out
-  which one is the primary and which side each stands on, and confirms every write by reading it back.
+  which one is the primary and which side each stands on, and confirms every setting it writes by reading it
+  back.
 - **Full panel**: a web page (`web/`) in a `WKWebView` with every reading and control the API offers: speaker
   cards, the stereo pair window with a 2 Hz link monitor, the pairing wizard, the network scan and a raw API
-  console. The same page also works in a normal browser while the app runs.
+  console.
 
 ## Inside the process
 
 ```
                   ┌──────────────── OpenBeosound.app ────────────────┐
- WKWebView ──────▶│ panel listener, 127.0.0.1:<random>                │──▶ speakers, port 80 (REST)
+ WKWebView ──────▶│ panel listener, 127.0.0.1:<port>                  │──▶ speakers, port 80 (REST)
  (web/)           │   PanelAuth → PanelBridge: page, /p/ proxy,       │──▶ speakers, port 9339 (WebSocket)
-                  │   /ws/ bridge, /scan, /say, /info                 │
+                  │   /ws/ bridge, /scan/stream, /say, /info          │
  speakers ───────▶│ test-sound listener, LAN, port 8790               │
  (fetch clips)    │   MediaBridge: GET /static/*.wav only             │
                   │                                                   │
@@ -30,6 +31,9 @@ third-party code. It talks to the speakers over their local HTTP API (see [mozar
 The speakers send no CORS headers, so the page cannot call them directly; the panel listener relays its calls.
 The test-sound listener exists because the speakers download clips themselves: `overlay/play` takes a URL.
 
+The panel listener takes any free port at first launch and asks for the same one afterwards: the page keeps its
+saved speakers and layout in the web view's storage, which belongs to the origin, port included.
+
 ## Security model
 
 The panel listener can control every speaker, so it must only ever serve the panel:
@@ -37,10 +41,11 @@ The panel listener can control every speaker, so it must only ever serve the pan
 - It binds to 127.0.0.1 only.
 - `PanelAuth`: the app opens the panel at `/session?t=<per-launch secret>`, which sets an `HttpOnly`,
   `SameSite=Strict` cookie. Every request and WebSocket upgrade needs that cookie, a `Host` of
-  `127.0.0.1:<port>` (which defeats DNS rebinding) and, when present, a matching `Origin`.
+  `127.0.0.1:<port>` or `localhost:<port>` (which defeats DNS rebinding) and, when present, a matching `Origin`.
 - The proxy reaches private and link-local IPv4 addresses only, with GET, HEAD, PUT, POST or DELETE, never
   follows redirects, refuses `..` segments, and labels every answer as JSON or plain text so a device cannot
   serve script into the panel.
+- The network scan sweeps private and link-local ranges only, at most a /20 at a time.
 - Both listeners cap open connections, give each request 20 seconds, and bound header and body sizes. The
   LAN listener accepts no request bodies.
 
@@ -52,9 +57,9 @@ matches, and the running macOS is new enough. See [releasing.md](releasing.md).
 
 | Folder | What |
 |---|---|
-| `Sources/OpenBeosound/App` | Entry point, `AppDelegate` (menu bar, windows, listeners), `Settings`, `Version`. |
+| `Sources/OpenBeosound/App` | Entry point, `AppDelegate` (menu bar, windows, listeners), `Settings`, `Version`, and `UICheck` (debug builds only, see `scripts/ui-check.sh`). |
 | `Sources/OpenBeosound/Speaker` | `SpeakerAPI`: one HTTP call to a speaker, address validation. |
-| `Sources/OpenBeosound/Models` | `PairModel` (the native UI's model), `ScanModel`. |
+| `Sources/OpenBeosound/Models` | `PairModel` (the Control view's model), `ScanModel`. |
 | `Sources/OpenBeosound/Discovery` | Subnet sweep, interface and subnet detection, ARP lookups. |
 | `Sources/OpenBeosound/HTTP` | A small HTTP/1.1 server on `Network.framework`. |
 | `Sources/OpenBeosound/WebSocket` | RFC 6455 framing, and the bridge from the panel to a speaker's WebSocket. |
@@ -66,11 +71,12 @@ matches, and the running macOS is new enough. See [releasing.md](releasing.md).
 | `Tests/OpenBeosoundTests` | Unit tests (Swift Testing). |
 | `web/` | The full panel: `index.html`, `css/`, `js/` (plain scripts loaded in order), bundled fonts. |
 | `Resources/` | App and menu bar icons. |
-| `scripts/` | Build, test, release, icon generator, release signing key tool. |
+| `scripts/` | Build, test, UI check, release, SDK choice, icon generator, release signing key tool. |
 
 ## Conventions
 
-- Every write the user makes is read back from the speaker before the UI says "applied".
+- Every setting the user changes is read back from the speaker before the UI says "applied". A command with
+  nothing to read back (next or previous track) says "sent".
 - Left is shown on the left and right on the right, whatever order the speakers were added in.
 - No third-party dependencies, no web fonts or scripts from the internet; the fonts are bundled (SIL OFL).
 - User-visible changes get an entry in `CHANGELOG.md`; the app shows it in Settings › About.

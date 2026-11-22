@@ -22,14 +22,14 @@ function statusWord(st){
 }
 
 class Speaker {
-  constructor(base, via){ this.base = base; this.ip = base.split('/')[0]; this.via = via || (base.includes('/proxy/')? base.split('/')[0] : null); this.serial = base.includes('/proxy/')? base.split('/').pop() : null;
+  constructor(base){ this.base = base; this.ip = base.split('/')[0]; this.via = base.includes('/proxy/')? base.split('/')[0] : null; this.serial = base.includes('/proxy/')? base.split('/').pop() : null;
     if(!this.serial) this.serial = serials.get()[base] || null;
-    this.name = this.via? `s/n ${this.serial}` : this.ip; this.d = {}; this.state = null; this.modes = []; this.active = null; this.ws = null; this.tab = 'sound';
+    this.name = this.via? `s/n ${this.serial}` : this.ip; this.d = {}; this.state = null; this.modes = []; this.active = null; this.ws = null;
     this.online = null; this.lastCheck = null; this.lastOnline = null; this.loaded = false; this.assoc = null;
     this.el = this.render(); $('#grid').appendChild(this.el); scheduleAlign(); }
 
   render(){
-    const el = document.createElement('section'); this.el = el; el.className = 'win card'; el.dataset.base = this.base; el.dataset.win = 'spk:' + this.base; el.dataset.state = 'open';
+    const el = document.createElement('section'); this.el = el; el.className = 'win card'; el.dataset.win = 'spk:' + this.base; el.dataset.state = 'open';
     el.innerHTML = `
       <div class="win-bar">
         <span class="dot"></span><span class="side-mark" title="Physical side, derived from the stereo pair channels or from “Left”/“Right” in the name. Cards are placed left → right accordingly."></span>
@@ -41,12 +41,12 @@ class Speaker {
         <span class="win-tools">${WB_MIN}${WB_CLOSE}</span>
       </div>
       <div class="win-body"><div class="win-inner"><div class="win-pad">
-      <div class="sub cardsub"><span class="si ip">${esc(this.via? this.serial+' via '+this.via : this.ip)}</span><span class="src"><span class="si">—</span><span class="si">—</span></span><span class="si nw"><span class="hstat"></span><button class="sm ghost xs" data-a="reload" title="Reload everything from the speaker">⟳</button><button class="sm ghost xs" data-a="remove" data-quick title="Forget this speaker: removes the card and its IP from the saved list. The speaker itself is not touched.">Forget</button></span></div>
+      <div class="sub cardsub"><span class="si">${esc(this.via? this.serial+' via '+this.via : this.ip)}</span><span class="src"><span class="si">—</span><span class="si">—</span></span><span class="si nw"><span class="hstat"></span><button class="sm ghost xs" data-a="reload" title="Reload everything from the speaker">⟳</button><button class="sm ghost xs" data-a="remove" data-quick title="Forget this speaker: removes the card and its IP from the saved list. The speaker itself is not touched.">Forget</button></span></div>
       <div class="lastchg" data-v="lastchg">no changes yet</div>
       <div class="tabs">${['sound:Sound','modes:Modes','pair:Pairing','beolink:Beolink','play:Player','remote:Remote','sys:System','raw:Raw'].map(t=>{const [k,n]=t.split(':');return `<button data-tab="${k}"${k==='sound'?' class="on"':''}>${n}</button>`}).join('')}</div>
 
       <div class="sec on" data-sec="sound">
-        <div class="row"><label>Volume</label><input type="range" min="0" max="100" data-k="volume"><span class="val" data-v="volume">–</span><button class="sm ghost" data-a="mute">mute</button><span class="st" data-st="volume"></span></div>
+        <div class="row"><label>Volume</label><input type="range" min="0" max="100" data-k="volume"><span class="val" data-v="volume">–</span><button class="sm ghost" data-a="mute">Mute</button><span class="st" data-st="volume"></span></div>
         <div class="row"><label>Bass</label><input type="range" min="-6" max="6" data-k="bass"><span class="val" data-v="bass">–</span><span class="st" data-st="bass"></span></div>
         <div class="row"><label>Treble</label><input type="range" min="-6" max="6" data-k="treble"><span class="val" data-v="treble">–</span><span class="st" data-st="treble"></span></div>
         <div class="row"><span class="grp">${L('Directivity',TIP.directivity)}<span class="seg"><button data-dir="narrow">narrow</button><button data-dir="wide">wide</button></span><span class="st" data-st="directivity"></span></span>
@@ -61,7 +61,7 @@ class Speaker {
         <div class="row"><span class="grp">${L('Ambience',TIP.ambience)}<input type="number" step="0.1" data-adj="ambience" style="width:68px"></span><span class="grp">${L('Balance',TIP.balance)}<input type="number" step="0.1" data-adj="balance" placeholder="–" title="Not reported by this speaker" style="width:68px"></span><span class="grp">${L('Fader',TIP.fader)}<input type="number" step="0.1" data-adj="fader" placeholder="–" title="Not reported by this speaker" style="width:68px"></span><span class="grp">${L('Beamforming',TIP.beamforming)}<input type="number" step="1" data-adj="advancedBeamforming" style="width:68px"></span></div>
         <div class="row"><span class="grp">${L('Compression',TIP.compression)}<select data-adj="compression"><option value="false">off</option><option value="medium">medium</option><option value="maximum">maximum</option></select><button class="sm" data-a="adj-apply" title="Apply ambience, balance, fader, beamforming and compression. ${esc(TIP.exp)}">Apply</button></span><span class="st" data-st="adj"></span></div>   <!-- the four numeric adjustments share a row; the select, Apply and its badge stay on one line in a 430 px row -->
         <h4 title="${esc(TIP.rc)}">Room Compensation</h4>
-        <div class="kv"><span>status</span><b data-v="rc">–</b><span>last run</span><b data-v="rcrun">–</b><span>result</span><b data-v="rcres">–</b><span title="Correction algorithm version / number of filter coefficient sets the speaker holds; 0 / 0 = no usable measurement">algorithm / coefficients</span><b data-v="rcv">–</b><span title="Where the measurement placed the speaker: free = away from walls, nearWall = close to a wall">placement</span><b data-v="rcp">–</b><span title="${esc(TIP.rcmode)}">in active mode</span><b data-v="rcmode">–</b></div>
+        <div class="kv"><span>Status</span><b data-v="rc">–</b><span>Last run</span><b data-v="rcrun">–</b><span>Result</span><b data-v="rcres">–</b><span title="Correction algorithm version / number of filter coefficient sets the speaker holds; 0 / 0 = no usable measurement">Algorithm / coefficients</span><b data-v="rcv">–</b><span title="Where the measurement placed the speaker: free = away from walls, nearWall = close to a wall">Placement</span><b data-v="rcp">–</b><span title="${esc(TIP.rcmode)}">In active mode</span><b data-v="rcmode">–</b></div>
         <div class="row"><button class="sm olive" data-a="rc-run" title="${esc(TIP.rc)} The microphone must be on. Takes about a minute.">Run calibration</button><span class="st" data-st="rc"></span>
           <span class="grp"><span class="seg" title="${esc(TIP.rcmode)}"><button data-rcm="on">correction on</button><button data-rcm="off">bypass</button></span><span class="st" data-st="rcm"></span></span>
           <span class="sub" data-v="rcnote" style="margin:0;color:var(--err);font-weight:600;display:none"></span></div>
@@ -69,7 +69,7 @@ class Speaker {
         <div class="sub" style="margin:0 0 6px">The correction (measured room response → filter) is computed inside the speaker; the API has no route to type gains in by hand. What you control: run the measurement, and switch the correction on or off per listening mode — here for the active mode, or per mode in the editor on the Modes tab.</div>
         <div class="kv"><span>Power</span><b data-v="power">–</b><span>Track</span><b data-v="track">–</b><span>Microphone</span><b data-v="mic">–</b></div>
         <div class="row"><button class="sm olive" data-cmd="play">▶</button><button class="sm olive" data-cmd="pause">❚❚</button><button class="sm olive" data-cmd="prev">⏮</button><button class="sm olive" data-cmd="skip">⏭</button><span class="st" data-st="play"></span>
-          <button class="sm ghost" data-a="standby" title="${esc(TIP.standby)}">Standby</button></div>
+          <button class="sm ghost" data-a="standby" title="${esc(TIP.standby)}">Standby</button><span class="st" data-st="standby"></span></div>
       </div>
 
       <div class="sec" data-sec="modes">
@@ -86,14 +86,14 @@ class Speaker {
       </div>
 
       <div class="sec" data-sec="pair">
-        <div class="kv"><span title="${esc(TIP.speakerlink)}">speakerlink</span><b data-v="sl">–</b><span>this speaker</span><b data-v="slrole">–</b><span>association</span><b data-v="assoc">–</b><span>secondaries</span><b data-v="slsec">–</b></div>
+        <div class="kv"><span title="${esc(TIP.speakerlink)}">Speakerlink</span><b data-v="sl">–</b><span>This speaker</span><b data-v="slrole">–</b><span>Association</span><b data-v="assoc">–</b><span>Secondaries</span><b data-v="slsec">–</b></div>
         <div class="row"><button class="sm" data-a="wiz-here">Pair with another speaker…</button><button class="sm danger" data-a="unpair" title="POST speakerlink/association {type: standalone}: dissolves the stereo pair; the secondary returns to the home Wi-Fi within seconds.">Unpair</button><span class="st" data-st="pair"></span></div>
         <pre class="out" data-out="pair"></pre>
       </div>
 
       <div class="sec" data-sec="beolink">
         <div class="row"><label>Peers</label><span class="peers chips"></span><span class="st" data-st="peers"></span></div>
-        <div class="row"><button class="sm ghost" data-a="bl-leave">leave session</button><button class="sm danger" data-a="bl-allstandby" title="Broadcast standby to every Beolink device on the network">all Beolink to standby</button></div>
+        <div class="row"><button class="sm ghost" data-a="bl-leave">Leave session</button><button class="sm danger" data-a="bl-allstandby" title="Broadcast standby to every Beolink device on the network">All Beolink to standby</button></div>
         <h4>Beolink settings</h4>
         <div class="row"><span class="grp">${L('Transport',TIP.transport)}<select data-bl="audioTransport"><option>auto</option><option>v1</option><option>v2</option></select></span>
           <span class="grp">${L('PTP mode',TIP.ptp)}<input type="text" data-bl="ptpMode" style="width:140px"></span>
@@ -114,7 +114,7 @@ class Speaker {
         <div class="row"><input type="text" data-tts="text" placeholder="text to speak on this speaker" style="flex:1;min-width:160px"><select data-tts="voice" title="macOS voice that renders the words on this Mac"></select><input type="number" data-tts="vol" placeholder="vol" min="0" max="100" style="width:64px" title="Overlay volume 0–100; empty = current volume"><button class="sm" data-a="tts">Speak</button><span class="st" data-st="tts"></span></div>
         <div class="row"><select data-ovsel title="Test sounds served from this Mac"><option value="">test sound…</option></select><input type="text" data-ovuri placeholder="or a direct http(s) link to an mp3/wav/flac" style="flex:1;min-width:160px"><input type="number" data-ov="vol" placeholder="vol" min="0" max="100" style="width:64px" title="Overlay volume 0–100; empty = current volume"><button class="sm" data-a="ov-uri">Play over</button><span class="st" data-st="ov"></span></div>
         <h4 data-tip="${esc(TIP.bt)}">Bluetooth</h4>
-        <div class="kv"><span>status</span><b data-v="btstat">–</b><span>pairing mode</span><b data-v="btpair">–</b><span>paired devices</span><b data-v="btcount">–</b></div>
+        <div class="kv"><span>Status</span><b data-v="btstat">–</b><span>Pairing mode</span><b data-v="btpair">–</b><span>Paired devices</span><b data-v="btcount">–</b></div>
         <div class="row"><span class="chips btlist"></span><span class="st" data-st="bt"></span></div>
         <div class="sub" style="margin:2px 0 0">To pair a new phone or computer: touch the top plate so the controls light up, then hold the Bluetooth symbol until its light flashes blue — the speaker is discoverable for about a minute. The API has no route for this; the panel reports the pairing state live when the speaker announces it.</div>
       </div>
@@ -146,16 +146,16 @@ class Speaker {
       </div>
       </div></div></div>`;
 
-    $$('[data-tab]', el).forEach(b => b.onclick = () => { this.tab = b.dataset.tab; $$('[data-tab]', el).forEach(x => x.classList.toggle('on', x===b)); $$('.sec', el).forEach(s => s.classList.toggle('on', s.dataset.sec===b.dataset.tab)); UI.set('spk:'+this.base, { tab: b.dataset.tab }); scheduleAlign(); });
+    $$('[data-tab]', el).forEach(b => b.onclick = () => { $$('[data-tab]', el).forEach(x => x.classList.toggle('on', x===b)); $$('.sec', el).forEach(s => s.classList.toggle('on', s.dataset.sec===b.dataset.tab)); UI.set('spk:'+this.base, { tab: b.dataset.tab }); scheduleAlign(); });
     $$('input[type=range]', el).forEach(r => { r.addEventListener('input', () => $(`[data-v="${r.dataset.k}"]`, el).textContent = fmt(r.dataset.k, +r.value)); r.addEventListener('change', () => this.set(r.dataset.k, +r.value, true)); });
     $$('[data-dir]', el).forEach(b => b.onclick = () => this.set('directivity', b.dataset.dir, true));
     $$('[data-loud]', el).forEach(b => b.onclick = () => this.set('loudness', b.dataset.loud==='true', true));
     $$('[data-fade]', el).forEach(b => b.onclick = () => this.set('fadein', b.dataset.fade==='true', true));
-    $$('[data-cmd]', el).forEach(b => b.onclick = () => { const c = b.dataset.cmd; const exp = { play:'started', pause:'paused', stop:'stopped' }[c];
+    $$('[data-cmd]', el).forEach(b => b.onclick = () => { const c = b.dataset.cmd; const exp = { play:'started', pause:'paused' }[c];
       this.apply({ key:'play', label:c, method:'POST', path:`playback/command/${c}`, expected:exp, verifyMs:[800,2000,4000], read: exp? () => this.readState(st => st.playback?.state?.value) : undefined }); });
     const A = (name, fn) => { const b = $(`[data-a="${name}"]`, el); if(b) b.onclick = fn; };
     A('mute', () => { const m = !(this.state?.volume?.muted?.muted); this.apply({ key:'volume', label:'mute', method:'PUT', path:'sound/volume/mute', body:{muted:m}, expected:m, read: () => this.readState(st => !!st.volume?.muted?.muted) }); });
-    A('standby', () => this.apply({ key:'power', label:'standby', method:'PUT', path:'state/standby', expected:true, read: () => this.readState(st => /standby/i.test(st.powerState?.value||'')) }));
+    A('standby', () => this.apply({ key:'standby', label:'standby', method:'PUT', path:'state/standby', expected:true, read: () => this.readState(st => /standby/i.test(st.powerState?.value||'')) }));
     A('reload', () => this.load());
     $$('[data-a="remove"]', el).forEach(b => b.onclick = () => { if(confirm(`${this.name}: forget this speaker? The card is removed and the IP leaves the saved list.`)) removeSpeaker(this.base); });
     A('tt-apply', () => this.setTone(+$('[data-tt="x"]', el).value || 0, +$('[data-tt="y"]', el).value || 0, true));
@@ -177,8 +177,8 @@ class Speaker {
     A('bl-allstandby', () => { if(confirm('Send every Beolink device to standby?')) this.apply({ key:'peers', label:'all standby', method:'POST', path:'beolink/allstandby', expected:true, verifyMs:[2000,5000], read: () => this.readState(st => /standby/i.test(st.powerState?.value||'')) }).then(refreshAll); });
     A('bl-apply', async () => { const want = { audioTransport: $('[data-bl="audioTransport"]', el).value, ptpMode: $('[data-bl="ptpMode"]', el).value, allowJoiningPausedExperience: $('[data-bl="allowJoiningPausedExperience"]', el).checked, enableRetransmissions: $('[data-bl="enableRetransmissions"]', el).checked };
       const ok = await this.apply({ key:'bl', label:'beolink settings', method:'PUT', path:'beolink/settings', body:want, expected:want, read: () => this.readD('beolink/settings', v => ({ audioTransport:v.audioTransport, ptpMode:v.ptpMode, allowJoiningPausedExperience:v.allowJoiningPausedExperience, enableRetransmissions:v.enableRetransmissions })) });
-      const w = +$('[data-bl="wiredMs"]', el).value, wl = +$('[data-bl="wirelessMs"]', el).value;
-      if(ok && w && wl) await this.apply({ key:'bl', label:'beolink latency', method:'PUT', path:'beolink/latency', body:{wiredMs:w, wirelessMs:wl}, expected:{wiredMs:w, wirelessMs:wl}, read: () => this.readD('beolink/latency', v => ({wiredMs:v.wiredMs, wirelessMs:v.wirelessMs})) }); });
+      const w = numIn($('[data-bl="wiredMs"]', el)), wl = numIn($('[data-bl="wirelessMs"]', el));
+      if(ok && w!==null && wl!==null) await this.apply({ key:'bl', label:'beolink latency', method:'PUT', path:'beolink/latency', body:{wiredMs:w, wirelessMs:wl}, expected:{wiredMs:w, wirelessMs:wl}, read: () => this.readD('beolink/latency', v => ({wiredMs:v.wiredMs, wirelessMs:v.wirelessMs})) }); });
     A('q-apply', () => { const want = { shuffle: $('[data-q="shuffle"]', el).checked, gapless: $('[data-q="gapless"]', el).checked, consume: $('[data-q="consume"]', el).checked, repeat: $('[data-q="repeat"]', el).value };
       this.apply({ key:'queue', label:'queue settings', method:'PUT', path:'playback/queue/settings', body:want, expected:want, read: () => this.readD('playback/queue/settings', v => ({shuffle:!!v.shuffle, gapless:!!v.gapless, consume:!!v.consume, repeat:v.repeat})) }); });
     A('seek', () => { const s = numIn($('[data-seek]', el)); if(s===null || s < 0){ this.st('uri', 'fail', 'enter a position in seconds'); return; } this.apply({ key:'uri', label:'seek', method:'PUT', path:`playback/seek?position_ms=${Math.round(s*1000)}` }); });
@@ -218,6 +218,7 @@ class Speaker {
   async check(){
     const t = new Date(); let ok = false;
     try { const st = await api(this.base, 'GET', 'state', undefined, 3000); ok = true; this.state = st; } catch { ok = false; }
+    if(!isCurrent(this)) return;   // forgotten while the request was in flight
     const was = this.online; this.online = ok; this.lastCheck = t; if(ok) this.lastOnline = t;
     this.paintHealth();
     // window auto-state: a card that is offline on its very first check (and has no stored state) minimises itself; it opens again the first time it is online while still marked auto
@@ -287,16 +288,16 @@ class Speaker {
     const body = { uri:{ location:url } }; if(vol!==undefined && !Number.isNaN(vol)) body.volumeAbsolute = vol;
     const ours = !!(INFO.media_base && url.startsWith(INFO.media_base + '/')); const file = ours? url.slice(INFO.media_base.length + 1) : null; const t0 = Date.now() - 1000;
     return this.apply({ key, label, method:'POST', path:'overlay/play', body, timeoutMs:30000, expected: ours? 'fetched' : undefined, okText: ours? 'fetched by speaker' : undefined, verifyMs:[1200, 3000, 6000, 10000, 16000],
-      read: ours? async () => { const d = await (await fetch(`/media/recent?since=${t0}`)).json(); return (d.items||[]).some(x => x.path.endsWith('/'+file) && x.status < 400)? 'fetched' : `accepted, but the speaker has not fetched ${file} (media port ${INFO.media_base} reachable from it?)`; } : undefined });
+      read: ours? async () => { const d = await (await fetch(`/media/recent?since=${t0}`)).json(); return (d.items||[]).some(x => x.path.endsWith('/'+file) && x.status < 400)? 'fetched' : `accepted, but the speaker has not fetched ${file} (is the test-sound listener ${INFO.media_base} reachable from it?)`; } : undefined });
   }
   // room compensation on/off for the active listening mode: PUT the mode back with roomCompensation = [@internal] / [], re-activate it so it takes effect,
   // read the stored value back. (sound/features keeps reporting [@internal] whatever the mode says — it lists the correction data set, not the mode's choice.)
   async setRcMode(on){
     const m = this.modes.find(x => x.id===this.active); if(!m){ this.st('rcm', 'fail', 'failed', 'No active listening mode to edit.'); return false; }
     const body = { name:m.name, role:m.role, features:{ ...(m.features||{}), roomCompensation:{ value: on? ['@internal'] : [] } }, triggers:m.triggers||[] };
-    const ok = await this.apply({ key:'rcm', label:`room compensation ${on? 'on' : 'bypassed'} in mode ${m.name}`, method:'PUT', path:`sound/listening-modes/${m.id}`, body, expected: on? '@internal' : 'off', okText:'stored in the mode', verifyMs:[800, 2000, 4000, 7000],
+    const ok = await this.apply({ key:'rcm', label:`room compensation ${on? 'on' : 'bypassed'} in mode ${m.name}`, method:'PUT', path:`sound/listening-modes/${encodeURIComponent(m.id)}`, body, expected: on? '@internal' : 'off', okText:'stored in the mode', verifyMs:[800, 2000, 4000, 7000],
       read: async () => { const list = await this.readD('sound/listening-modes'); this.modes = list; const v = list.find(x => x.id===m.id)?.features?.roomCompensation?.value; return Array.isArray(v)? (v.length? v.join(',') : 'off') : 'not stored'; } });
-    if(ok){ try { await this.call('POST', `sound/listening-modes/${m.id}/activate`); this.st('rcm', 'ok', `stored and re-activated ${hms()}`, `The mode was written with roomCompensation = ${on? '[@internal]' : '[]'} and activated again so the change is in effect.`); } catch(e){ this.st('rcm', 'fail', 'stored, re-activation failed', e.message); } }
+    if(ok){ try { await this.call('POST', `sound/listening-modes/${encodeURIComponent(m.id)}/activate`); this.st('rcm', 'ok', `stored and re-activated ${hms()}`, `The mode was written with roomCompensation = ${on? '[@internal]' : '[]'} and activated again so the change is in effect.`); } catch(e){ this.st('rcm', 'fail', 'stored, re-activation failed', e.message); } }
     return ok;
   }
   rename(n){ return this.apply({ key:'name', label:'name', method:'PUT', path:'product/info/friendlyname', body:{friendlyName:n}, expected:n, verifyMs:[1000,3000,6000], read: async () => { const me = await api(this.base,'GET','beolink/self', undefined, 6000); this.name = me.friendlyName || this.name; $('.name', this.el).textContent = this.name; return me.friendlyName; } }); }
@@ -341,7 +342,7 @@ class Speaker {
     const p = $('[data-m="preset"]', el).value; if(p!=='') body.triggers.push({ powerLinkPreset:+p });
     const m0 = this.modes.find(x => String(x.id)===id), rcv = $('[data-m="rc"]', el).value; if(rcv) body.features.roomCompensation = { value: rcv==='on'? ['@internal'] : [] }; else if(m0?.features?.roomCompensation) body.features.roomCompensation = m0.features.roomCompensation;
     if(!confirm(`${this.name}: ${id? 'update mode '+id : 'create mode'} ${j(body)}?`)) return;
-    await this.apply({ key:'modesave', label: id? `mode ${id} update` : 'mode create', method: id? 'PUT':'POST', path: id? `sound/listening-modes/${id}` : 'sound/listening-modes', body, expected:{ name, dir: body.features.directivity.value, x: body.features.toneTouch.x.value, y: body.features.toneTouch.y.value }, tolerance:0.011,
+    await this.apply({ key:'modesave', label: id? `mode ${id} update` : 'mode create', method: id? 'PUT':'POST', path: id? `sound/listening-modes/${encodeURIComponent(id)}` : 'sound/listening-modes', body, expected:{ name, dir: body.features.directivity.value, x: body.features.toneTouch.x.value, y: body.features.toneTouch.y.value }, tolerance:0.011,
       read: () => this.readD('sound/listening-modes', list => { this.modes = list; const m = list.find(x => id? String(x.id)===id : x.name===name); return m? { name:m.name, dir:m.features?.directivity?.value, x:+m.features?.toneTouch?.x?.value, y:+m.features?.toneTouch?.y?.value } : 'not in list'; }) });
   }
 
@@ -351,22 +352,22 @@ class Speaker {
     try {
     const G = p => api(this.base,'GET',p, undefined, 10000).catch(e => { log(`${this.base}: ${e.message}`,'w'); return undefined; });
     try { const me = await api(this.base,'GET','beolink/self', undefined, 6000); this.name = me.friendlyName || this.name; this.jid = me.jid; this.serial = me.jid?.split('@')[0].split('.')[2] || this.serial; if(!this.via && this.serial) serials.set(this.base, this.serial); }
-    catch(e){ if(gen!==RESET_GEN) return; $('.dot', this.el).className = 'dot err'; log(`${this.base}: ${e.message}`, 'e'); return; }
+    catch(e){ if(gen!==RESET_GEN || !isCurrent(this)) return; $('.dot', this.el).className = 'dot err'; log(`${this.base}: ${e.message}`, 'e'); return; }
     const keys = ['state','sound/features','sound/listening-modes','sound/listening-modes/active','beolink/peers','beolink/listeners','speakerlink/status','speakerlink/secondaries','speakerlink/association','beolink/settings','beolink/latency',
       'playback/sources','setup/presets','scenes','remote/keys','remote','product/info','network','softwareupdate','softwareupdate/settings','proximity/settings','powerlink/settings','powerlink/status','sound/volume/settings','playback/queue/settings','setup/bluetooth/devices','setup/remotes','alarms','timers','state/microphones','setup/mode'];
-    const vals = await Promise.all(keys.map(G)); if(gen!==RESET_GEN) return;   // aborted by Reset: keep the old data, the next check() reloads
+    const vals = await Promise.all(keys.map(G)); if(gen!==RESET_GEN || !isCurrent(this)) return;   // aborted by Reset: keep the old data, the next check() reloads. Forgotten meanwhile: write nothing back
     keys.forEach((k,i) => this.d[k] = vals[i]);
     this.state = this.d['state'] || this.state; this.modes = this.d['sound/listening-modes'] || []; this.active = this.d['sound/listening-modes/active']?.id ?? null; this.assoc = this.d['speakerlink/association'] || null; this.loaded = true;
     this.paint(); this.paintStatic(); if(!this.via) this.connectWs(); log(`${this.name} [${this.base}]: loaded`); this.discoverSecondaries(); suggestPairing();
     } finally { this.loading = false; }
   }
   async refetch(){
-    if(this.online===false) return;
+    if(this.online===false || !isCurrent(this)) return;
     if(this.refetching){ this.refetchAgain = true; return; }   // a burst of WebSocket events collapses into one refetch plus one follow-up
     this.refetching = true; try {
     const G = p => api(this.base,'GET',p, undefined, 8000).catch(()=>undefined);
     const keys = ['state','sound/features','sound/listening-modes','sound/listening-modes/active','beolink/peers','beolink/listeners','speakerlink/status','speakerlink/secondaries','speakerlink/association','beolink/settings','beolink/latency','softwareupdate','proximity/settings','powerlink/settings','powerlink/status','sound/volume/settings','playback/queue/settings','state/microphones','setup/bluetooth/devices'];
-    const vals = await Promise.all(keys.map(G)); keys.forEach((k,i) => { if(vals[i]!==undefined) this.d[k] = vals[i]; });
+    const vals = await Promise.all(keys.map(G)); if(!isCurrent(this)) return; keys.forEach((k,i) => { if(vals[i]!==undefined) this.d[k] = vals[i]; });
     if(this.d.state) this.state = this.d.state; this.modes = this.d['sound/listening-modes'] || this.modes; this.active = this.d['sound/listening-modes/active']?.id ?? this.active; this.assoc = this.d['speakerlink/association'] || this.assoc; this.paint(); this.discoverSecondaries(); suggestPairing();
     } finally { this.refetching = false; if(this.refetchAgain){ this.refetchAgain = false; this.refetch(); } }
   }
@@ -407,7 +408,7 @@ class Speaker {
       case 'WebSocketEventPlaybackProgress': (st.playback ||= {}).progress = data; return;
       case 'WebSocketEventSourceChange': st.source = data; break;
       case 'WebSocketEventActiveListeningMode': this.active = data?.id ?? null; break;
-      case 'WebSocketEventRole': this.role = data?.value; break;
+      case 'WebSocketEventRole': break;   // the role itself is read from speakerlink/status
       case 'WebSocketEventRoomCompensationState': case 'WebSocketEventRoomCompensationCurrentMeasurementEvent': log(`${this.name}: ${short} ${j(data).slice(0,160)}`,'w'); setTimeout(()=>this.refetch(), 1500); return;
       case 'WebSocketEventBeolinkExperiencesResult': case 'WebSocketEventBeolinkJoinResult': case 'WebSocketEventSpeakerGroupChanged': case 'WebSocketEventSpeakerLinkStatusChanged': case 'WebSocketEventActiveSpeakerGroup': log(`${this.name}: ${short} ${j(data).slice(0,120)}`,'w'); setTimeout(()=>refreshAll(), 1500); return;
       case 'WebSocketEventButton': case 'WebSocketEventBeoRemoteButton': log(`${this.name}: ${short} ${j(data)}`, 'ws'); return;
@@ -439,14 +440,14 @@ class Speaker {
     if(tt){ this.drawPad(+tt.x||0, +tt.y||0); if(document.activeElement!==$('[data-tt="x"]', el) && document.activeElement!==$('[data-tt="y"]', el)) { $('[data-tt="x"]', el).value = (+tt.x||0).toFixed(2); $('[data-tt="y"]', el).value = (+tt.y||0).toFixed(2); } }   // the speaker reports floats like 0.4000000059604645
     // chips (.modes, .peers, .sources) are rebuilt only when their content key changes: a hovered chip (tooltip, half-click) survives the 5 s paint and WebSocket events; the active mark is toggled in place
     { const note = $('[data-v="modenote"]', el), r = roleOf(this); if(note){
-      if(r==='secondary'){ note.hidden = false; note.innerHTML = 'Secondary of the stereo pair: it follows the primary’s mode through PowerLink presets — the primary’s mode with preset <i>n</i> activates the mode here whose trigger is PL <i>n</i>. Keep this list identical to the primary’s with <b>Sync to secondary</b> in the Stereo pair window; a mode that exists only on the primary leaves this speaker on its previous mode.'; }
-      else if(r==='primary'){ note.hidden = false; note.textContent = 'Primary of the stereo pair: these are the pair’s modes. The secondary follows through PowerLink presets (see the Stereo pair window).'; }
+      if(r==='secondary'){ note.hidden = false; note.innerHTML = 'Secondary of the stereo pair: it follows the primary’s mode through Powerlink presets — the primary’s mode with preset <i>n</i> activates the mode here whose trigger is PL <i>n</i>. Keep this list identical to the primary’s with <b>Sync to secondary</b> in the Stereo pair window; a mode that exists only on the primary leaves this speaker on its previous mode.'; }
+      else if(r==='primary'){ note.hidden = false; note.textContent = 'Primary of the stereo pair: these are the pair’s modes. The secondary follows through Powerlink presets (see the Stereo pair window).'; }
       else note.hidden = true; } }
     const mBox = $('.modes', el), mck = this.modes.map(m => `${m.id}|${m.name}|${m.role}|${m.features?.directivity?.value}|${m.features?.toneTouch?.x?.value}|${m.features?.toneTouch?.y?.value}|${m.origin}`).join(';');
     if(mck!==this.modeChipsKey){ this.modeChipsKey = mck; mBox.innerHTML = '';
       for(const m of this.modes){ const b = document.createElement('button'); b.className = 'sm ghost'; b.dataset.mid = m.id; b.textContent = `${m.name} (${m.id})`;
         b.title = `role ${m.role} · directivity ${m.features?.directivity?.value ?? '?'} · Beosonic (${m.features?.toneTouch?.x?.value ?? '?'}, ${m.features?.toneTouch?.y?.value ?? '?'}) · ${m.origin}`;
-        b.onclick = () => this.apply({ key:'mode', label:`mode ${m.name}`, method:'POST', path:`sound/listening-modes/${m.id}/activate`, expected:m.id, read: () => this.readD('sound/listening-modes/active', v => { this.active = v?.id ?? null; return v?.id; }) }); mBox.appendChild(b); } }
+        b.onclick = () => this.apply({ key:'mode', label:`mode ${m.name}`, method:'POST', path:`sound/listening-modes/${encodeURIComponent(m.id)}/activate`, expected:m.id, read: () => this.readD('sound/listening-modes/active', v => { this.active = v?.id ?? null; return v?.id; }) }); mBox.appendChild(b); } }
     $$('[data-mid]', mBox).forEach(b => b.classList.toggle('on', b.dataset.mid===String(this.active)));
     const msel = $('[data-m="id"]', el), mk = this.modes.map(m => `${m.id}|${m.name}|${m.role}`).join(';');
     if(mk!==this.modesKey){ this.modesKey = mk; const cur = msel.value; msel.innerHTML = '<option value="">— new —</option>' + this.modes.map(m => `<option value="${esc(m.id)}">${esc(m.name)} (${esc(m.id)}, ${esc(m.role)})</option>`).join(''); msel.value = cur; }   // an open dropdown is not closed by every paint
@@ -481,7 +482,7 @@ class Speaker {
     if(btKey !== this.btKey){ this.btKey = btKey; btBox.innerHTML = ''; if(!btd.length) btBox.textContent = 'no paired devices';
       for(const x of btd){ const wrap = document.createElement('span'); wrap.className = 'grp'; const b = document.createElement('button'); b.className = 'sm ghost' + (x.connected? ' on':''); b.textContent = (x.connected? '● ':'') + x.name; b.dataset.tip = `${x.address} · ${x.connected? 'connected' : 'paired, not connected'}`;
         const f = document.createElement('button'); f.className = 'sm danger xs'; f.textContent = 'Forget'; f.dataset.tip = 'Remove this device from the speaker’s Bluetooth pairing list; it will have to pair again';
-        f.onclick = () => { if(confirm(`${this.name}: forget Bluetooth device “${x.name}” (${x.address})?`)) this.apply({ key:'bt', label:`forget BT ${x.name}`, method:'DELETE', path:`setup/bluetooth/devices/${x.address}`, expected:false, verifyMs:[800,2000,4000], read: () => this.readD('setup/bluetooth/devices', v => (v.items||[]).some(y => y.address===x.address)) }); };
+        f.onclick = () => { if(confirm(`${this.name}: forget Bluetooth device “${x.name}” (${x.address})?`)) this.apply({ key:'bt', label:`forget BT ${x.name}`, method:'DELETE', path:`setup/bluetooth/devices/${encodeURIComponent(x.address)}`, expected:false, verifyMs:[800,2000,4000], read: () => this.readD('setup/bluetooth/devices', v => (v.items||[]).some(y => y.address===x.address)) }); };
         wrap.append(b, f); btBox.appendChild(wrap); } }
     const sl = d['speakerlink/status']; if(sl){ $('[data-v="sl"]', el).textContent = `${sl.type} · ${sl.speakers?.length||0} secondaries`; const r = sl.roleInfo||{}; $('[data-v="slrole"]', el).textContent = `${r.role}${r.desired && r.desired!==r.role? ' (desired '+r.desired+')':''} · channel ${r.channel}${r.primary?' · primary '+r.primary:''}${r.clockSync?' · clock '+r.clockSync:''}`; }
     $('[data-v="assoc"]', el).textContent = a? (a.type==='standalone'? 'standalone' : `${a.type} “${a.name||''}” · primary ${a.primary?.channel||'?'} (${a.primary?.name||''}) · secondary ${a.secondary?.channel||'?'} s/n ${a.secondary?.serialNumber||'?'}`) : '–';
@@ -510,7 +511,7 @@ class Speaker {
     orderCards(); scheduleAlign();
   }
   serialMatches(a){ return a?.secondary?.serialNumber && this.serial && String(a.secondary.serialNumber)===String(this.serial); }
-  swuLine(){ const s = this.d.softwareupdate; return s? `${s.softwareVersion} · ${s.state?.value} · checked ${String(s.lastCheck||'').replace('T',' ').slice(0,16)}\u00a0UTC` : '–'; }   // non-breaking: "UTC" never wraps alone
+  swuLine(){ const s = this.d.softwareupdate; return s? `${s.softwareVersion||'?'} · ${s.state?.value||'?'}${s.lastCheck? ` · checked ${String(s.lastCheck).replace('T',' ').slice(0,16)}\u00a0UTC` : ''}` : '–'; }   // non-breaking: "UTC" never wraps alone
   paintStatic(){
     const el = this.el, d = this.d;
     fillMediaSelects(el);
@@ -518,7 +519,7 @@ class Speaker {
     const pBox = $('.presets', el); pBox.innerHTML = '';
     for(const [k,p] of Object.entries(presets)){ const b = document.createElement('button'); b.className = 'sm ghost'; b.dataset.pn = k; const title = pTitle(p), empty = !p.content?.contentUri; b.textContent = `${k} · ${title}`; b.disabled = empty;
       b.dataset.tip = empty? `Preset ${k} is empty — assign it in the Bang & Olufsen app` : `${p.content.contentUri} · ${p.content.source?.value||''} — the chip lights up while this is what plays`;
-      b.onclick = () => this.apply({ key:'preset', label:`preset ${k} (${title})`, method:'POST', path:`playback/preset/${k}/trigger`, expected:`playing ${title}`, verifyMs:[2000,5000,9000,15000], read: () => this.readState(st => presetPlaying(st, p)? `playing ${title}` : nowText(st)) }); pBox.appendChild(b); }
+      b.onclick = () => this.apply({ key:'preset', label:`preset ${k} (${title})`, method:'POST', path:`playback/preset/${encodeURIComponent(k)}/trigger`, expected:`playing ${title}`, verifyMs:[2000,5000,9000,15000], read: () => this.readState(st => presetPlaying(st, p)? `playing ${title}` : nowText(st)) }); pBox.appendChild(b); }
     if(!pBox.childElementCount) pBox.textContent = 'none';
     const scBox = $('.scenes', el); scBox.innerHTML = '';
     const srcNames = Object.fromEntries((d['playback/sources']?.items||[]).map(s => [s.id, s.name]));
@@ -529,7 +530,7 @@ class Speaker {
     for(const [id,s,cap] of sceneEntries){ const b = document.createElement('button'); b.className = 'sm ghost' + (s.classification==='system'? ' sys' : ''); const acts = (s.actionList||[]).map(action).join(', '); b.textContent = cap;
       const pa = (s.actionList||[]).find(a => a.type==='sourcePreset'), [pn, pp] = pa? presetOf(pa) : [null, null]; if(pn) b.dataset.pn = pn; const emptyP = !!pa && !pp?.content?.contentUri; b.disabled = emptyP;
       b.dataset.tip = `${s.classification==='system'? 'built-in scene' : 'scene'} ${id}${s.label && acts? '\n'+acts : ''}${emptyP? `\npreset ${pn} is empty — nothing to play` : pp? '\nsame as the preset chip above; lights up while it plays' : ''}`;
-      b.onclick = () => this.apply({ key:'scene', label:`scene ${cap}`, method:'POST', path:`scene/${id}/trigger`, expected: pp? `playing ${pTitle(pp)}` : undefined, verifyMs:[2000,5000,9000,15000], read: pp? () => this.readState(st => presetPlaying(st, pp)? `playing ${pTitle(pp)}` : nowText(st)) : undefined }); scBox.appendChild(b); }
+      b.onclick = () => this.apply({ key:'scene', label:`scene ${cap}`, method:'POST', path:`scene/${encodeURIComponent(id)}/trigger`, expected: pp? `playing ${pTitle(pp)}` : undefined, verifyMs:[2000,5000,9000,15000], read: pp? () => this.readState(st => presetPlaying(st, pp)? `playing ${pTitle(pp)}` : nowText(st)) : undefined }); scBox.appendChild(b); }
     if(!scBox.childElementCount) scBox.textContent = 'none';
     const rk = $('[data-rk]', el); rk.innerHTML = (d['remote/keys']?.items||[]).filter(k => !k.startsWith('T/')).map(k => `<option>${esc(k)}</option>`).join('');
     // remote menu = the Beoremote One list: folders (MUSIC, LIST, TV) hold items; only an item with an action can be triggered (a folder → 400 “without any contentUri or sceneSettings”)
@@ -537,7 +538,7 @@ class Speaker {
     const kids = id => { const out = []; let c = items[id]?.firstChildMenuItemId, guard = 0; while(c && items[c] && guard++ < 200){ out.push(c); c = items[c].nextSiblingMenuItemId; } return out; };
     const leaf = (id, it, text) => { const b = document.createElement('button'); b.className = 'sm ghost'; b.textContent = text || it.label || id.slice(0,8); const act = (it.actionList||[])[0], src = it.content?.source?.value || act?.source?.value;
       b.disabled = !!it.disabled || it.available===false; b.dataset.tip = it.available===false? `${it.label}: not available on this speaker (no account, or the source is not enabled)` : `${act?.type||'action'} ${it.content?.contentUri||src||''}`;
-      b.onclick = () => this.apply({ key:'rmenu', label:`menu ${it.label||''}`, method:'POST', path:`remote/${id}/trigger`, expected: src||undefined, verifyMs:[1500,4000,8000,14000], read: src? () => this.readState(x => x.source?.id) : undefined }); return b; };
+      b.onclick = () => this.apply({ key:'rmenu', label:`menu ${it.label||''}`, method:'POST', path:`remote/${encodeURIComponent(id)}/trigger`, expected: src||undefined, verifyMs:[1500,4000,8000,14000], read: src? () => this.readState(x => x.source?.id) : undefined }); return b; };
     const render = id => { const it = items[id], ch = kids(id), acts = (it.actionList||[]).length; if(!ch.length && !acts) return;
       const g = document.createElement('div'); g.className = 'rmgrp'; const l = document.createElement('span'); l.className = 'rml'; l.textContent = it.label || id.slice(0,8); g.appendChild(l);
       if(ch.length){ l.dataset.tip = 'menu folder — not triggerable by itself; use the items'; if(acts) g.appendChild(leaf(id, it, `open ${it.label}`)); for(const c of ch) if(!kids(c).length && (items[c].actionList||[]).length) g.appendChild(leaf(c, items[c])); }
@@ -551,11 +552,11 @@ class Speaker {
     const bl = String(pi.bootloader?.version || ''), blm = /^(\S+\s+\d+(?:\.\d+)*)/.exec(bl), blShort = blm? blm[1] : bl.replace(/\s*\(.*$/, '').slice(0, 40);   // "U-Boot 2020.04" on the row, the full build string in the tooltip
     const rows = [['Model', `${pr.productDefaultName||''} · type ${pr.typeNumber||''} · item ${pr.itemNumber||''}`], ['Serial', pr.serialNumber], ['Software', this.swuLine(), 'swu'], ['Produced', `${String(pr.productionTimestamp||'').slice(0,10)} · ${pr.productionSite||''} · HW rev ${pr.hardwareRevision||''}`],
       ['MAC', (pr.macAddresses?.macAddresses||[]).map(m => `${m.name} ${m.mac}`).join(' · ')], ['PCBs', (pi.pcbRevisions?.items||[]).map(p => `${p.pcb} ${p.revision}`).join(', ')],
-      ['Versions', `FEP ${pi.fep?.version||'?'} · touch ${pi.touch?.version||'?'}`], ['Bootloader', bl? blShort : undefined, undefined, blShort!==bl? bl : ''], ['Wi-Fi country', pr.wifiCountryCode], ['jid', this.jid], ['Apple Home', j(pi.apple?.homeApp)], ['Setup mode', d['setup/mode']?.mode]];
+      ['Versions', `FEP ${pi.fep?.version||'?'} · touch ${pi.touch?.version||'?'}`], ['Bootloader', bl? blShort : undefined, undefined, blShort!==bl? bl : ''], ['Wi-Fi country', pr.wifiCountryCode], ['JID', this.jid], ['Apple Home', j(pi.apple?.homeApp)], ['Setup mode', d['setup/mode']?.mode]];
     $('[data-t="product"]', el).innerHTML = rows.map(([k,v,dv,tip]) => `<tr><td>${k}</td><td${dv? ` data-v="${dv}"` : ''}${tip? ` data-tip="${esc(tip)}"` : ''}>${esc(v??'–')}</td></tr>`).join('');   // the Software cell is refreshed in place by paint()
     const n = d.network || {}, w = n.wireless || {}, ni = w.networkInfo || {}, ip = w.ipInfo || {};
     const nrows = [['Interface', n.activeInterface], ['SSID', `${ni.ssid||'–'} · BSSID ${ni.bssid||''}`], ['Channel', `${ni.channel||'?'} · ${ni.frequency||'?'} MHz · ${ni.bandwidth||'?'} MHz wide`], ['Signal', `${ni.rssi?.level??'?'} dBm (${ni.quality||''}) · avg ${ni.rssiAverage?.level??'?'}`],
-      ['Bitrate', `rx ${ni.rxInfo?.bitrate||'?'} / tx ${ni.txInfo?.bitrate||'?'} kbps · tx failed ${ni.txInfo?.failed??'?'}`], ['IP', `${ip.ipAddress||''} / ${ip.subnetMask||''} · gw ${ip.defaultGateway||''} · DHCP ${ip.isDhcp}`], ['DNS', `${ip.preferredDns||''} ${ip.alternativeDns||''}`], ['Wired', `${n.wired?.status?.value||'?'} · power save ${w.autoPowerSave}`]];
+      ['Bitrate', `rx ${ni.rxInfo?.bitrate||'?'} / tx ${ni.txInfo?.bitrate||'?'} kbps · tx failed ${ni.txInfo?.failed??'?'}`], ['IP', `${ip.ipAddress||''} / ${ip.subnetMask||''} · gw ${ip.defaultGateway||''}${ip.isDhcp===undefined? '' : ` · DHCP ${ip.isDhcp}`}`], ['DNS', `${ip.preferredDns||''} ${ip.alternativeDns||''}`], ['Wired', n.wired?.status?.value||'?'], ['Wi-Fi power save', w.autoPowerSave]];
     $('[data-t="network"]', el).innerHTML = nrows.map(([k,v]) => `<tr><td>${k}</td><td>${esc(v??'–')}</td></tr>`).join('');
   }
   dropWs(){ clearTimeout(this.wsTimer); this.wsTimer = null; if(this.ws){ this.ws.onclose = null; this.ws.close(); this.ws = null; } }   // also cancels a pending reconnect (Forget, Reset, offline)
