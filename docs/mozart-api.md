@@ -86,7 +86,7 @@ The pairing API is *undocumented*; it is what the B&O app uses.
 |---|---|---|
 | GET | `speakerlink/association` | `{"type": "standalone"|"stereo", "name", "primary": {"channel", "name"}, "secondary": {"channel", "serialNumber"}, "supported": […]}`. On a secondary: `{"type": "secondary"}`. |
 | POST | `speakerlink/association` | On the future primary: `{"type": "stereo", "name": "…", "primary": {"channel": "left", "name": "Left"}, "secondary": {"channel": "right", "serialNumber": "<serial>"}}` → 202. Idempotent; unknown keys are ignored. `{"type": "standalone"}` dissolves the pair. |
-| GET | `speakerlink/status` | `roleInfo` (role, channel, `clockSync`), the member speakers with their health and `baseUrl`. |
+| GET | `speakerlink/status` | `roleInfo` (role, channel, `clockSync`), the member speakers with their health and `baseUrl`. A secondary reports `"type": "standalone"` and no speakers. |
 | GET/PUT | `speakerlink/role`, `speakerlink/channel` | Changing channels is refused while paired (409 "use the association API"). |
 
 What happens when paired:
@@ -111,7 +111,7 @@ What happens when paired:
 | POST | `playback/uri` | `{"location": "http://…"}`. In a pair, this is the path that routes left and right channels. |
 | PUT | `playback/seek?position_ms=…` | |
 | POST | `overlay/play` | `{"uri": {"location": "http://…/clip.wav"}, "volumeAbsolute": 0–100}` → 202. The speaker downloads the file itself. An overlay plays only on the speaker it was sent to. `{"textToSpeech": {…}}` is rendered by B&O online. |
-| POST | `playback/preset/{1–4}/trigger` | Presets are configured in the B&O app (`GET setup/presets`). |
+| POST | `playback/preset/{1–4}/trigger` | Presets are configured in the B&O app (`GET setup/presets`; the secondary of a pair answers that with 500, an error from its net radio service). |
 | POST | `remote/{id}/trigger` | Works only for menu items with an `actionList`. |
 
 ## Multiroom (Beolink)

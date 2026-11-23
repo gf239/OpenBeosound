@@ -383,7 +383,8 @@ class Speaker {
     if(this.loading) return;   // one full load at a time: check() every 5 s and Reset must not stack 30-request loads
     this.loading = true; const gen = RESET_GEN;
     try {
-    const G = p => api(this.base,'GET',p, undefined, 10000).catch(e => { log(`${this.base}: ${e.message}`,'w'); return undefined; });
+    // The secondary of the pair tested answers setup/presets with an error from its net radio service every time: a line in the log, not a warning.
+    const G = p => api(this.base,'GET',p, undefined, 10000).catch(e => { log(`${this.base}: ${e.message}`, this.via && p==='setup/presets'? '' : 'w'); return undefined; });
     try { const me = await api(this.base,'GET','beolink/self', undefined, 6000); this.name = me.friendlyName || this.name; this.jid = me.jid; this.serial = me.jid?.split('@')[0].split('.')[2] || this.serial; if(!this.via && this.serial) serials.set(this.base, this.serial); }
     catch(e){ if(gen!==RESET_GEN || !isCurrent(this)) return; $('.dot', this.el).className = 'dot err'; log(`${this.base}: ${e.message}`, 'e'); return; }
     const keys = ['state','sound/features','sound/listening-modes','sound/listening-modes/active','beolink/peers','beolink/listeners','speakerlink/status','speakerlink/secondaries','speakerlink/association','beolink/settings','beolink/latency',
@@ -520,8 +521,10 @@ class Speaker {
         const f = document.createElement('button'); f.className = 'sm danger xs'; f.textContent = 'Forget'; f.dataset.tip = 'Remove this device from the speaker’s Bluetooth pairing list; it will have to pair again';
         f.onclick = () => { if(confirm(`${this.name}: forget Bluetooth device “${x.name}” (${x.address})?`)) this.apply({ key:'bt', label:`forget BT ${x.name}`, method:'DELETE', path:`setup/bluetooth/devices/${encodeURIComponent(x.address)}`, expected:false, verifyMs:[800,2000,4000], read: () => this.readD('setup/bluetooth/devices', v => (v.items||[]).some(y => y.address===x.address)) }); };
         wrap.append(b, f); btBox.appendChild(wrap); } }
-    const sl = d['speakerlink/status']; if(sl){ const count = sl.speakers?.length || 0; $('[data-v="sl"]', el).textContent = `${sl.type} · ${count} ${count===1? 'secondary' : 'secondaries'}`; const r = sl.roleInfo||{}; $('[data-v="slrole"]', el).textContent = `${r.role}${r.desired && r.desired!==r.role? ' (desired '+r.desired+')':''} · channel ${r.channel}${r.primary?' · primary '+r.primary:''}${r.clockSync?' · clock '+r.clockSync:''}`; }
-    $('[data-v="assoc"]', el).textContent = a? (a.type==='standalone'? 'standalone' : `${a.type} “${a.name||''}” · primary ${a.primary?.channel||'?'} (${a.primary?.name||''}) · secondary ${a.secondary?.channel||'?'} s/n ${a.secondary?.serialNumber||'?'}`) : '–';
+    // A secondary reports the type "standalone" and no speakers, since it leads none, and an association that is its type alone:
+    // the pair's name and sides are kept by its primary. Its card says whose it is instead.
+    const sl = d['speakerlink/status']; if(sl){ const count = sl.speakers?.length || 0; $('[data-v="sl"]', el).textContent = this.isSecondary()? `led by ${speakers.get(this.via)?.name || 'its primary'}` : `${sl.type} · ${count} ${count===1? 'secondary' : 'secondaries'}`; const r = sl.roleInfo||{}; $('[data-v="slrole"]', el).textContent = `${r.role}${r.desired && r.desired!==r.role? ' (desired '+r.desired+')':''} · channel ${r.channel}${r.primary?' · primary '+r.primary:''}${r.clockSync?' · clock '+r.clockSync:''}`; }
+    $('[data-v="assoc"]', el).textContent = a? (a.type==='standalone' || !(a.primary || a.secondary)? a.type || '–' : `${a.type} “${a.name||''}” · primary ${a.primary?.channel||'?'} (${a.primary?.name||''}) · secondary ${a.secondary?.channel||'?'} s/n ${a.secondary?.serialNumber||'?'}`) : '–';
     $('[data-v="slsec"]', el).textContent = (d['speakerlink/secondaries']||[]).map(x => `${x.serialNumber} @ ${x.ipAddress}`).join(', ') || 'none';
     { const ub = $('[data-a="unpair"]', el), sec = this.isSecondary(); ub.disabled = sec || !(a && a.type!=='standalone'); ub.removeAttribute('title');
       ub.dataset.tip = sec? 'A secondary is unpaired from its primary: use Unpair on the primary’s card or in the Stereo pair window. The primary releases this speaker first.' : 'Releases the secondary, then POST speakerlink/association {type: standalone}: dissolves the stereo pair; the secondary returns to the home Wi-Fi within seconds.'; }
@@ -557,7 +560,7 @@ class Speaker {
     for(const [k,p] of Object.entries(presets)){ const b = document.createElement('button'); b.className = 'sm ghost'; b.dataset.pn = k; const title = pTitle(p), empty = !p.content?.contentUri; b.textContent = `${k} · ${title}`; b.disabled = empty;
       b.dataset.tip = empty? `Preset ${k} is empty — assign it in the Bang & Olufsen app` : `${p.content.contentUri} · ${p.content.source?.value||''} — the chip lights up while this is what plays`;
       b.onclick = () => this.apply({ key:'preset', label:`preset ${k} (${title})`, method:'POST', path:`playback/preset/${encodeURIComponent(k)}/trigger`, expected:`playing ${title}`, verifyMs:[2000,5000,9000,15000], read: () => this.readState(st => presetPlaying(st, p)? `playing ${title}` : nowText(st)) }); pBox.appendChild(b); }
-    if(!pBox.childElementCount) pBox.textContent = 'none';
+    if(!pBox.childElementCount) pBox.textContent = d['setup/presets']===undefined? 'not reported by the speaker' : 'none';   // a request that failed is not an empty list
     const scBox = $('.scenes', el); scBox.innerHTML = '';
     const srcNames = Object.fromEntries((d['playback/sources']?.items||[]).map(s => [s.id, s.name]));
     const srcName = v => SRC_NAMES[v] || srcNames[v] || String(v||'').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase();   // netRadio → net radio
