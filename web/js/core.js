@@ -10,6 +10,10 @@ let TIME_UTC = false;
 let INFO = {};
 // Overlay volume for test sounds (0–100), from Settings › Sound tests; the clips are peak-normalised.
 const testVol = () => Number.isInteger(INFO.test_volume)? Math.min(100, Math.max(0, INFO.test_volume)) : 50;
+// A track title or artist as the speaker reports it. A Bluetooth source with no track information sends the words "Not Provided" in its place.
+const told = v => { const s = String(v ?? '').trim(); return /^not provided$/i.test(s)? '' : s; };
+// A canvas or a generated SVG keeps the colours of the appearance it was drawn in. Whoever caches such a drawing keys it by this.
+const darkScheme = () => matchMedia('(prefers-color-scheme: dark)').matches;
 const utc = (d=new Date()) => TIME_UTC? d.toISOString().replace('T',' ').slice(0,19)+' UTC' : d.toLocaleString();
 const hms = (d=new Date()) => TIME_UTC? d.toISOString().slice(11,19)+' UTC' : d.toLocaleTimeString();
 const tickClock = () => { $('#clock').textContent = 'now ' + utc(); }; setInterval(tickClock, 1000); tickClock();

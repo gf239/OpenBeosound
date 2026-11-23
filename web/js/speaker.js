@@ -494,7 +494,7 @@ class Speaker {
       const curves = ['measuredResponse','referenceResponse','compensation'].filter(k => Array.isArray(res[k]) && res[k].length);
       $('[data-v="rcres"]', el).textContent = `${tsf(res.timeStamp)}${curves.length? ' · curves: '+curves.map(k => `${k} (${res[k].length} pts)`).join(', ') : ' · no curve data reported by the speaker'}`;
       $('[data-v="rcv"]', el).textContent = `${rc.version?.algorithm ?? '?'} / ${rc.version?.coefficients ?? '?'}`; $('[data-v="rcp"]', el).textContent = res.placement ?? '–';
-      const ch = $('[data-v="rcchart"]', el), ck = curves.map(k => `${k}:${res[k].length}:${res.timeStamp}`).join('|'); if(ck!==this.rcChartKey){ this.rcChartKey = ck; ch.hidden = !curves.length; ch.innerHTML = curves.length? rcChart(res) : ''; } }
+      const ch = $('[data-v="rcchart"]', el), ck = curves.map(k => `${k}:${res[k].length}:${res.timeStamp}`).join('|') + '|' + darkScheme(); if(ck!==this.rcChartKey){ this.rcChartKey = ck; ch.hidden = !curves.length; ch.innerHTML = curves.length? rcChart(res) : ''; } }
     { const m = this.modes.find(x => x.id===this.active), feat = d['sound/features'], grp = feat? (feat[m?.role] || Object.values(feat)[0]) : null, eff = grp?.roomCompensation?.value;
       const explicit = m?.features?.roomCompensation?.value, on = Array.isArray(explicit)? explicit.length > 0 : (Array.isArray(eff)? eff.length > 0 : null);   // no explicit choice in the mode: the product default (the data set sound/features lists) applies
       $('[data-v="rcmode"]', el).textContent = m? `${on===null? '?' : on? 'correction on' : 'bypassed'} in “${m.name}”${Array.isArray(explicit)? ' (stored in the mode)' : ' (not set in the mode — product default)'}` : '–';
@@ -505,11 +505,11 @@ class Speaker {
       const rb = $('[data-a="rc-run"]', el); if(rb){ rb.disabled = !!(swOff || muted); rb.dataset.tip = swOff? 'Cannot run: the microphone slide switch on the speaker’s connection panel is OFF. Flip it on, wait a few seconds, then run.' : muted? 'Cannot run: the microphone is muted from the touch panel. Unmute it, then run.' : TIP.rc + ' The microphone must be on. Takes about a minute.'; }
       const note = $('[data-v="rcnote"]', el); if(note){ note.textContent = swOff? '⚠ microphone switch OFF on the speaker — calibration is blocked until you flip it' : muted? '⚠ microphone muted on the touch panel' : ''; note.style.display = (swOff||muted)? '' : 'none'; } }
     $('[data-v="power"]', el).textContent = `${pw} · ${st.systemState || '?'}`;
-    const md = st.playback?.metadata; $('[data-v="track"]', el).textContent = md?.title? `${md.artistName||''} — ${md.title}`.replace(/^ — /,'') : '–';
+    const md = st.playback?.metadata, title = told(md?.title), artist = told(md?.artistName); $('[data-v="track"]', el).textContent = title? `${artist} — ${title}`.replace(/^ — /,'') : '–';
     const mic = d['state/microphones'] || st.microphones; $('[data-v="mic"]', el).textContent = mic? `${mic.microphoneState?.value} (switch ${mic.microphoneSwitchState?.value})` : '–';
     // Bluetooth
     const btd = d['setup/bluetooth/devices']?.items || [], btConn = btd.find(x => x.connected), btSrc = st.source?.id==='bluetooth', btPlaying = btSrc && st.playback?.state?.value==='started';
-    const btStat = btPlaying? `streaming from ${btConn?.name || 'a connected device'}${st.playback?.metadata?.title? ' — '+st.playback.metadata.title : ''}` : btConn? `connected: ${btConn.name} (${btConn.address})` : btSrc? 'Bluetooth source selected, nothing connected' : 'idle — no device connected';
+    const btStat = btPlaying? `streaming from ${btConn?.name || 'a connected device'}${told(st.playback?.metadata?.title)? ' — '+told(st.playback.metadata.title) : ''}` : btConn? `connected: ${btConn.name} (${btConn.address})` : btSrc? 'Bluetooth source selected, nothing connected' : 'idle — no device connected';
     const ev = this.btEvent; const pairingTxt = ev? (ev.pairing? `reported at ${ev.t}` : `device list changed at ${ev.t}`) : 'not reported since the page opened';
     $('[data-v="btstat"]', el).textContent = btStat; $('[data-v="btpair"]', el).textContent = pairingTxt; $('[data-v="btcount"]', el).textContent = btd.length? `${btd.length}` : 'none';
     const chip = $('[data-v="btchip"]', el); const pairingNow = !!(ev && ev.pairing && (Date.now() - (ev.ts||0)) < 120000);

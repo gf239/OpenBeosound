@@ -79,30 +79,31 @@ struct ControlView: View {
     // MARK: - Header
 
     private var header: some View {
-        HStack(alignment: .top, spacing: 8) {
-            VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .center, spacing: 8) {
                 Text(headline)
                     .font(Theme.heading(compact ? 17 : 21))
                     .foregroundColor(Theme.ink)
                     .lineLimit(1)
-                Text(Version.stamp)
-                    .font(Theme.mono(9))
-                    .foregroundColor(Theme.muted)
-                    .lineLimit(2)                      // wraps rather than hiding the build time
-                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 8)
+                if model.pairName != nil && !model.linkQuality.isEmpty {
+                    Text(model.linkQuality)
+                        .font(Theme.mono(10))
+                        .foregroundColor(Theme.statusColor(model.linkQuality))
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(
+                            Capsule().fill(Theme.statusColor(model.linkQuality).opacity(0.13))
+                        )
+                        .help(model.linkDetail.isEmpty ? "Quality of the wireless link between the two speakers" : model.linkDetail)
+                }
             }
-            Spacer(minLength: 8)
-            if model.pairName != nil && !model.linkQuality.isEmpty {
-                Text(model.linkQuality)
-                    .font(Theme.mono(10))
-                    .foregroundColor(Theme.statusColor(model.linkQuality))
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 3)
-                    .background(
-                        Capsule().fill(Theme.statusColor(model.linkQuality).opacity(0.13))
-                    )
-                    .help(model.linkDetail.isEmpty ? "Quality of the wireless link between the two speakers" : model.linkDetail)
-            }
+            // Below the title row, across the whole width: beside the link badge it broke into two lines.
+            Text(Version.stamp)
+                .font(Theme.mono(9))
+                .foregroundColor(Theme.muted)
+                .lineLimit(2)                          // wraps rather than hiding the build time
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 

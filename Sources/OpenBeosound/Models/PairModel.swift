@@ -33,6 +33,13 @@ final class PairModel: ObservableObject {
         var failures: Int = 0        // consecutive failed probes, so a cold start does not shout OFFLINE
     }
 
+    /// A title or artist as the speaker reports it. A Bluetooth source with no track information
+    /// sends the words "Not Provided" in its place; that is no title.
+    nonisolated static func told(_ value: Any?) -> String {
+        let text = (value as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.caseInsensitiveCompare("Not Provided") == .orderedSame ? "" : text
+    }
+
     @Published private(set) var speakers: [Speaker] = []
     @Published private(set) var pairName: String?
     @Published private(set) var linkQuality: String = ""
@@ -211,8 +218,8 @@ final class PairModel: ObservableObject {
         s.toneX = (tone["x"] as? NSNumber)?.doubleValue ?? s.toneX
         s.toneY = (tone["y"] as? NSNumber)?.doubleValue ?? s.toneY
         s.source = (st["source"] as? [String: Any])?["name"] as? String ?? ""
-        let title = metadata["title"] as? String ?? ""
-        let artist = metadata["artistName"] as? String ?? ""
+        let title = Self.told(metadata["title"])
+        let artist = Self.told(metadata["artistName"])
         s.track = title.isEmpty ? "" : (artist.isEmpty || artist == title ? title : "\(artist) — \(title)")
         s.status = statusWord(st)
 

@@ -16,7 +16,7 @@ function rcChart(res){
   return `<svg viewBox="0 0 ${W} ${H}">${grid}${lines}</svg><div class="rcleg">${series.map(([k, col, n]) => `<span><i style="background:${col}"></i>${n} (${res[k].length} points)</span>`).join('')}<span>x: Hz, log · y: dB</span></div>`;
 }
 // what is playing, and whether it is a given preset (same source + the station/track name in the metadata)
-const nowText = st => { const src = st?.source?.name || st?.source?.id || '—', md = st?.playback?.metadata || {}, ps = st?.playback?.state?.value || '—'; return `${src} · ${ps}${md.title? ' · '+md.title : ''}${md.artistName && md.artistName!==md.title? ' — '+md.artistName : ''}`; };
+const nowText = st => { const src = st?.source?.name || st?.source?.id || '—', md = st?.playback?.metadata || {}, ps = st?.playback?.state?.value || '—', title = told(md.title), artist = told(md.artistName); return `${src} · ${ps}${title? ' · '+title : ''}${artist && artist!==title? ' — '+artist : ''}`; };
 function presetPlaying(st, p){ const c = p?.content; if(!c?.contentUri || !st) return false; const src = st.source?.id, md = st.playback?.metadata || {}; if(c.source?.value && src && c.source.value!==src) return false; if(st.playback?.state?.value==='stopped') return false;
   const title = String(p.title || c.label || '').trim().toLowerCase(); const uriId = String(c.contentUri).split('://')[1] || ''; const cand = [md.title, md.albumName, md.artistName, md.id, md.sourceInternalId].filter(Boolean).map(x => String(x).trim().toLowerCase());
   return cand.some(x => (title && (x===title || x.includes(title))) || (uriId && x.includes(uriId))); }

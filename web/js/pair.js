@@ -338,7 +338,7 @@ function updatePairPanel({ prim, sec, st, wS, wP, rP, rS, txfDelta, thrS, thrP, 
     setF(panel, P+'.reach', spk? (spk.via? `via primary → /p/${spk.base}` : `direct ${spk.ip}`) : '–');
     setF(panel, P+'.serial', `${spk?.serial || '?'} · ${spk?.jid || '?'}`);
     setF(panel, P+'.power', `${stt?.powerState?.value||'?'} · ${stt?.systemState||'?'}`);
-    setF(panel, P+'.play', `${stt?.source?.name||'—'} · ${stt?.playback?.state?.value||'—'}${stt?.playback?.metadata?.title? ' · '+stt.playback.metadata.title : ''}`);
+    setF(panel, P+'.play', `${stt?.source?.name||'—'} · ${stt?.playback?.state?.value||'—'}${told(stt?.playback?.metadata?.title)? ' · '+told(stt.playback.metadata.title) : ''}`);
     setF(panel, P+'.vol', `${stt?.volume?.level?.level ?? '–'} / max ${stt?.volume?.maximum?.level ?? '–'}${stt?.volume?.muted?.muted? ' · MUTED':''}`);
     setF(panel, P+'.mode', mode? `${mode.name} (id ${mode.id}, ${mode.role})` : (spk?.active ?? '–'));
     setF(panel, P+'.bt', `${fmt('bass',adj.bass)} / ${fmt('treble',adj.treble)}`);
@@ -405,7 +405,7 @@ function updatePairPanel({ prim, sec, st, wS, wP, rP, rS, txfDelta, thrS, thrP, 
   for(const k of ['volume','bass','treble']){ const r = $(`[data-pk="${k}"]`, panel), v = k==='volume'? prim.state?.volume?.level?.level : prim.state?.soundSettings?.adjustments?.[k];
     if(!r || v===undefined || document.activeElement===r || r.dataset.drag || $(`[data-pst="${k}"]`, panel)?.classList.contains('pending')) continue;
     if(+r.value!==+v) r.value = v; const out = $(`[data-pv="${k}"]`, panel), t = fmt(k, v); if(out && out.textContent!==t) out.textContent = t; }
-  const ttP = prim.state?.soundSettings?.toneTouch; if(ttP && pair.padCv && !pair.padDrag){ const tx = +ttP.x||0, ty = +ttP.y||0; if(pair.padX!==tx || pair.padY!==ty){ pair.padX = tx; pair.padY = ty; drawPadOn(pair.padCv, tx, ty); } setF(panel, 'tt.x', tx.toFixed(2)); setF(panel, 'tt.y', ty.toFixed(2));
+  const ttP = prim.state?.soundSettings?.toneTouch; if(ttP && pair.padCv && !pair.padDrag){ const tx = +ttP.x||0, ty = +ttP.y||0; const dark = darkScheme(); if(pair.padX!==tx || pair.padY!==ty || pair.padDark!==dark){ pair.padX = tx; pair.padY = ty; pair.padDark = dark; drawPadOn(pair.padCv, tx, ty); } setF(panel, 'tt.x', tx.toFixed(2)); setF(panel, 'tt.y', ty.toFixed(2));
     const ix = $('[data-ptt="x"]', panel), iy = $('[data-ptt="y"]', panel); if(ix && iy && !ix.dataset.dirty && !iy.dataset.dirty && document.activeElement!==ix && document.activeElement!==iy){ ix.value = tx.toFixed(2); iy.value = ty.toFixed(2); } }
   const md = modesDiff(prim, sec), ms = panel.querySelector('[data-f="msync"]'); if(ms){ const [txt, cls, tip] = !md? ['modes: secondary not loaded', 'dim', 'The secondary’s mode list is not available yet.'] : md.same? [`modes identical · ${(prim.modes||[]).length}`, 'ok', 'Both speakers hold the same listening-mode list.'] : [`modes differ: ${md.missing.length} missing on the secondary, ${md.extra.length} extra`, 'warn', `Primary: ${(prim.modes||[]).map(m => m.name).join(', ')}\nSecondary: ${(sec.modes||[]).map(m => m.name).join(', ')}\nUse “Sync to secondary” in Pair controls.`]; if(ms.textContent!==txt) ms.textContent = txt; const cn = 'sync ' + cls; if(ms.className!==cn) ms.className = cn; ms.dataset.tip = tip; }
 }

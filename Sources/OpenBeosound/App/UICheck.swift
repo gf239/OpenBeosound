@@ -1,6 +1,7 @@
 #if DEBUG
 import AppKit
 import Foundation
+import SwiftUI
 import WebKit
 
 /// Development builds only. `OBS_UI_CHECK=<folder>` runs the whole app, saves a picture of every
@@ -11,11 +12,13 @@ import WebKit
 /// While a check runs, every request to a speaker other than GET is refused (see `refuse`); the
 /// check only looks, it never changes a speaker. `scripts/ui-check.sh` runs it.
 ///
-/// The pictures come from `cacheDisplay`, which draws a thin border on a capsule with small square
-/// stubs at its left and right ends. That is the capture; SwiftUI's own renderer draws it cleanly.
+/// Pictures are drawn at two pixels per point, as on a Retina display (see `claimRetinaScale`).
+/// `OBS_UI_PICTURES` adds a `pictures` folder with the windows the README shows (see `scripts/ui-check.sh`).
 @MainActor
 enum UICheck {
     nonisolated static let isActive = ProcessInfo.processInfo.environment["OBS_UI_CHECK"] != nil
+    nonisolated static let wantsPictures = ProcessInfo.processInfo.environment["OBS_UI_PICTURES"] != nil
+    nonisolated static let pictureScale: CGFloat = 2
     static let folder = URL(fileURLWithPath: ProcessInfo.processInfo.environment["OBS_UI_CHECK"] ?? "/tmp/obs-ui-check",
                             isDirectory: true)
 
@@ -34,8 +37,12 @@ enum UICheck {
     }
 
     /// Collects the page's script errors, so the report can say whether the panel ran cleanly.
+    /// It also turns transitions and animations off. A page nobody can see is rendered only when a
+    /// picture is taken, and a transition then begins at that moment: a progress bar that reached
+    /// 100 % long ago would be pictured empty.
     static let pageProbe = WKUserScript(source: """
         window.__uicheck = { errors: [] };
+        addEventListener('DOMContentLoaded', () => document.head.appendChild(Object.assign(document.createElement('style'), { textContent: '*,*::before,*::after{transition:none!important;animation:none!important}' })));
         addEventListener('error', e => __uicheck.errors.push(String(e.message) + ' @ ' + (e.filename || '') + ':' + (e.lineno || 0)));
         addEventListener('unhandledrejection', e => __uicheck.errors.push('unhandled rejection: ' + String(e.reason && (e.reason.stack || e.reason.message) || e.reason)));
         (() => { const original = console.error; console.error = (...a) => { __uicheck.errors.push('console.error: ' + a.map(String).join(' ')); original.apply(console, a); }; })();
@@ -51,13 +58,15 @@ enum UICheck {
 
     static func begin(_ app: AppDelegate) {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        claimRetinaScale()
         previousPanelPort = Settings.shared.panelPort
         NotificationCenter.default.addObserver(forName: NSApplication.didFinishLaunchingNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { launched = true }
         }
         // Whatever happens (a modal alert with nobody to click it, a hung request), the check ends.
-        DispatchQueue.global().asyncAfter(deadline: .now() + 240) {
-            FileHandle.standardError.write(Data("UI check: gave up after 240 s\n".utf8))
+        let patience = wantsPictures ? 900 : 240   // the pictures wait until the link charts are full
+        DispatchQueue.global().asyncAfter(deadline: .now() + .seconds(patience)) {
+            FileHandle.standardError.write(Data("UI check: gave up after \(patience) s\n".utf8))
             exit(3)
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
@@ -100,7 +109,8 @@ enum UICheck {
             NSApp.appearance = NSAppearance(named: appearance)
             await sleep(1)
 
-            await shootPopover(app, "popover-\(suffix)")
+            let popover = await shootPopover(app, "popover-\(suffix)")
+            if wantsPictures, let popover { savePicture(rounded(popover, radius: 14, line: NSColor(Theme.line), appearance: appearance), "popover-\(suffix)") }
 
             app.showControlWindow()
             resize(app.controlWindow?.window, to: NSSize(width: 380, height: 860))
@@ -149,16 +159,18 @@ enum UICheck {
              "app \(appSpeakers.joined(separator: ", ")), panel \(saved.joined(separator: ", "))")
         await shootWeb(web, "panel-\(suffix)")
 
-        guard scan else { return }
-        // The panel's own sweep, then "Add" on everything it found: only GETs reach the speakers.
-        _ = try? await web.evaluateJavaScript("document.querySelector('#scan').click(); true")
-        await sleep(1)
-        let swept = await waitJS(web, 60, "!document.querySelector('#scan').disabled")
-        let found = (try? await web.evaluateJavaScript("[...document.querySelectorAll('#scanres button')].filter(b => !b.disabled && b.textContent === 'Add').map(b => { b.click(); return 1; }).length")) as? Int ?? -1
-        note("panel scan", swept, "pressed Add on \(found) speaker(s)")
-        await sleep(10)
-        await panelSummary(web, "panel-after-scan")
-        await shootWeb(web, "panel-after-scan")
+        if scan {
+            // The panel's own sweep, then "Add" on everything it found: only GETs reach the speakers.
+            _ = try? await web.evaluateJavaScript("document.querySelector('#scan').click(); true")
+            await sleep(1)
+            let swept = await waitJS(web, 60, "!document.querySelector('#scan').disabled")
+            let found = (try? await web.evaluateJavaScript("[...document.querySelectorAll('#scanres button')].filter(b => !b.disabled && b.textContent === 'Add').map(b => { b.click(); return 1; }).length")) as? Int ?? -1
+            note("panel scan", swept, "pressed Add on \(found) speaker(s)")
+            await sleep(10)
+            await panelSummary(web, "panel-after-scan")
+            await shootWeb(web, "panel-after-scan")
+        }
+        if wantsPictures { await panelPictures(app, web, suffix) }
     }
 
     /// Records the page's state and script errors; returns the speakers the panel has saved.
@@ -189,14 +201,15 @@ enum UICheck {
     /// The popover as the user gets it: a click on the menu bar item, which sizes it from its content.
     /// Without a screen AppKit has nowhere to show it, so its content is then drawn in a window of
     /// the size the app chose.
-    private static func shootPopover(_ app: AppDelegate, _ name: String) async {
-        guard let button = app.statusItem?.button, let host = app.popoverHost else { note(name, false, "no status item"); return }
+    @discardableResult
+    private static func shootPopover(_ app: AppDelegate, _ name: String) async -> NSBitmapImageRep? {
+        guard let button = app.statusItem?.button, let host = app.popoverHost else { note(name, false, "no status item"); return nil }
         button.performClick(nil)
         await sleep(1.5)
         if app.popover.isShown, let window = host.view.window {
-            shoot(window, name, view: host.view)
+            let rep = shoot(window, name, view: host.view)
             app.popover.performClose(nil)
-            return
+            return rep
         }
         let size = app.popover.contentSize
         let stand = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
@@ -204,8 +217,9 @@ enum UICheck {
         stand.contentView = host.view
         host.view.frame = NSRect(origin: .zero, size: size)
         await sleep(1)
-        shoot(stand, name, view: host.view)
+        let rep = shoot(stand, name, view: host.view)
         stand.contentView = nil
+        return rep
     }
 
     /// Without a screen AppKit holds a window to its minimum height; give it the size it has on a
@@ -219,19 +233,16 @@ enum UICheck {
         window.contentView?.layoutSubtreeIfNeeded()
     }
 
-    private static func shoot(_ window: NSWindow?, _ name: String, view explicit: NSView? = nil) {
+    @discardableResult
+    private static func shoot(_ window: NSWindow?, _ name: String, view explicit: NSView? = nil) -> NSBitmapImageRep? {
         guard let view = explicit ?? window?.contentView, view.bounds.width > 0, view.bounds.height > 0 else {
             let why = window == nil ? "no window" : (explicit ?? window?.contentView).map { "view is \(Int($0.bounds.width))×\(Int($0.bounds.height))" } ?? "no content view"
             note(name, false, "nothing to draw: \(why)")
-            return
+            return nil
         }
         view.layoutSubtreeIfNeeded()
         let size = view.bounds.size
-        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * 2), pixelsHigh: Int(size.height * 2),
-                                         bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-                                         colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
-              let context = NSGraphicsContext(bitmapImageRep: rep) else { note(name, false, "no bitmap"); return }
-        rep.size = size
+        guard let rep = bitmap(size), let context = NSGraphicsContext(bitmapImageRep: rep) else { note(name, false, "no bitmap"); return nil }
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = context
         view.effectiveAppearance.performAsCurrentDrawingAppearance {
@@ -239,8 +250,42 @@ enum UICheck {
             NSRect(origin: .zero, size: size).fill()
         }
         NSGraphicsContext.restoreGraphicsState()
+        circularCapsuleBorders(view.layer)
         view.cacheDisplay(in: view.bounds, to: rep)
         save(rep, name, "\(Int(size.width))×\(Int(size.height)) pt")
+        return rep
+    }
+
+    /// A bitmap of `size` points at `pictureScale` pixels per point.
+    private static func bitmap(_ size: NSSize) -> NSBitmapImageRep? {
+        let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int((size.width * pictureScale).rounded()),
+                                   pixelsHigh: Int((size.height * pictureScale).rounded()),
+                                   bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                   colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)
+        rep?.size = size
+        return rep
+    }
+
+    /// A Mac without a screen gives every window a scale of 1; SwiftUI and WebKit then rasterise
+    /// text at one pixel per point and a larger picture is that text stretched. From here on every
+    /// window of this process reports `pictureScale` instead. On a Mac with a screen the windows
+    /// on it are drawn at the wrong scale while a check runs; the pictures are not.
+    private static func claimRetinaScale() {
+        guard let method = class_getInstanceMethod(NSWindow.self, #selector(getter: NSWindow.backingScaleFactor)) else { return }
+        let scale: @convention(block) (NSWindow) -> CGFloat = { _ in pictureScale }
+        method_setImplementation(method, imp_implementationWithBlock(scale))
+    }
+
+    /// `cacheDisplay` draws the border of a capsule with continuous corners with a stub at each end.
+    /// The same border with circular corners comes out clean and differs by less than a pixel.
+    private static func circularCapsuleBorders(_ layer: CALayer?) {
+        guard let layer else { return }
+        // A continuous corner needs about 1.53 radii of straight edge; a capsule has none to give.
+        if layer.borderWidth > 0, layer.cornerCurve == .continuous,
+           layer.cornerRadius * 1.53 > min(layer.bounds.width, layer.bounds.height) / 2 {
+            layer.cornerCurve = .circular
+        }
+        layer.sublayers?.forEach { circularCapsuleBorders($0) }
     }
 
     private static func shootWeb(_ web: WKWebView, _ name: String) async {
@@ -261,6 +306,153 @@ enum UICheck {
             note(name, false, error.localizedDescription)
         }
     }
+
+    // — pictures for the README ————————————————————————————————————————————
+
+    private static let pictures = folder.appendingPathComponent("pictures", isDirectory: true)
+
+    private static func savePicture(_ rep: NSBitmapImageRep, _ name: String) {
+        try? FileManager.default.createDirectory(at: pictures, withIntermediateDirectories: true)
+        do {
+            try rep.representation(using: .png, properties: [:])?.write(to: pictures.appendingPathComponent("\(name).png"))
+            note("picture \(name)", true, "\(rep.pixelsWide)×\(rep.pixelsHigh) px")
+        } catch {
+            note("picture \(name)", false, error.localizedDescription)
+        }
+    }
+
+    /// The picture cut to rounded corners on a transparent ground, with a hairline around it if `line` is given.
+    private static func rounded(_ source: NSBitmapImageRep, radius: CGFloat, line: NSColor? = nil, appearance: NSAppearance.Name = .aqua) -> NSBitmapImageRep {
+        let size = NSSize(width: CGFloat(source.pixelsWide) / pictureScale, height: CGFloat(source.pixelsHigh) / pictureScale)
+        guard let rep = bitmap(size), let context = NSGraphicsContext(bitmapImageRep: rep) else { return source }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = context
+        let frame = NSRect(origin: .zero, size: size)
+        NSBezierPath(roundedRect: frame, xRadius: radius, yRadius: radius).addClip()
+        source.draw(in: frame)
+        if let line {
+            NSAppearance(named: appearance)?.performAsCurrentDrawingAppearance {
+                line.setStroke()
+                let hairline = 1 / pictureScale
+                let border = NSBezierPath(roundedRect: frame.insetBy(dx: hairline / 2, dy: hairline / 2), xRadius: radius - hairline / 2, yRadius: radius - hairline / 2)
+                border.lineWidth = hairline
+                border.stroke()
+            }
+        }
+        NSGraphicsContext.restoreGraphicsState()
+        return rep
+    }
+
+    /// The panel as the README shows it: the link charts filled, identifiers masked (`pictureMask`),
+    /// then the whole page, the top of it, and two of its windows cut out along their own corners.
+    private static func panelPictures(_ app: AppDelegate, _ web: WKWebView, _ suffix: String) async {
+        // No pair, no charts. Otherwise every chart that has samples must have its whole window of them.
+        let filled = await waitJS(web, 330, "(() => { const a = [...document.querySelectorAll('.win[data-win=\"pair\"] .ax.br')].map(e => e.textContent); return !a.length || (a.some(t => /^last /.test(t)) && !a.some(t => / of /.test(t))); })()")
+        note("link charts for the pictures (\(suffix))", filled, filled ? "full" : "still filling after 330 s")
+        let height = ((try? await web.evaluateJavaScript("document.documentElement.scrollHeight")) as? Double) ?? 860
+        resize(app.panelWindow?.window, to: NSSize(width: 1280, height: min(max(height, 1140), 8000)))
+        await sleep(3)
+
+        let leaks = ((try? await web.evaluateJavaScript("JSON.stringify(window.__uicheck.leaks ? __uicheck.leaks() : ['mask script missing'])")) as? String)
+            .flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String] } ?? ["could not ask the page"]
+        note("pictures hide addresses and serial numbers (\(suffix))", leaks.isEmpty, leaks.isEmpty ? "nothing left" : leaks.joined(separator: " | "))
+        try? ((try? await web.evaluateJavaScript("document.body.innerText")) as? String ?? "")
+            .write(to: pictures.appendingPathComponent("panel-\(suffix).txt"), atomically: true, encoding: .utf8)
+        guard leaks.isEmpty else {
+            resize(app.panelWindow?.window, to: NSSize(width: 1280, height: 860))
+            return
+        }
+
+        if let page = await snapshot(web, nil) { savePicture(page, "panel-\(suffix)") }
+        for (name, selector) in [("panel-pair", ".win[data-win=\"pair\"]"), ("panel-scan", ".win[data-win=\"scan\"]")] {
+            let js = "(() => { const e = document.querySelector('\(selector)'); if (!e || !e.offsetHeight) return ''; const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height, parseFloat(getComputedStyle(e).borderTopLeftRadius) || 0].join(' '); })()"
+            let box = ((try? await web.evaluateJavaScript(js)) as? String ?? "").split(separator: " ").compactMap { Double($0) }
+            guard box.count == 5, let cut = await snapshot(web, NSRect(x: box[0], y: box[1], width: box[2], height: box[3])) else { continue }
+            savePicture(rounded(cut, radius: box[4]), "\(name)-\(suffix)")
+        }
+        // The top of the page as it is day to day: without the results of the scan this check ran.
+        _ = try? await web.evaluateJavaScript("document.querySelectorAll('.win[data-win=\"scan\"]').forEach(w => w.style.display = 'none'); true")
+        await sleep(1)
+        if let top = await snapshot(web, NSRect(x: 0, y: 0, width: 1280, height: 1140)) { savePicture(top, "panel-top-\(suffix)") }
+        _ = try? await web.evaluateJavaScript("document.querySelectorAll('.win[data-win=\"scan\"]').forEach(w => w.style.display = ''); true")
+        resize(app.panelWindow?.window, to: NSSize(width: 1280, height: 860))
+    }
+
+    private static func snapshot(_ web: WKWebView, _ rect: NSRect?) async -> NSBitmapImageRep? {
+        let configuration = WKSnapshotConfiguration()
+        if let rect { configuration.rect = rect }
+        guard let image = try? await web.takeSnapshot(configuration: configuration),
+              let tiff = image.tiffRepresentation else { return nil }
+        return NSBitmapImageRep(data: tiff)
+    }
+
+    /// Runs in the panel while pictures are wanted. Whatever the page writes, the reader of a picture
+    /// sees this Mac's subnet as 192.168.0.0, serial numbers as 12345601 and up, MAC addresses as
+    /// 02:00:00:00:00:01 and up, the Wi-Fi name as "Studio" and a Bluetooth device as "MacBook". The
+    /// page's own data is untouched: only text nodes change, as they are drawn.
+    /// `__uicheck.leaks()` lists what still looks like an address or a serial number.
+    ///
+    /// The page is also told that it is visible. A window without a screen counts as hidden, and
+    /// the pair monitor of a hidden page takes one sample every five seconds instead of two a second.
+    static func pictureMask() -> WKUserScript {
+        var net = "null"
+        if let cidr = Scanner.localCIDR(), let slash = cidr.firstIndex(of: "/") {
+            let octets = cidr[..<slash].split(separator: ".").compactMap { Int($0) }
+            let bits = Int(cidr[cidr.index(after: slash)...]) ?? 24
+            if octets.count == 4 { net = "[\"\(octets[0]).\(octets[1]).\", \(octets[2]), \(1 << max(0, 24 - bits))]" }
+        }
+        return WKUserScript(source: maskSource.replacingOccurrences(of: "__NET__", with: net), injectionTime: .atDocumentEnd, forMainFrameOnly: true)
+    }
+
+    private static let maskSource = #"""
+        (() => {
+          const NET = __NET__;   // [first two octets, first third octet, number of third octets] of this Mac's subnet
+          Object.defineProperty(document, 'hidden', { get: () => false, configurable: true });
+          const serials = new Map(), macs = new Map(), names = new Map(), shown = new Set(['Studio', 'MacBook']);
+          let learned = false;
+          const alias = (map, real, make) => { if (map.has(real) || shown.has(real)) return; const s = make(map.size); map.set(real, s); shown.add(s); learned = true; };
+          const serial = i => String(12345601 + i), mac = i => '02:00:00:00:00:' + String(i + 1).padStart(2, '0');
+          const MAC = /\b[0-9a-f]{2}(?:[:-][0-9a-f]{2}){5}\b/gi, IP = /(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?![\d.])/g;
+          const quote = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          const learn = t => {
+            for (const m of t.matchAll(/(?:s\/n |serial |SpeakerLink-|\/proxy\/)(\d{5,})/g)) alias(serials, m[1], serial);
+            for (const m of t.matchAll(/(?:^|\s)(\d{5,}) via /g)) alias(serials, m[1], serial);
+            for (const m of t.matchAll(MAC)) alias(macs, m[0], mac);
+            let m;
+            if ((m = /^home Wi-Fi (\S.*)$/.exec(t))) alias(names, m[1], () => 'Studio');
+            if ((m = /^BT · (\S.*)$/.exec(t))) alias(names, m[1], () => 'MacBook');
+          };
+          const mask = t => {
+            learn(t);
+            if (NET) t = t.replace(new RegExp('(?<![\\d.])' + quote(NET[0]) + '(\\d{1,3})\\.(\\d{1,3})(?!\\d)', 'g'),
+              (all, c, d) => c >= NET[1] && c < NET[1] + NET[2] ? `192.168.${c - NET[1]}.${d}` : all);
+            for (const map of [serials, macs]) for (const [real, fake] of map) t = t.split(real).join(fake);
+            for (const [real, fake] of names) t = t.replace(new RegExp('(?<![\\w-])' + quote(real) + '(?![\\w-])', 'g'), fake);
+            return t;
+          };
+          const write = n => { const t = mask(n.nodeValue); if (t !== n.nodeValue) n.nodeValue = t; };
+          const visit = node => {
+            if (node.nodeType === Node.TEXT_NODE) return write(node);
+            if (node.nodeType !== Node.ELEMENT_NODE || node.tagName === 'SCRIPT' || node.tagName === 'STYLE') return;
+            const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+            for (let n; (n = walker.nextNode()); ) write(n);
+          };
+          const everything = () => { do { learned = false; visit(document.body); } while (learned); };
+          new MutationObserver(records => {
+            for (const r of records) { if (r.type === 'characterData') visit(r.target); else r.addedNodes.forEach(visit); }
+            if (learned) everything();
+          }).observe(document.documentElement, { subtree: true, childList: true, characterData: true });
+          everything();
+          (window.__uicheck ||= { errors: [] }).leaks = () => {
+            const text = document.body.innerText, found = [];
+            for (const m of text.matchAll(IP)) if (!/^(192\.168\.|127\.0\.0\.1$)/.test(m[0])) found.push('address ' + m[0]);
+            for (const m of text.matchAll(MAC)) if (!shown.has(m[0])) found.push('MAC ' + m[0]);
+            for (const m of text.matchAll(/(?<![\d.:-])\d{7,}(?![\d.:-])/g)) if (!shown.has(m[0])) found.push('number ' + m[0]);
+            for (const map of [serials, macs, names]) for (const real of map.keys()) if (text.includes(real)) found.push('still shown: ' + real);
+            return [...new Set(found)];
+          };
+        })();
+        """#
 
     // — bookkeeping ———————————————————————————————————————————————————
 

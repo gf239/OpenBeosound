@@ -51,6 +51,12 @@ import WebKit
         configuration.applicationNameForUserAgent = "OpenBeosound/\(Version.short)"
         #if DEBUG
         if UICheck.isActive { configuration.userContentController.addUserScript(UICheck.pageProbe) }
+        if UICheck.wantsPictures {
+            configuration.userContentController.addUserScript(UICheck.pictureMask())
+            // A window without a screen counts as hidden, and WebKit all but stops a hidden page's
+            // timers. The link charts need them: with this policy they fire once a second.
+            configuration.preferences.inactiveSchedulingPolicy = .none
+        }
         #endif
 
         let web = WKWebView(frame: .zero, configuration: configuration)

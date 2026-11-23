@@ -3,18 +3,25 @@
 # in light and dark as PNG, the full panel through a scan, report.json. Works over SSH on a Mac that
 # nobody is logged in to. Speakers on the network are only read, never changed.
 #
-#   scripts/ui-check.sh            keep the app's saved speakers and panel data
-#   scripts/ui-check.sh --fresh    start as a first launch: clear this app's preferences and web data
+#   scripts/ui-check.sh              keep the app's saved speakers and panel data
+#   scripts/ui-check.sh --fresh      start as a first launch: clear this app's preferences and web data
+#   scripts/ui-check.sh --pictures   also redraw the README's pictures in docs/images
+#
+# For the pictures the check waits until the link charts are full (about four minutes), shows times
+# in UTC, and shows addresses, serial numbers, the Wi-Fi name and Bluetooth device names in the
+# panel as made-up ones. What is playing is shown as it is. Look at every picture before you commit it.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 BUNDLE_ID="com.openbeosound.app"
 
 fresh=0
+pictures=0
 for arg in "$@"; do
   case "$arg" in
     --fresh) fresh=1 ;;
-    *) echo "usage: scripts/ui-check.sh [--fresh]" >&2; exit 2 ;;
+    --pictures) pictures=1 ;;
+    *) echo "usage: scripts/ui-check.sh [--fresh] [--pictures]" >&2; exit 2 ;;
   esac
 done
 
@@ -29,7 +36,14 @@ fi
 OUT="$ROOT/.build/ui-check/$(date -u +%Y%m%d-%H%M%SZ)"
 mkdir -p "$OUT"
 status=0
+if [ "$pictures" = 1 ]; then export OBS_UI_PICTURES=1; fi
 OBS_UI_CHECK="$OUT" .build/app/OpenBeosound.app/Contents/MacOS/OpenBeosound 2> >(grep --line-buffered '^UI check:' >&2) || status=$?
 ln -sfn "$OUT" "$ROOT/.build/ui-check/latest"
 echo "pictures and report.json in $OUT"
+
+if [ "$pictures" = 1 ] && [ "$status" = 0 ]; then
+  mkdir -p .build/tools
+  swiftc -O scripts/readme-pictures.swift -o .build/tools/readme-pictures
+  .build/tools/readme-pictures "$OUT/pictures" "$ROOT/docs/images" "$ROOT"
+fi
 exit "$status"

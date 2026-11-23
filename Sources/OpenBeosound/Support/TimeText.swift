@@ -3,7 +3,12 @@ import Foundation
 /// How times are shown: local time in the user's own format, or UTC when "Show times in UTC" is on.
 /// The log file always uses UTC (`TimeText.logStamp`), so lines from different machines line up.
 enum TimeText {
-    static var useUTC: Bool { UserDefaults.standard.bool(forKey: "showTimesInUTC") }
+    static var useUTC: Bool {
+        #if DEBUG
+        if UICheck.wantsPictures { return true }   // a picture for the README does not show its maker's time zone
+        #endif
+        return UserDefaults.standard.bool(forKey: "showTimesInUTC")
+    }
 
     private static func utcFormatter(_ format: String) -> DateFormatter {
         let f = DateFormatter()

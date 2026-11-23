@@ -22,6 +22,11 @@ while it runs, the app refuses every request that would change one. `--fresh` st
 erases the settings and panel data of OpenBeosound on that Mac, an installed copy's included. The pictures and
 the report show your speakers' names, addresses and serial numbers, so look before you share them.
 
+`scripts/ui-check.sh --pictures` also redraws the pictures the README shows, in `docs/images`. For those the
+panel shows addresses, serial numbers, the Wi-Fi name and Bluetooth device names as made-up ones and times in
+UTC; the check fails if an address or a serial number is left. What is playing is shown as it is. Look at
+every picture before you commit it.
+
 - Read [docs/architecture.md](docs/architecture.md) first.
 - No third-party dependencies. The app uses Apple frameworks and its own code only; the web panel loads
   nothing from the internet.

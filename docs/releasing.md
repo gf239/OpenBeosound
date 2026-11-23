@@ -16,8 +16,10 @@ copies cannot be updated any more.
 
 1. Set the new version in `VERSION` and describe it in `CHANGELOG.md` under `## <version> — <date>`, with
    `### Features` and `### Fixes`.
-2. Commit, and tag the commit `v<version>`.
-3. Build:
+2. If the interface changed, redraw the README's pictures with `scripts/ui-check.sh --pictures` (it needs
+   speakers on the network and only reads from them) and look at each one.
+3. Commit, and tag the commit `v<version>`.
+4. Build:
 
    ```bash
    RELEASE_KEY=~/.openbeosound/release.key scripts/release.sh
@@ -26,7 +28,7 @@ copies cannot be updated any more.
    This builds the app with the update feed and public key built in, zips it, signs the zip and writes
    `appcast.json` into `.build/dist/`, which it empties first. The feed defaults to
    `https://github.com/<owner>/<repo>/releases/latest/download/appcast.json`, taken from the `origin` remote.
-4. Create the GitHub release for the tag and attach both files from `.build/dist/`.
+5. Create the GitHub release for the tag and attach both files from `.build/dist/`.
 
 ## Code signing
 
