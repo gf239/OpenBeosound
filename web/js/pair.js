@@ -83,17 +83,18 @@ function pairUnreachable(p, panel){
 function paintPairEvents(panel){ if(!pair.eventsDirty) return; const ev = $('[data-f="events"]', panel); if(ev && visible(ev)){ ev.innerHTML = pair.events.map(e => `<div class="${esc(e.cls)}">${esc(e.t)}  ${esc(e.text)}</div>`).join('') || '<div>nothing yet</div>'; pair.eventsDirty = false; } }
 // full-width monitor chart: the last WINDOW_S seconds, every sample at the moment it was taken, the last tick at the right edge,
 // gridlines and axis labels. The line takes the warning colour while its newest value fails `ok`; without `ok` there is nothing to judge.
+// The plot lies between T and B, on the lines for the top and the bottom of its range; the labels have the room above and below it.
 function chart(vals, at, now, since, {min, max, floor, ok, unit='', fmt, good=cssVar('--olive'), bad=cssVar('--err')} = {}){
-  const W = 480, H = 100, n = vals.length, span = WINDOW_S * 1000;
+  const W = 480, H = 100, T = 20, B = 80, n = vals.length, span = WINDOW_S * 1000;
   if(n < 2) return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"></svg><span class="ax tl">waiting for samples…</span><span class="ax br">${WINDOW_S} s window</span>`;
   const lo = min ?? Math.min(...vals); let hi = max ?? Math.max(...vals); if(floor!==undefined) hi = Math.max(hi, floor); if(hi===lo) hi = lo + 1;
-  const x = t => ((1 - Math.min(span, Math.max(0, now - t)) / span) * W).toFixed(1), y = v => (H - 3 - ((Math.min(hi, Math.max(lo, v)) - lo) / (hi - lo)) * (H - 8)).toFixed(1);
+  const x = t => ((1 - Math.min(span, Math.max(0, now - t)) / span) * W).toFixed(1), y = v => (B - ((Math.min(hi, Math.max(lo, v)) - lo) / (hi - lo)) * (B - T)).toFixed(1);
   const pts = vals.map((v, i) => `${x(at[i])},${y(v)}`).join(' ');
   const col = !ok || ok(vals[n-1])? good : bad;
   const seen = Math.round(Math.max(0, now - (since ?? now)) / 1000);   // how long this pair has been watched
-  const grid = [0.25, 0.5, 0.75].map(f => `<line x1="0" x2="${W}" y1="${(H * f).toFixed(1)}" y2="${(H * f).toFixed(1)}" stroke="${cssVar('--line-soft')}" vector-effect="non-scaling-stroke"/>`).join('');
+  const grid = [T, (T + B) / 2, B].map(g => `<line x1="0" x2="${W}" y1="${g}" y2="${g}" stroke="${cssVar('--line-soft')}" vector-effect="non-scaling-stroke"/>`).join('');
   const f = v => fmt? fmt(v) : `${Number.isInteger(v)? v : (+v).toFixed(1)}${unit}`;
-  return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${grid}<polygon fill="${col}" fill-opacity=".12" stroke="none" points="${x(at[0])},${H} ${pts} ${x(at[n-1])},${H}"/><polyline fill="none" stroke="${col}" stroke-width="1.6" stroke-linejoin="round" vector-effect="non-scaling-stroke" points="${pts}"/></svg><span class="ax tl">${f(hi)}</span><span class="ax bl">${f(lo)}</span><span class="ax br">${seen < WINDOW_S? `${seen} of ${WINDOW_S} s` : `last ${WINDOW_S} s`}</span>`;
+  return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${grid}<polygon fill="${col}" fill-opacity=".12" stroke="none" points="${x(at[0])},${B} ${pts} ${x(at[n-1])},${B}"/><polyline fill="none" stroke="${col}" stroke-width="1.6" stroke-linejoin="round" vector-effect="non-scaling-stroke" points="${pts}"/></svg><span class="ax tl">${f(hi)}</span><span class="ax bl">${f(lo)}</span><span class="ax br">${seen < WINDOW_S? `${seen} of ${WINDOW_S} s` : `last ${WINDOW_S} s`}</span>`;
 }
 function push(k, v, t){ if(v===undefined || v===null || Number.isNaN(v)) return; pair.hist[k].push(v); pair.at[k].push(t); }
 // Drops what has left the window. The number of samples is bounded too: after the clock was set back, age alone would keep them.

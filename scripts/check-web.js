@@ -79,13 +79,14 @@ var __checkWebFiles = typeof scriptArgs !== 'undefined' ? scriptArgs : arguments
 
   const look = { min: 0, max: 10, good: 'GOOD', bad: 'BAD' };
   const full = chart([1, 2, 9], [t0, t0 + 60 * s, t0 + 120 * s], t0 + 120 * s, t0, { ...look, ok: v => v < 5 });
-  expect('a sample sits at its own time', full.includes('points="0.0,87.8 240.0,78.6 480.0,14.2"'), true);
+  expect('a sample sits at its own time', full.includes('points="0.0,74.0 240.0,68.0 480.0,26.0"'), true);
   expect('a failing newest value warns', full.includes('stroke="BAD"') && !full.includes('GOOD'), true);
   expect('a watched window says so', full.includes('>last 120 s<'), true);
   const young = chart([9, 2], [t0 + 100 * s, t0 + 120 * s], t0 + 120 * s, t0 + 90 * s, { ...look, ok: v => v < 5 });
   expect('a passing newest value does not warn', young.includes('stroke="GOOD"') && !young.includes('BAD'), true);
   expect('a window still filling says how far', young.includes('>30 of 120 s<'), true);
-  expect('a sample older than the window stays at the left edge', chart([1, 2], [t0 - 500 * s, t0], t0, t0 - 500 * s, look).includes('points="0.0,87.8 480.0,78.6"'), true);
+  expect('a sample older than the window stays at the left edge', chart([1, 2], [t0 - 500 * s, t0], t0, t0 - 500 * s, look).includes('points="0.0,74.0 480.0,68.0"'), true);
+  expect('the plot keeps to its band, clear of the axis labels', chart([0, 10], [t0, t0 + s], t0 + s, t0, look).includes('points="476.0,80.0 480.0,20.0"'), true);
   expect('nothing to judge, no warning', chart([0, 0], [t0, t0 + s], t0 + s, t0, look).includes('stroke="GOOD"'), true);
   expect('the stream rate is never judged', CHARTS.thrS.ok, undefined);
   expect('a weak signal warns where the quality rule does', [CHARTS.rssiS.ok(FAIR_DBM), CHARTS.rssiS.ok(FAIR_DBM - 1)].join(), 'true,false');

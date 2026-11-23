@@ -89,7 +89,7 @@ button.on:hover{background:var(--k-56652e)}   /* an active chip stays olive unde
 .health{background:var(--olive-l);color:var(--olive);cursor:help}
 .health.play{background:var(--k-dfe9c8);color:var(--k-3f5f1a)}.health.warn{background:var(--k-f3e3b8);color:var(--k-7a5a12)}.health.off{background:var(--k-f6dcd6);color:var(--err)}.health.dim{background:var(--k-eee6d8);color:var(--k-8a7a6a)}
 .health.play::before{content:'';display:inline-block;width:6px;height:6px;border-radius:50%;background:currentColor;margin-right:5px;vertical-align:1px}
-.sub{color:var(--muted);font-size:12.5px;margin:2px 0 10px} .row > .sub{margin:0}   /* a note inside a row sits on the line; as a class rule (not inline) the .ls margin can still move it into the control column */
+.sub{color:var(--muted);font-size:12.5px;margin:2px 0 10px;text-wrap:pretty} .row > .sub{margin:0}   /* a note inside a row sits on the line; as a class rule (not inline) the .ls margin can still move it into the control column */
 /* tab strip: always one line (the eight tabs fit a 460 px card); overflow scrolls sideways without a scrollbar taking height */
 .tabs{display:flex;gap:3px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:8px 0 10px;border-bottom:1px solid var(--line);padding-bottom:8px} .tabs::-webkit-scrollbar{display:none}
 .tabs button{flex:none;background:transparent;color:var(--muted);padding:3px 6px;font-size:12.5px;border-radius:8px}
@@ -163,7 +163,7 @@ table.t{border-collapse:collapse;font-size:12.5px;width:100%}table.t td{padding:
 /* min · max · mean on a line of their own: beside the value they were cut off at every usual window width */
 .mon-h{display:flex;flex-wrap:wrap;gap:0 8px;align-items:baseline;font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden} .mon-h b{font-size:15px;color:var(--ink);font-variant-numeric:tabular-nums} .mon-h .mm{flex-basis:100%;min-height:15px;font-size:11px;font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis}
 .mon-c{position:relative;height:88px;margin-top:4px;border-radius:6px;overflow:hidden;background:var(--k-fffaf0)} .mon-c svg{display:block;width:100%;height:100%}
-.mon-c .ax{position:absolute;font-size:10px;line-height:1;color:var(--muted);background:color-mix(in srgb,var(--k-fffaf0) 85%,transparent);padding:1px 3px;border-radius:3px;pointer-events:none;font-variant-numeric:tabular-nums} .mon-c .ax.tl{top:3px;left:3px} .mon-c .ax.bl{bottom:3px;left:3px} .mon-c .ax.br{bottom:3px;right:3px}
+.mon-c .ax{position:absolute;font-size:10px;line-height:1;color:var(--muted);padding:1px 3px;pointer-events:none;font-variant-numeric:tabular-nums} .mon-c .ax.tl{top:3px;left:3px} .mon-c .ax.bl{bottom:3px;left:3px} .mon-c .ax.br{bottom:3px;right:3px}
 .pp-pad .pad{width:150px;height:150px}
 /* room compensation curves (measured / reference / correction) */
 .rcchart{margin:6px 0 2px} .rcchart svg{display:block;width:100%;height:auto;background:var(--k-fffaf0);border:1px solid var(--line);border-radius:10px} .rcleg{display:flex;gap:14px;flex-wrap:wrap;font-size:11.5px;color:var(--muted);margin:4px 0 0} .rcleg i{display:inline-block;width:14px;height:3px;border-radius:2px;vertical-align:middle;margin-right:5px}
