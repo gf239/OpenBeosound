@@ -355,7 +355,7 @@ function updatePairPanel({ prim, sec, st, wS, wP, rP, rS, txfDelta, thrS, thrP, 
     // glance strip lines
     setItems(panel, P+'.g1', spk? [`vol ${stt?.volume?.level?.level ?? '–'} / ${stt?.volume?.maximum?.level ?? '–'}`, mode? mode.name : '—', stt?.source?.name||'—', stt?.playback?.state?.value||'—', ...(stt?.volume?.muted?.muted? ['MUTED'] : [])] : ['–']);
     setItems(panel, P+'.g2', spk? [`bass ${fmt('bass',adj.bass)} / treble ${fmt('treble',adj.treble)}`, adj.directivity||'?', `loudness ${adj.loudness? 'on':'off'}`, `fade-in ${adj.fadein? 'on':'off'}`, `Beosonic ${tt? `${(+tt.x).toFixed(2)}, ${(+tt.y).toFixed(2)}` : '–'}`] : ['–']);
-    setItems(panel, P+'.g3', w? [`${P==='p'? 'home Wi-Fi' : 'link'} ${w.ssid||'?'}`, `${w.rssi?.level ?? '?'} dBm (${w.quality||'?'})`, `ch ${w.channel ?? '?'} ${bandOf(w.frequency)}`, ...(P==='s'? [kbps(thr)] : [])] : [spk? 'no radio data yet' : '–']);
+    setItems(panel, P+'.g3', w? [`${P==='p'? 'home Wi-Fi' : 'link'} ${w.ssid||'?'}`, `${w.rssi?.level ?? '?'} dBm (${w.quality||'?'})`, `ch ${w.channel ?? '?'} ${bandOf(w.frequency)}`, ...(P==='s' && thr!=null? [kbps(thr)] : [])] : [spk? 'no radio data yet' : '–']);   // the stream rate joins the line once it is known
     setF(panel, P+'.name', spk? spk.name : 's/n ' + (a.secondary?.serialNumber||'?'));
     panel.querySelectorAll(`.pp-card .nm[data-f="${P}.name"]`).forEach(n => { const cut = n.scrollWidth > n.clientWidth; if(cut && n.dataset.tip!==n.textContent) n.dataset.tip = n.textContent; else if(!cut && n.dataset.tip) delete n.dataset.tip; });   // an ellipsised name is readable on hover
     setF(panel, P+'.reach', spk? (spk.via? `via primary → /p/${spk.base}` : `direct ${spk.ip}`) : '–');

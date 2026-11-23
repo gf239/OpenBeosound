@@ -51,7 +51,8 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 // The number typed into an input, or null when it is empty or not a number: an empty field is never written as 0.
 const numIn = input => { const t = String(input?.value ?? '').trim(); if(t==='') return null; const v = Number(t); return Number.isFinite(v) ? v : null; };
 // The bitrate of its Wi-Fi link that a speaker reports counts in steps of 100 kbit/s. Every value seen is one of the standard's rates
-// read that way (1300 on 20 MHz at 2.4 GHz is 130 Mbit/s, 1376 on 40 MHz at 5 GHz is 137.6) and none is when read as kbit/s.
+// read that way, cut to a whole step (1300 on 20 MHz at 2.4 GHz is 130 Mbit/s, 1376 on 40 MHz at 5 GHz is 137.6, 1548 is 154.9),
+// and none is when read as kbit/s.
 const phyRate = v => v==null? '–' : `${+(v / 10).toFixed(1)} Mbit/s`;
 
 // base = "192.168.1.20" or "192.168.1.20/proxy/12345678" (a paired secondary is reachable only through its primary)
@@ -106,7 +107,7 @@ const TIP = {
   powerlink: 'Powerlink = wired B&O speaker link (RJ45). Enabled: the speaker follows a TV/amplifier over that cable; channel = which channel it plays; latency = extra delay for that input.',
   reboot: 'Restart the speaker software; playback stops for about a minute.',
   standby: 'Network standby: off, but still listening on the network.',
-  status: 'One-word state, re-checked every 5 s: PLAYING, MUTED, PAUSED, IDLE, STANDBY, BOOTING, UPDATING, CALIBRATING, DIAGNOSING, SHUTDOWN, ERROR, OFFLINE; “checking…” until the first answer. Hover for the time of the last check.',
+  status: 'One-word state, re-checked every 5 s: PLAYING, MUTED, PAUSED, IDLE, STANDBY, BOOTING, UPDATING, CALIBRATING, DIAGNOSING, SHUTDOWN, ERROR, OFFLINE; “checking…” until the first answer.',
   exp: 'Undocumented route, verified on this speaker model — see docs/mozart-api.md.',
   bt: 'Bluetooth sink (A2DP). Status = whether a device is connected and streaming; Forget removes a device from the speaker’s pairing list (DELETE setup/bluetooth/devices/<address>); pairing mode can only be started on the speaker itself.',
   rcmode: 'Room compensation per listening mode: “correction on” stores roomCompensation = [@internal] in the mode, “bypass” stores [] — the speaker then plays that mode uncorrected. The mode is re-activated after the write; the stored value is read back (the speaker reports no other applied-state for it).',
