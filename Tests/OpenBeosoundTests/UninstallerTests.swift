@@ -45,6 +45,13 @@ import Testing
         #expect(args == ["", "/tmp/x.log"])
     }
 
+    @Test func sizesAreWrittenTheSameInEveryRegion() {
+        #expect(Uninstaller.size(0) == "0 bytes")
+        #expect(Uninstaller.size(500) == "500 bytes")
+        #expect(Uninstaller.size(721_000) == "721 kB")
+        #expect(Uninstaller.size(10_800_000) == "10.8 MB")
+    }
+
     @Test func pathsAreArgumentsNeverScript() {
         // Every path reaches the helper as "$@"; none is interpolated into the script text.
         let script = Uninstaller.helperScript(trash: false)

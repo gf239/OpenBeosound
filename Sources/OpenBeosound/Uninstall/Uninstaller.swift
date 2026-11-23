@@ -150,8 +150,10 @@ final class Uninstaller: ObservableObject {
         NSPasteboard.general.setString(logText, forType: .string)
     }
 
+    /// A size in the app's own English, whatever the Mac's region: "10.8 MB", as every other number
+    /// the app shows, where a region with a decimal comma would otherwise write "10,8 MB".
     static func size(_ bytes: Int64) -> String {
-        bytes <= 0 ? "0 bytes" : ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+        bytes <= 0 ? "0 bytes" : bytes.formatted(.byteCount(style: .file).locale(Locale(identifier: "en_US")))
     }
 
     private func say(_ kind: Line.Kind, _ text: String) {
