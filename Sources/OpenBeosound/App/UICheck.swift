@@ -209,14 +209,20 @@ enum UICheck {
         var pictured = 0
         for tab in tabs {
             _ = await onCard("sp.el.querySelector('[data-tab=\"\(tab)\"]').click(); scrollTo(0, 0); return 'ok';")
+            // The raw console opens on "GET state": that is sent, so that the picture shows an answer too.
+            if tab == "raw" {
+                _ = await onCard("if (sp.el.querySelector('[data-raw=\"method\"]').value === 'GET') sp.el.querySelector('[data-a=\"raw-send\"]').click(); return 'ok';")
+            }
             await sleep(2.5)   // a tab reads what it shows when it is opened
             let height = ((try? await web.evaluateJavaScript("document.documentElement.scrollHeight")) as? Double) ?? 860
             resize(app.panelWindow?.window, to: NSSize(width: 1280, height: min(max(height, 860), 8000)))
             await sleep(0.7)
             let box = await onCard("const r = sp.el.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].join(' ');")
                 .split(separator: " ").compactMap { Double($0) }
-            guard box.count == 4, box[2] > 0, box[3] > 0,
-                  let picture = await snapshot(web, NSRect(x: box[0], y: box[1], width: box[2], height: box[3])) else { continue }
+            let picture = box.count == 4 && box[2] > 0 && box[3] > 0
+                ? await snapshot(web, NSRect(x: box[0], y: box[1], width: box[2], height: box[3])) : nil
+            if tab == "raw" { _ = await onCard("sp.el.querySelector('[data-out=\"raw\"]').textContent = ''; return 'ok';") }
+            guard let picture else { continue }
             save(picture, "panel-\(secondary ? "secondary" : "card")-\(tab)-\(suffix)", "\(Int(box[2]))×\(Int(box[3])) pt")
             pictured += 1
         }
@@ -227,8 +233,8 @@ enum UICheck {
     }
 
     /// What the panel keeps folded away until someone opens it: the Setup and Log windows, the Details of
-    /// the stereo pair, the Layout menu and the pairing wizard, which opens on its first step and only
-    /// reads there. Each is opened, pictured and put back as it was, the saved layout included.
+    /// the stereo pair, the Layout menu, the pairing wizard, which opens on its first step and only reads
+    /// there, and a tooltip. Each is opened, pictured and put back as it was, the saved layout included.
     private static func foldedParts(_ app: AppDelegate, _ web: WKWebView, _ suffix: String) async {
         // `shown` is what to picture: an element, or [left, top, width, height] in the page.
         let parts: [(name: String, open: String, shown: String)] = [
@@ -238,9 +244,11 @@ enum UICheck {
             ("menu-layout", "const el = document.querySelector('#layout'); if (!el) return ''; __uicheck.kept = { menu: el }; el.open = true;", "document.querySelector('header#top') || document.querySelector('#layout')"),
             // The wizard lies over the dimmed page, below the header: pictured from the top of the page to just below its box.
             ("wizard", "if (!document.querySelector('#wiz .wiz')) return ''; __uicheck.kept = { wizard: true }; openWizard();", "(r => [0, 0, innerWidth, r.bottom + 40])(document.querySelector('#wiz .wiz').getBoundingClientRect())"),
+            // A tooltip: the longest one, on the state badge of the first card, as a pointer over the badge brings it up.
+            ("tooltip", "const el = [...speakers.values()].find(s => s.el)?.el.querySelector('.health[data-tip]'); if (!el) return ''; __uicheck.kept = { tip: true }; const r = el.getBoundingClientRect(); el.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, clientX: r.left + r.width / 2, clientY: r.bottom - 2 }));", "(r => r.width ? [Math.max(0, r.left - 300), Math.max(0, r.top - 70), r.width + 340, r.height + 100] : null)(document.querySelector('#tip.on')?.getBoundingClientRect() || {})"),
         ]
         let keep = "const keep = (id, el) => { __uicheck.kept = { id, state: el.dataset.state, details: el.dataset.details, saved: JSON.stringify(UI.get(id)) }; };"
-        let back = "(() => { const k = __uicheck.kept; if (!k) return ''; delete __uicheck.kept; if (k.menu) { k.menu.open = false; return 'ok'; } if (k.wizard) { closeWizard(); return 'ok'; } const el = winEl(k.id); if (k.id === 'pair') toggleDetails(k.details === '1'); el.dataset.state = k.state; winAria(el, k.state === 'open'); UI.del(k.id); const saved = JSON.parse(k.saved); if (Object.keys(saved).length) UI.set(k.id, saved); dockRender(); scrollTo(0, 0); return 'ok'; })()"
+        let back = "(() => { const k = __uicheck.kept; if (!k) return ''; delete __uicheck.kept; if (k.menu) { k.menu.open = false; return 'ok'; } if (k.wizard) { closeWizard(); return 'ok'; } if (k.tip) { document.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); return 'ok'; } const el = winEl(k.id); if (k.id === 'pair') toggleDetails(k.details === '1'); el.dataset.state = k.state; winAria(el, k.state === 'open'); UI.del(k.id); const saved = JSON.parse(k.saved); if (Object.keys(saved).length) UI.set(k.id, saved); dockRender(); scrollTo(0, 0); return 'ok'; })()"
         var pictured: [String] = []
         for part in parts {
             let opened = ((try? await web.evaluateJavaScript("(() => { \(keep) \(part.open) scrollTo(0, 0); return 'ok'; })()")) as? String) ?? ""
