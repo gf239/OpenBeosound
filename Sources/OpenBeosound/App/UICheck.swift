@@ -67,7 +67,7 @@ enum UICheck {
             MainActor.assumeIsolated { launched = true }
         }
         // Whatever happens (a modal alert with nobody to click it, a hung request), the check ends.
-        let patience = wantsPictures ? 900 : 240   // the pictures wait until the link charts are full
+        let patience = wantsPictures ? 900 : 360   // a run takes about 3.5 minutes; the pictures also wait until the link charts are full
         DispatchQueue.global().asyncAfter(deadline: .now() + .seconds(patience)) {
             FileHandle.standardError.write(Data("UI check: gave up after \(patience) s\n".utf8))
             exit(3)
@@ -184,22 +184,28 @@ enum UICheck {
             await panelSummary(web, "panel-after-scan")
             await shootWeb(web, "panel-after-scan")
         }
-        await cardTabs(app, web, suffix)
+        await cardTabs(app, web, suffix, secondary: false)
+        await cardTabs(app, web, suffix, secondary: true)
+        await foldedParts(app, web, suffix)
         await roomCompensationChart(web, suffix)
         if wantsPictures { await panelPictures(app, web, suffix) }
     }
 
-    /// Every tab of the first speaker's card, opened as a click opens it, with the window as tall as
-    /// the page so that nothing is cut off; then the card is back on the tab it showed before.
-    private static func cardTabs(_ app: AppDelegate, _ web: WKWebView, _ suffix: String) async {
-        let step = "card tabs (\(suffix))"
+    /// Every tab of a speaker's card, opened as a click opens it, with the window as tall as the page so
+    /// that nothing is cut off; then the card is back on the tab it showed before. Once for the first
+    /// speaker and once for the secondary of a pair: a secondary answers some requests differently, so
+    /// its card can go wrong where the primary's does not.
+    private static func cardTabs(_ app: AppDelegate, _ web: WKWebView, _ suffix: String, secondary: Bool) async {
+        let step = "\(secondary ? "secondary's card tabs" : "card tabs") (\(suffix))"
+        let card = secondary ? "[...speakers.values()].find(s => s.el && s.via)"
+                             : "([...speakers.values()].find(s => s.el && !s.via) || [...speakers.values()].find(s => s.el))"
         func onCard(_ body: String) async -> String {
-            let js = "(() => { const sp = [...speakers.values()].find(s => s.el && !s.via) || [...speakers.values()].find(s => s.el); if (!sp) return ''; \(body) })()"
+            let js = "(() => { const sp = \(card); if (!sp) return ''; \(body) })()"
             return ((try? await web.evaluateJavaScript(js)) as? String) ?? ""
         }
         let listed = await onCard("__uicheck.tab = sp.el.querySelector('[data-tab].on')?.dataset.tab || ''; return [...sp.el.querySelectorAll('[data-tab]')].map(b => b.dataset.tab).join(' ');")
         let tabs = listed.split(separator: " ").map(String.init).filter { !$0.isEmpty && $0.allSatisfy(\.isLetter) }
-        guard !tabs.isEmpty else { note(step, true, "skipped: no speaker card"); return }
+        guard !tabs.isEmpty else { note(step, true, secondary ? "skipped: no secondary's card" : "skipped: no speaker card"); return }
         var pictured = 0
         for tab in tabs {
             _ = await onCard("sp.el.querySelector('[data-tab=\"\(tab)\"]').click(); scrollTo(0, 0); return 'ok';")
@@ -211,13 +217,61 @@ enum UICheck {
                 .split(separator: " ").compactMap { Double($0) }
             guard box.count == 4, box[2] > 0, box[3] > 0,
                   let picture = await snapshot(web, NSRect(x: box[0], y: box[1], width: box[2], height: box[3])) else { continue }
-            save(picture, "panel-card-\(tab)-\(suffix)", "\(Int(box[2]))×\(Int(box[3])) pt")
+            save(picture, "panel-\(secondary ? "secondary" : "card")-\(tab)-\(suffix)", "\(Int(box[2]))×\(Int(box[3])) pt")
             pictured += 1
         }
         _ = await onCard("sp.el.querySelector('[data-tab=\"' + (__uicheck.tab || 'sound') + '\"]')?.click(); delete __uicheck.tab; scrollTo(0, 0); return 'ok';")
         resize(app.panelWindow?.window, to: NSSize(width: 1280, height: 860))
         await sleep(1)
         note(step, pictured == tabs.count, "\(pictured) of \(tabs.count) pictured: \(tabs.joined(separator: ", "))")
+    }
+
+    /// What the panel keeps folded away until someone opens it: the Setup and Log windows, the Details of
+    /// the stereo pair, the Layout menu and the pairing wizard, which opens on its first step and only
+    /// reads there. Each is opened, pictured and put back as it was, the saved layout included.
+    private static func foldedParts(_ app: AppDelegate, _ web: WKWebView, _ suffix: String) async {
+        // `shown` is what to picture: an element, or [left, top, width, height] in the page.
+        let parts: [(name: String, open: String, shown: String)] = [
+            ("window-setup", "const el = winEl('setup'); if (!el) return ''; keep('setup', el); setWin('setup', 'open');", "winEl('setup')"),
+            ("window-log", "const el = winEl('log'); if (!el) return ''; keep('log', el); setWin('log', 'open');", "winEl('log')"),
+            ("pair-details", "const el = winEl('pair'); if (!el || el.dataset.present === '0') return ''; keep('pair', el); toggleDetails(true);", "winEl('pair')"),
+            ("menu-layout", "const el = document.querySelector('#layout'); if (!el) return ''; __uicheck.kept = { menu: el }; el.open = true;", "document.querySelector('header#top') || document.querySelector('#layout')"),
+            // The wizard lies over the dimmed page, below the header: pictured from the top of the page to just below its box.
+            ("wizard", "if (!document.querySelector('#wiz .wiz')) return ''; __uicheck.kept = { wizard: true }; openWizard();", "(r => [0, 0, innerWidth, r.bottom + 40])(document.querySelector('#wiz .wiz').getBoundingClientRect())"),
+        ]
+        let keep = "const keep = (id, el) => { __uicheck.kept = { id, state: el.dataset.state, details: el.dataset.details, saved: JSON.stringify(UI.get(id)) }; };"
+        let back = "(() => { const k = __uicheck.kept; if (!k) return ''; delete __uicheck.kept; if (k.menu) { k.menu.open = false; return 'ok'; } if (k.wizard) { closeWizard(); return 'ok'; } const el = winEl(k.id); if (k.id === 'pair') toggleDetails(k.details === '1'); el.dataset.state = k.state; winAria(el, k.state === 'open'); UI.del(k.id); const saved = JSON.parse(k.saved); if (Object.keys(saved).length) UI.set(k.id, saved); dockRender(); scrollTo(0, 0); return 'ok'; })()"
+        var pictured: [String] = []
+        for part in parts {
+            let opened = ((try? await web.evaluateJavaScript("(() => { \(keep) \(part.open) scrollTo(0, 0); return 'ok'; })()")) as? String) ?? ""
+            guard opened == "ok" else { continue }
+            await sleep(1.5)
+            // The wizard reads the speakers' associations before it shows its first step.
+            if part.name == "wizard" {
+                for _ in 0..<20 {
+                    let checking = ((try? await web.evaluateJavaScript("document.querySelector('#wizbody').textContent.includes('Checking the speakers')")) as? Bool) ?? false
+                    if !checking { break }
+                    await sleep(0.5)
+                }
+            }
+            let height = ((try? await web.evaluateJavaScript("document.documentElement.scrollHeight")) as? Double) ?? 860
+            resize(app.panelWindow?.window, to: NSSize(width: 1280, height: min(max(height, 860), 8000)))
+            await sleep(0.7)
+            let box = (((try? await web.evaluateJavaScript("(() => { const e = \(part.shown); if (!e) return ''; if (Array.isArray(e)) return e.join(' '); const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, Math.max(r.height, e.scrollHeight)].join(' '); })()")) as? String) ?? "")
+                .split(separator: " ").compactMap { Double($0) }
+            // The open Layout menu hangs below the header: take the room it needs with it.
+            let extra: Double = part.name == "menu-layout" ? 320 : 0
+            if box.count == 4, box[2] > 0, box[3] > 0,
+               let picture = await snapshot(web, NSRect(x: box[0], y: box[1], width: box[2], height: box[3] + extra)) {
+                save(picture, "panel-\(part.name)-\(suffix)", "\(Int(box[2]))×\(Int(box[3] + extra)) pt")
+                pictured.append(part.name)
+            }
+            _ = try? await web.evaluateJavaScript(back)
+            await sleep(0.5)
+        }
+        resize(app.panelWindow?.window, to: NSSize(width: 1280, height: 860))
+        await sleep(1)
+        note("folded parts (\(suffix))", pictured.count == parts.count, "\(pictured.count) of \(parts.count) pictured: \(pictured.joined(separator: ", "))")
     }
 
     /// The room compensation chart needs curves, and not every speaker reports any. Made-up ones are put
