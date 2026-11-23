@@ -441,8 +441,35 @@ enum UICheck {
         NSGraphicsContext.restoreGraphicsState()
         circularCapsuleBorders(view.layer)
         view.cacheDisplay(in: view.bounds, to: rep)
+        fillHoles(rep)
         save(rep, name, "\(Int(size.width))×\(Int(size.height)) pt")
         return rep
+    }
+
+    /// `cacheDisplay` leaves some marks as see-through pixels where the screen shows them over what
+    /// lies beneath: the tick marks of a slider come out as black at 15 % with nothing under them, and
+    /// let through whatever a picture is later laid over. A window has no see-through pixels, so each
+    /// one is laid over the solid pixel nearest to its left (to its right at the start of a row), which
+    /// is the surface the mark was drawn on.
+    private static func fillHoles(_ rep: NSBitmapImageRep) {
+        guard rep.bitsPerPixel == 32, rep.samplesPerPixel == 4, !rep.isPlanar, let data = rep.bitmapData else { return }
+        let straight = rep.bitmapFormat.contains(.alphaNonpremultiplied)
+        let (r, g, b, a) = rep.bitmapFormat.contains(.alphaFirst) ? (1, 2, 3, 0) : (0, 1, 2, 3)
+        for y in 0..<rep.pixelsHigh {
+            let row = data + y * rep.bytesPerRow
+            guard let first = (0..<rep.pixelsWide).first(where: { row[$0 * 4 + a] == 255 }) else { continue }
+            var under = (row[first * 4 + r], row[first * 4 + g], row[first * 4 + b])
+            for x in 0..<rep.pixelsWide {
+                let pixel = row + x * 4
+                let alpha = Int(pixel[a])
+                if alpha == 255 { under = (pixel[r], pixel[g], pixel[b]); continue }
+                func over(_ top: UInt8, _ below: UInt8) -> UInt8 {
+                    UInt8(min(255, (straight ? Int(top) * alpha / 255 : Int(top)) + Int(below) * (255 - alpha) / 255))
+                }
+                pixel[r] = over(pixel[r], under.0); pixel[g] = over(pixel[g], under.1); pixel[b] = over(pixel[b], under.2)
+                pixel[a] = 255
+            }
+        }
     }
 
     /// A bitmap of `size` points at `pictureScale` pixels per point.
