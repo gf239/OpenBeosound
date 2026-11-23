@@ -113,7 +113,10 @@ enum UICheck {
             await sleep(1)
 
             let popover = await shootPopover(app, "popover-\(suffix)")
-            if wantsPictures, let popover { savePicture(rounded(popover, radius: 14, line: NSColor(Theme.line), appearance: appearance), "popover-\(suffix)") }
+            if wantsPictures, let popover {
+                savePicture(rounded(popover, radius: 14, line: NSColor(Theme.line), appearance: appearance), "popover-\(suffix)")
+                rememberState("popover, \(suffix)")
+            }
 
             app.showControlWindow()
             resize(app.controlWindow?.window, to: NSSize(width: 380, height: 860))
@@ -135,6 +138,14 @@ enum UICheck {
             app.settingsWindow?.close()
 
             await checkPanel(app, suffix: suffix, scan: appearance == .aqua)
+        }
+
+        if wantsPictures, let first = pictured.first {
+            // The README shows these pictures side by side, the popover in front of the panel, light beside dark.
+            let changed = pictured.filter { $0.state != first.state }
+            note("the speakers kept their state while the pictures were taken", changed.isEmpty,
+                 changed.isEmpty ? first.state
+                                 : ([first] + changed).map { "\($0.moment): \($0.state)" }.joined(separator: " | ") + " | take the pictures again")
         }
 
         // Let WebKit write the panel's storage before the process ends, as it would after a normal quit.
@@ -449,6 +460,18 @@ enum UICheck {
 
     // — pictures for the README ————————————————————————————————————————————
 
+    /// What the speakers were doing each time a picture for the README was taken. The pictures are
+    /// minutes apart and shown together, so they have to agree.
+    private static var pictured: [(moment: String, state: String)] = []
+    private static var pagePictured: String?
+
+    private static func rememberState(_ moment: String) {
+        let state = PairModel.shared.speakers
+            .map { "\($0.name.isEmpty ? "speaker" : $0.name): \($0.status), \($0.source), volume \($0.volume)\($0.muted ? ", muted" : "")" }
+            .joined(separator: "; ")
+        pictured.append((moment, state))
+    }
+
     private static let pictures = folder.appendingPathComponent("pictures", isDirectory: true)
 
     private static func savePicture(_ rep: NSBitmapImageRep, _ name: String) {
@@ -504,6 +527,12 @@ enum UICheck {
             return
         }
 
+        rememberState("panel, \(suffix)")
+        let onPage = ((try? await web.evaluateJavaScript("[...speakers.values()].map(s => [s.name, s.state?.powerState?.value, s.state?.source?.name, s.state?.playback?.state?.value, 'volume ' + s.state?.volume?.level?.level, s.state?.volume?.muted?.muted ? 'muted' : ''].join(' ').trim()).join('; ')")) as? String) ?? "?"
+        if let before = pagePictured, before != onPage {
+            note("the panel shows the speakers in one state in light and dark", false, "\(before) | \(onPage) | take the pictures again")
+        }
+        pagePictured = pagePictured ?? onPage
         if let page = await snapshot(web, nil) { savePicture(page, "panel-\(suffix)") }
         for (name, selector) in [("panel-pair", ".win[data-win=\"pair\"]"), ("panel-scan", ".win[data-win=\"scan\"]")] {
             let js = "(() => { const e = document.querySelector('\(selector)'); if (!e || !e.offsetHeight) return ''; const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height, parseFloat(getComputedStyle(e).borderTopLeftRadius) || 0].join(' '); })()"

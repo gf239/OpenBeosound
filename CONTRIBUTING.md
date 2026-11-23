@@ -26,8 +26,9 @@ them.
 
 `scripts/ui-check.sh --pictures` also redraws the pictures the README shows, in `docs/images`. For those the
 panel shows addresses, serial numbers, the Wi-Fi name and Bluetooth device names as made-up ones and times in
-UTC, and what is playing is left out; the check fails if an address, a serial number or a track is left. Look
-at every picture before you commit it.
+UTC, and what is playing is left out; the check fails if an address, a serial number or a track is left, or if
+the speakers change what they do while the pictures are taken, so leave them alone for those minutes. Look at
+every picture before you commit it.
 
 - Read [docs/architecture.md](docs/architecture.md) first.
 - No third-party dependencies. The app uses Apple frameworks and its own code only; the web panel loads
