@@ -510,6 +510,8 @@ enum UICheck {
     /// then the whole page, the top of it, and two of its windows cut out along their own corners.
     private static func panelPictures(_ app: AppDelegate, _ web: WKWebView, _ suffix: String) async {
         try? FileManager.default.createDirectory(at: pictures, withIntermediateDirectories: true)
+        // The scan left the focus on a button of its window, and a key window draws a ring around it.
+        _ = try? await web.evaluateJavaScript("document.activeElement?.blur(); true")
         // No pair, no charts. Otherwise every chart that has samples must have its whole window of them.
         let filled = await waitJS(web, 330, "(() => { const a = [...document.querySelectorAll('.win[data-win=\"pair\"] .ax.br')].map(e => e.textContent); return !a.length || (a.some(t => /^last /.test(t)) && !a.some(t => / of /.test(t))); })()")
         note("link charts for the pictures (\(suffix))", filled, filled ? "full" : "still filling after 330 s")
