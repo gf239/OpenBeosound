@@ -150,9 +150,10 @@ table.t{border-collapse:collapse;font-size:12.5px;width:100%}table.t td{padding:
 .lastchg{font-size:12px;color:var(--muted);margin:0 0 6px}.lastchg b{color:var(--olive)}.lastchg b.bad{color:var(--err)}
 /* ---- stereo pair window */
 .win.pair h3{font-size:16px;color:var(--olive);margin:12px 0 6px}
-.pp-sum{display:grid;grid-template-columns:1fr minmax(220px,280px) 1fr;gap:14px;align-items:start}
+.pp-sum{display:grid;grid-template-columns:1fr minmax(220px,280px) 1fr;gap:14px}   /* the two speakers' cards are as tall as the taller one */
 @media (min-width:1400px){.pp-sum{grid-template-columns:1fr minmax(260px,360px) 1fr}}
-.pp-card{background:var(--k-fff);border:1px solid var(--line);border-radius:14px;padding:12px 14px;display:grid;gap:4px;font-size:12.5px;color:var(--muted);align-content:start;min-width:0;container:ppcard / inline-size}
+.pp-card{background:var(--k-fff);border:1px solid var(--line);border-radius:14px;padding:12px 14px;display:grid;grid-template-rows:repeat(4,auto) 1fr;gap:4px;font-size:12.5px;color:var(--muted);min-width:0;container:ppcard / inline-size}
+.pp-card > div:not(.gl){align-self:end}   /* the name and three lines take their height; "Open card" sits at the bottom of both cards, whichever has a line more */
 .pp-card h4{margin:0 0 2px;font-size:17px;color:var(--ink);display:flex;gap:8px;align-items:center;flex-wrap:nowrap}
 .pp-card h4 .nm{flex:1 1 0;min-width:0;contain:inline-size;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}   /* the status badge stays on the title line; a long name shrinks with an ellipsis (full name in the tooltip). contain: the nowrap name must not widen the card */
 @container ppcard (max-width:360px){.pp-card h4{gap:6px;font-size:16px} .pp-card h4 .role-mark{display:none}}   /* narrow glance card (1000 px viewport): PRI / SEC and a tighter title leave the name its room, like the card bar */
