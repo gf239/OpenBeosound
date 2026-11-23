@@ -50,6 +50,9 @@ const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 // The number typed into an input, or null when it is empty or not a number: an empty field is never written as 0.
 const numIn = input => { const t = String(input?.value ?? '').trim(); if(t==='') return null; const v = Number(t); return Number.isFinite(v) ? v : null; };
+// The bitrate of its Wi-Fi link that a speaker reports counts in steps of 100 kbit/s. Every value seen is one of the standard's rates
+// read that way (1300 on 20 MHz at 2.4 GHz is 130 Mbit/s, 1376 on 40 MHz at 5 GHz is 137.6) and none is when read as kbit/s.
+const phyRate = v => v==null? '–' : `${+(v / 10).toFixed(1)} Mbit/s`;
 
 // base = "192.168.1.20" or "192.168.1.20/proxy/12345678" (a paired secondary is reachable only through its primary)
 const INFLIGHT = new Set();           // every request in progress; Reset aborts them all

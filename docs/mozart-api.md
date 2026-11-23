@@ -42,7 +42,7 @@ These are real ways to get a speaker into trouble:
 | GET | `sound/settings`, `sound/settings/adjustments` | *Undocumented.* All adjustments, including `ambience`, `ecoMode`, `fadein`. |
 | GET | `beolink/self` | Friendly name and JID. The serial number is the third dot-separated part of the JID. |
 | GET | `product/info` | Serial, item and type numbers, MAC addresses, hardware revisions, firmware versions. |
-| GET | `network`, `network/wired`, `network/wireless` | Addresses, SSID, BSSID, channel, RSSI, rates and counters. |
+| GET | `network`, `network/wired`, `network/wireless` | Addresses, SSID, BSSID, channel, RSSI, rates and counters. In `rxInfo` and `txInfo`, `bitrate` counts in steps of 100 kbit/s (`1300` is 130 Mbit/s) and `bytes` is a signed 32-bit number: negative past 2 GB, starting again at 4 GB. |
 | GET | `state/microphones` | Microphone state and the physical microphone switch. |
 
 ## Sound

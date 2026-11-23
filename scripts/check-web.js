@@ -93,6 +93,23 @@ var __checkWebFiles = typeof scriptArgs !== 'undefined' ? scriptArgs : arguments
   expect('failed transmissions warn where the quality rule does', [CHARTS.txfS.ok(FAIR_TXF), CHARTS.txfS.ok(FAIR_TXF + 0.1)].join(), 'true,false');
   expect('a round-trip longer than a tick warns', [CHARTS.rttS.ok(TICK_MS), CHARTS.rttS.ok(TICK_MS + 1)].join(), 'true,false');
 
+  // core.js: the Wi-Fi bitrate arrives in steps of 100 kbit/s.
+  expect('a bitrate of 1300 is 130 Mbit/s', phyRate(1300), '130 Mbit/s');
+  expect('a bitrate of 1376 is 137.6 Mbit/s', phyRate(1376), '137.6 Mbit/s');
+  expect('no bitrate is a dash', phyRate(undefined), '–');
+
+  // pair.js: the speakers' byte counts are 32 bits wide and arrive signed.
+  expect('a count past 2 GB is read as it was meant', u32(-226095971), 4068871325);
+  expect('a count below 2 GB is left alone', u32(1160000000), 1160000000);
+  expect('no count stays no count', fmtB(u32(undefined)), '–');
+  expect('growth across the sign change', grown(-2147483648, 2147483647), 1);
+  expect('growth across the start at zero', grown(500, -296), 796);
+  expect('ordinary growth', grown(1500, 1000), 500);
+  expect('a rate from two readings, in kbit/s', rate({ bytes:-1000, packets:20 }, { bytes:-63500, packets:10 }, 0.5), 1000);
+  expect('no rate without an earlier reading', rate({ bytes:5, packets:1 }, undefined, 0.5), null);
+  expect('no rate without time between two readings', rate({ bytes:5, packets:2 }, { bytes:1, packets:1 }, 0), null);
+  expect('no rate across a restart', rate({ bytes:1000, packets:3 }, { bytes:-1294967296, packets:26000000 }, 60), null);
+
   // cards.js: the room compensation chart draws one line for each curve a speaker reports, over a logarithmic frequency axis.
   const flat = [{ frequency: 100, gain: 0 }, { frequency: 1000, gain: 0 }, { frequency: 10000, gain: 0 }];
   const curves = rcChart({ measuredResponse: flat, compensation: flat, referenceResponse: [] });

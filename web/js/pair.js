@@ -113,6 +113,12 @@ function linkQuality(st, secOnline, rssi, txfDelta, clock){
   const why = reasons.join(' · ') || (sp.health==='good' && (!clock || clock==='good') ? 'link healthy, clock in sync' : 'signal and stream healthy');
   return [q.toUpperCase(), q, notes.length? `${why} · ${notes.join(' · ')}` : why];
 }
+// The speakers report a byte count as a signed 32-bit number: the secondary's was seen negative and still climbing with the traffic.
+// u32 reads a count as it was meant. grown is how far one moved between two readings, also across the sign change and across the
+// start again at 4 GB. rate is that in kbit/s between two readings of rxInfo, or null where it cannot be told: no earlier reading,
+// no time between them, or a packet count that went back, which is a speaker that restarted.
+const U32 = 2 ** 32, u32 = v => v < 0? v + U32 : v, grown = (now, before) => ((now - before) % U32 + U32) % U32;
+const rate = (now, before, s) => !(s > 0) || now?.bytes==null || before?.bytes==null || (now.packets ?? 0) < (before.packets ?? 0)? null : grown(now.bytes, before.bytes) * 8 / s / 1000;
 const fmtB = b => b==null? '–' : b > 1e9? (b/1e9).toFixed(2)+' GB' : b > 1e6? (b/1e6).toFixed(1)+' MB' : b > 1e3? (b/1e3).toFixed(0)+' kB' : b+' B';
 const kbps = v => v==null? '–' : v >= 1000? (v/1000).toFixed(2)+' Mbit/s' : v.toFixed(0)+' kbit/s';
 // The four charts. A chart warns where the link quality rule does, and the round-trip when one takes longer than a tick, which the
@@ -141,17 +147,19 @@ async function pairTick(){
   if(slow && secOn) jobs.push(timed(sec.base,'state'), timed(sec.base,'speakerlink/role'));
   const res = await Promise.all(jobs); let i = 0;
   const [st, rP] = res[i++]; if(st) prim.d['speakerlink/status'] = st;
-  let netS = null, rS = null, slS = null;
+  let netS = null, rS = null, slS = null, readP = null;
   if(secOn){ [netS, rS] = res[i++]; [slS] = res[i++]; if(netS) sec.d.network = netS; if(slS) sec.d['speakerlink/status'] = slS; }
-  if(slow){ const [netP] = res[i++]; if(netP) prim.d.network = netP; const [stP] = res[i++]; if(stP) prim.state = stP; const [asc] = res[i++]; if(asc) prim.assoc = asc; const [lat] = res[i++]; if(lat) prim.d['beolink/latency'] = lat; const [bls] = res[i++]; if(bls) prim.d['beolink/settings'] = bls;
+  if(slow){ const [netP] = res[i++]; if(netP){ prim.d.network = netP; readP = netP.wireless?.networkInfo; } const [stP] = res[i++]; if(stP) prim.state = stP; const [asc] = res[i++]; if(asc) prim.assoc = asc; const [lat] = res[i++]; if(lat) prim.d['beolink/latency'] = lat; const [bls] = res[i++]; if(bls) prim.d['beolink/settings'] = bls;
     if(secOn){ const [stS] = res[i++]; if(stS) sec.state = stS; const [roleS] = res[i++]; if(roleS) sec.d['speakerlink/role'] = roleS; } }
   // ---- derived metrics
   const now = Date.now(), wS = netS?.wireless?.networkInfo, wP = prim.d.network?.wireless?.networkInfo;
-  const L = pair.last; let txfDelta = 0, thrS = null, thrP = null;
+  const L = pair.last; let txfDelta = 0, thrS = null;
   if(wS){ const dt = L.tS? (now - L.tS)/1000 : 0;
-    if(dt > 0){ txfDelta = Math.max(0, (wS.txInfo?.failed ?? 0) - (L.txfS ?? wS.txInfo?.failed ?? 0)) / dt; thrS = Math.max(0, ((wS.rxInfo?.bytes ?? 0) - (L.rxbS ?? wS.rxInfo?.bytes ?? 0)) * 8 / dt / 1000); }
-    L.tS = now; L.txfS = wS.txInfo?.failed; L.rxbS = wS.rxInfo?.bytes; L.txbS = wS.txInfo?.bytes; }
-  if(slow && wP){ const dt = L.tP? (now - L.tP)/1000 : 0; if(dt > 0) thrP = Math.max(0, ((wP.rxInfo?.bytes ?? 0) - (L.rxbP ?? wP.rxInfo?.bytes ?? 0)) * 8 / dt / 1000); L.tP = now; L.rxbP = wP.rxInfo?.bytes; }
+    if(dt > 0) txfDelta = Math.max(0, (wS.txInfo?.failed ?? 0) - (L.txfS ?? wS.txInfo?.failed ?? 0)) / dt;
+    thrS = rate(wS.rxInfo, L.rxS, dt); L.tS = now; L.txfS = wS.txInfo?.failed; L.rxS = {...wS.rxInfo}; }
+  // the primary's counters are read on slow ticks only: between two of them its rate stays as it was last measured
+  if(readP){ L.thrP = rate(readP.rxInfo, L.rxP, L.tP? (now - L.tP)/1000 : 0); L.tP = now; L.rxP = {...readP.rxInfo}; }
+  const thrP = L.thrP ?? null;
   push('rssiS', wS?.rssi?.level, now); push('rttP', rP, now); push('rttS', rS, now); push('txfS', wS? Math.round(txfDelta*10)/10 : undefined, now); push('thrS', thrS==null? undefined : Math.round(thrS), now);
   trim(now); pair.now = now; pair.since ??= now;
   pair.samples++;
@@ -211,7 +219,7 @@ function buildPairPanel(prim, sec, keepBadge){
       ${spk? `<div><button class="sm ghost xs" data-open-win="spk:${esc(spk.base)}" title="Show the full card of this speaker">Open card ›</button></div>` : ''}</div>`; };
   const linkGlance = `<div class="pp-link"><div class="q" data-f="q" data-cls="q">–</div><div data-f="qwhy"></div><span class="sync dim" data-f="sync" data-tip="Compares the sound settings of both speakers from the last 5 s state reads">–</span><span class="sync dim" data-f="msync" data-tip="Compares the listening-mode lists of both speakers: name, role, directivity, Beosonic, room compensation, Powerlink trigger">–</span></div>`;
   const mon = (label, f, k, tip) => `<div class="mon" title="${esc(tip)}"><div class="mon-h"><span>${label}</span><b data-f="${f}">–</b><span class="mm" data-f="mm.${k}"></span></div><div class="mon-c" data-sp="${k}"></div></div>`;
-  const monitor = `<div class="pp-mon">${mon('signal at the secondary', 'sp.rssiS', 'rssiS', 'RSSI of the primary’s access point as seen by the secondary (dBm); sampled every 500 ms, last 2 minutes')}${mon('API round-trip to the secondary', 'sp.rttS', 'rttS', 'One GET through the primary’s proxy to the secondary, ms — includes the wireless link hop')}${mon('failed transmissions', 'sp.txfS', 'txfS', 'Secondary’s failed Wi-Fi transmissions per second (delta of its counter)')}${mon('stream to the secondary', 'sp.thrS', 'thrS', 'Bit rate the secondary receives over the link (delta of its rx byte counter): ~66 kbit/s keepalive in standby, more while playing')}</div>`;
+  const monitor = `<div class="pp-mon">${mon('signal at the secondary', 'sp.rssiS', 'rssiS', 'RSSI of the primary’s access point as seen by the secondary (dBm); sampled every 500 ms, last 2 minutes')}${mon('API round-trip to the secondary', 'sp.rttS', 'rttS', 'One GET through the primary’s proxy to the secondary, ms — includes the wireless link hop')}${mon('failed transmissions', 'sp.txfS', 'txfS', 'Secondary’s failed Wi-Fi transmissions per second (delta of its counter)')}${mon('stream to the secondary', 'sp.thrS', 'thrS', 'Bit rate the secondary receives over the link (delta of its rx byte counter): low while nothing plays, more while playing')}</div>`;
   // Details: the dense tables, grouped
   const spk = (role) => { const side = sideOfRole(role); const P = role==='primary'? 'p' : 's';
     return `<div class="pp-spk"><h4><span class="side-mark on">${side==='left'?'L':'R'}</span><span data-f="${P}.name">–</span><span class="role-mark ${role}">${role.toUpperCase()}</span></h4>
@@ -223,7 +231,7 @@ function buildPairPanel(prim, sec, keepBadge){
         ['#','Software'], ['software · FEP', P+'.sw'], ['MAC (sta / ap)', P+'.mac', 'Wi-Fi station MAC and the two access-point MACs the speaker can run for a speakerlink secondary'],
         ['#','Radio'], [P==='p'? 'home Wi-Fi' : 'link Wi-Fi', P+'.ssid', P==='p'? 'SSID · BSSID of the router' : 'the secondary is a Wi-Fi client of the primary’s own access point'],
         ['channel · freq · width', P+'.chan'], ['signal · avg', P+'.rssi'], ['PHY bitrate rx / tx', P+'.bitrate', 'link-layer negotiated rates'], ['throughput rx', P+'.thr', 'actual received data rate from the byte counter deltas; for the secondary this is the audio stream from the primary'],
-        ['packets rx / tx', P+'.pkts'], ['bytes rx / tx', P+'.bytes'], ['tx failed total', P+'.txf'],
+        ['packets rx / tx', P+'.pkts'], ['bytes rx / tx', P+'.bytes', 'a 32-bit count: it starts again after 4 GB'], ['tx failed total', P+'.txf'],
         ['#','Network'], ['IP · gateway', P+'.ip'], ['DNS · DHCP', P+'.dns'], ['wired', P+'.wired'], ['power save', P+'.ps']])}</div></div>`; };
   const link = `<div class="pp-spk pp-linkkv"><h4>Link</h4>
       <div class="pp-kv">${kvRows([
@@ -369,10 +377,10 @@ function updatePairPanel({ prim, sec, st, wS, wP, rP, rS, txfDelta, thrS, thrP, 
     setF(panel, P+'.ssid', w? `${w.ssid||'?'} · ${w.bssid||'?'}` : '–');
     setF(panel, P+'.chan', w? `${w.channel ?? '?'} · ${w.frequency ?? '?'} MHz · ${w.bandwidth ?? '?'} MHz` : '–');
     setF(panel, P+'.rssi', w? `${w.rssi?.level ?? '?'} dBm · avg ${w.rssiAverage?.level ?? '?'} · ${w.quality||''}` : '–');
-    setF(panel, P+'.bitrate', w? `${kbps(w.rxInfo?.bitrate)} / ${kbps(w.txInfo?.bitrate)}` : '–');
+    setF(panel, P+'.bitrate', w? `${phyRate(w.rxInfo?.bitrate)} / ${phyRate(w.txInfo?.bitrate)}` : '–');
     setF(panel, P+'.thr', thr==null? '–' : kbps(thr));
     setF(panel, P+'.pkts', w? `${w.rxInfo?.packets ?? '?'} / ${w.txInfo?.packets ?? '?'}` : '–');
-    setF(panel, P+'.bytes', w? `${fmtB(w.rxInfo?.bytes)} / ${fmtB(w.txInfo?.bytes)}` : '–');
+    setF(panel, P+'.bytes', w? `${fmtB(u32(w.rxInfo?.bytes))} / ${fmtB(u32(w.txInfo?.bytes))}` : '–');
     setF(panel, P+'.txf', w? `${w.txInfo?.failed ?? '?'}` : '–');
     setF(panel, P+'.ip', n? `${ip.ipAddress||'?'} /${ip.subnetMask||'?'} · gw ${ip.defaultGateway||'?'}` : '–');
     setF(panel, P+'.dns', n? `${ip.preferredDns||'–'} ${ip.alternativeDns||''}${ip.isDhcp===undefined? '' : ` · DHCP ${ip.isDhcp}`}` : '–');
@@ -401,7 +409,7 @@ function updatePairPanel({ prim, sec, st, wS, wP, rP, rS, txfDelta, thrS, thrP, 
     const full = ['wlanAp1','wlanAp2'].find(k => macsP[k] && macNorm(macsP[k])===b), part = full || ['wlanAp1','wlanAp2'].find(k => macsP[k] && tail(macsP[k])===tail(wS.bssid));   // the AP rewrites its OUI, the device part stays
     if(part) ap = `BSSID = primary ${part}${la? ' (locally-administered bit set' + (full? ')' : ', OUI rewritten)') : ''}`; else if(macsP.wlanAp1 || macsP.wlanAp2) ap = 'BSSID matches no primary AP MAC'; }
   setF(panel, 'l.ap', ap);
-  setF(panel, 'l.band', `${wP? `home ${bandOf(wP.frequency)} ch\u00a0${wP.channel ?? '?'} (${wP.rssi?.level ?? '?'}\u00a0dBm, rx ${kbps(wP.rxInfo?.bitrate)})` : 'home –'} → ${wS? `link ${bandOf(wS.frequency)} ch\u00a0${wS.channel ?? '?'} · ${wS.bandwidth ?? '?'}\u00a0MHz` : 'link –'}`);
+  setF(panel, 'l.band', `${wP? `home ${bandOf(wP.frequency)} ch\u00a0${wP.channel ?? '?'} (${wP.rssi?.level ?? '?'}\u00a0dBm, rx ${phyRate(wP.rxInfo?.bitrate)})` : 'home –'} → ${wS? `link ${bandOf(wS.frequency)} ch\u00a0${wS.channel ?? '?'} · ${wS.bandwidth ?? '?'}\u00a0MHz` : 'link –'}`);
   const [syncTxt, syncCls, syncTip] = syncCheck(prim, sec); const sy = panel.querySelector('[data-f="sync"]'); if(sy){ if(sy.textContent!==syncTxt) sy.textContent = syncTxt; const cn = 'sync ' + syncCls; if(sy.className!==cn) sy.className = cn; sy.dataset.tip = syncTip; }
   setF(panel, 'sp.rssiS', wS? `${wS.rssi?.level ?? '?'} dBm` : '–'); setF(panel, 'sp.rttS', rS==null? '–' : `${rS} ms`); setF(panel, 'sp.txfS', wS? `${txfDelta.toFixed(1)} /s` : '–'); setF(panel, 'sp.thrS', thrS==null? '–' : kbps(thrS));
   const leftIsPrimary = (a.primary?.channel||'left')==='left'; const modeP = (prim.modes||[]).find(m => m.id===prim.active);
