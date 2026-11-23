@@ -136,6 +136,7 @@ enum UICheck {
                 note("settings window minimum size (\(suffix))", min.width >= 560 && min.height >= 470, "\(Int(min.width))×\(Int(min.height)) pt")
             }
             app.settingsWindow?.close()
+            await shootUninstallReview("uninstall-\(suffix)")
 
             await checkPanel(app, suffix: suffix, scan: appearance == .aqua)
         }
@@ -402,6 +403,26 @@ enum UICheck {
         stand.orderOut(nil)
         stand.contentView = nil
         return rep
+    }
+
+    /// The removal sheet as it opens from Settings: what would go, how big it is and the commands that
+    /// run after the app quits. It only reads the disk until its button is pressed, and nothing here
+    /// presses it.
+    private static func shootUninstallReview(_ name: String) async {
+        let size = NSSize(width: 640, height: 580)
+        let host = NSHostingView(rootView: UninstallSheet(uninstaller: Uninstaller.shared))
+        let stand = StandIn(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
+        stand.isReleasedWhenClosed = false
+        stand.backgroundColor = Theme.creamNS
+        stand.contentView = host
+        host.frame = NSRect(origin: .zero, size: size)
+        stand.makeKeyAndOrderFront(nil)
+        announceKey(stand)
+        await Uninstaller.shared.scan()
+        await sleep(1)
+        shoot(stand, name, view: host)
+        stand.orderOut(nil)
+        stand.contentView = nil
     }
 
     /// Stands in for the popover's window, which is key while the popover is open.
