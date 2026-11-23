@@ -346,6 +346,7 @@ enum UICheck {
     /// The panel as the README shows it: the link charts filled, identifiers masked (`pictureMask`),
     /// then the whole page, the top of it, and two of its windows cut out along their own corners.
     private static func panelPictures(_ app: AppDelegate, _ web: WKWebView, _ suffix: String) async {
+        try? FileManager.default.createDirectory(at: pictures, withIntermediateDirectories: true)
         // No pair, no charts. Otherwise every chart that has samples must have its whole window of them.
         let filled = await waitJS(web, 330, "(() => { const a = [...document.querySelectorAll('.win[data-win=\"pair\"] .ax.br')].map(e => e.textContent); return !a.length || (a.some(t => /^last /.test(t)) && !a.some(t => / of /.test(t))); })()")
         note("link charts for the pictures (\(suffix))", filled, filled ? "full" : "still filling after 330 s")
@@ -355,7 +356,7 @@ enum UICheck {
 
         let leaks = ((try? await web.evaluateJavaScript("JSON.stringify(window.__uicheck.leaks ? __uicheck.leaks() : ['mask script missing'])")) as? String)
             .flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String] } ?? ["could not ask the page"]
-        note("pictures hide addresses and serial numbers (\(suffix))", leaks.isEmpty, leaks.isEmpty ? "nothing left" : leaks.joined(separator: " | "))
+        note("pictures hide addresses, serial numbers and what is playing (\(suffix))", leaks.isEmpty, leaks.isEmpty ? "nothing left" : leaks.joined(separator: " | "))
         try? ((try? await web.evaluateJavaScript("document.body.innerText")) as? String ?? "")
             .write(to: pictures.appendingPathComponent("panel-\(suffix).txt"), atomically: true, encoding: .utf8)
         guard leaks.isEmpty else {
@@ -386,11 +387,29 @@ enum UICheck {
         return NSBitmapImageRep(data: tiff)
     }
 
+    /// Runs in the panel before its own scripts while pictures are wanted: what a speaker says it is
+    /// playing (title, artist, album, station, genre) never reaches the page. A picture for the README
+    /// does not show what its maker listens to; the app's own windows leave it out too (`PairModel.told`).
+    static let trackHush = WKUserScript(source: #"""
+        (() => {
+          const parse = JSON.parse, words = ['title', 'artistName', 'albumName', 'organization', 'genre'];
+          const hush = md => { if (md && typeof md === 'object') for (const k of words) if (typeof md[k] === 'string') md[k] = ''; };
+          const walk = v => {
+            if (!v || typeof v !== 'object') return v;
+            if (v.eventType === 'WebSocketEventPlaybackMetadata') hush(v.eventData);
+            for (const k of Object.keys(v)) { if (k === 'metadata') hush(v[k]); walk(v[k]); }
+            return v;
+          };
+          JSON.parse = function (text, reviver) { return walk(parse.call(this, text, reviver)); };
+        })();
+        """#, injectionTime: .atDocumentStart, forMainFrameOnly: true)
+
     /// Runs in the panel while pictures are wanted. Whatever the page writes, the reader of a picture
     /// sees this Mac's subnet as 192.168.0.0, serial numbers as 12345601 and up, MAC addresses as
     /// 02:00:00:00:00:01 and up, the Wi-Fi name as "Studio" and a Bluetooth device as "MacBook". The
     /// page's own data is untouched: only text nodes change, as they are drawn.
-    /// `__uicheck.leaks()` lists what still looks like an address or a serial number.
+    /// `__uicheck.leaks()` lists what still looks like an address or a serial number, in the page's
+    /// text and in the fields one can see, and any track a speaker card still names.
     ///
     /// The page is also told that it is visible. A window without a screen counts as hidden, and
     /// the pair monitor of a hidden page takes one sample every five seconds instead of two a second.
@@ -444,11 +463,14 @@ enum UICheck {
           }).observe(document.documentElement, { subtree: true, childList: true, characterData: true });
           everything();
           (window.__uicheck ||= { errors: [] }).leaks = () => {
-            const text = document.body.innerText, found = [];
+            const seen = e => typeof e.checkVisibility !== 'function' || e.checkVisibility({ visibilityProperty: true });
+            const fields = [...document.querySelectorAll('input, textarea')].filter(seen).map(e => `${e.value} ${e.placeholder || ''}`);
+            const text = [document.body.innerText, ...fields].join('\n'), found = [];
             for (const m of text.matchAll(IP)) if (!/^(192\.168\.|127\.0\.0\.1$)/.test(m[0])) found.push('address ' + m[0]);
             for (const m of text.matchAll(MAC)) if (!shown.has(m[0])) found.push('MAC ' + m[0]);
             for (const m of text.matchAll(/(?<![\d.:-])\d{7,}(?![\d.:-])/g)) if (!shown.has(m[0])) found.push('number ' + m[0]);
             for (const map of [serials, macs, names]) for (const real of map.keys()) if (text.includes(real)) found.push('still shown: ' + real);
+            for (const e of document.querySelectorAll('[data-v="track"]')) if (!/^[–-]?$/.test(e.textContent.trim())) found.push('a track is named');
             return [...new Set(found)];
           };
         })();

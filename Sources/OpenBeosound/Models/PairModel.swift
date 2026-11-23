@@ -36,6 +36,9 @@ final class PairModel: ObservableObject {
     /// A title or artist as the speaker reports it. A Bluetooth source with no track information
     /// sends the words "Not Provided" in its place; that is no title.
     nonisolated static func told(_ value: Any?) -> String {
+        #if DEBUG
+        if UICheck.wantsPictures { return "" }   // a picture for the README does not show what its maker listens to
+        #endif
         let text = (value as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         return text.caseInsensitiveCompare("Not Provided") == .orderedSame ? "" : text
     }

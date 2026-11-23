@@ -46,13 +46,17 @@ const cap = s => s? s[0].toUpperCase()+s.slice(1) : s;
 
 // ---------- stereo pair panel: the pair as one object, link analytics at 2 Hz ----------
 const TICK_MS = 500, SLOW_EVERY = 10;   // fast tick 500 ms; network, state, association and Beolink settings every 10th tick (5 s)
-const pair = { primary:null, secondary:null, key:null, hist:{ rssiS:[], rssiP:[], rttP:[], rttS:[], txfS:[], thrS:[], thrP:[] }, last:{}, events:[], tick:0, lastQ:null, lastHealth:null, lastClock:null, tickMs:0, started:null, samples:0, qClsCur:null, forceSparks:false, eventsDirty:false, modesKey:null };
+const WINDOW_S = 120;   // the monitor keeps, charts and summarises the last two minutes, however often it got to sample
+const FAIR_DBM = -67, FAIR_TXF = 3;   // a weaker signal, or more failed transmissions a second, costs the link its "good" (linkQuality)
+// hist[k]: the samples of one measurement; at[k]: when each was taken (ms); since: when this pair's monitoring began; now: the last tick.
+const pair = { primary:null, secondary:null, key:null, hist:{ rssiS:[], rttP:[], rttS:[], txfS:[], thrS:[] }, at:{ rssiS:[], rttP:[], rttS:[], txfS:[], thrS:[] }, since:null, now:0, last:{}, events:[], tick:0, lastQ:null, lastHealth:null, lastClock:null, tickMs:0, started:null, samples:0, qClsCur:null, forceSparks:false, eventsDirty:false, modesKey:null };
 // Restored only if it has the expected shape and belongs to the same pair; anything else is dropped.
 try { const saved = JSON.parse(sessionStorage.getItem('openbeosound.pair')||'null');
-  if(saved && typeof saved==='object'){ for(const k of Object.keys(pair.hist)) if(Array.isArray(saved.hist?.[k])) pair.hist[k] = saved.hist[k].filter(Number.isFinite).slice(-240);
+  if(saved && typeof saved==='object'){ for(const k of Object.keys(pair.hist)){ const v = saved.hist?.[k], t = saved.at?.[k]; if(Array.isArray(v) && Array.isArray(t) && v.length===t.length && v.every(Number.isFinite) && t.every(Number.isFinite)){ pair.hist[k] = v; pair.at[k] = t; } }
+    pair.since = Number.isFinite(saved.since) && Object.values(pair.at).some(t => t.length)? saved.since : null;
     pair.events = Array.isArray(saved.events)? saved.events.filter(e => e && typeof e.text==='string').slice(0,120) : []; pair.samples = +saved.samples || 0; pair.savedKey = typeof saved.key==='string'? saved.key : null; } } catch {}
-function resetPairHistory(){ for(const k of Object.keys(pair.hist)) pair.hist[k] = []; pair.last = {}; pair.events = []; pair.samples = 0; pair.lastQ = pair.lastHealth = pair.lastClock = null; pair.eventsDirty = true; }
-function savePair(){ try { sessionStorage.setItem('openbeosound.pair', JSON.stringify({ key: pair.key, hist: pair.hist, events: pair.events.slice(0,120), samples: pair.samples })); } catch {} }
+function resetPairHistory(){ for(const k of Object.keys(pair.hist)){ pair.hist[k] = []; pair.at[k] = []; } pair.since = null; pair.last = {}; pair.events = []; pair.samples = 0; pair.lastQ = pair.lastHealth = pair.lastClock = null; pair.eventsDirty = true; }
+function savePair(){ try { sessionStorage.setItem('openbeosound.pair', JSON.stringify({ key: pair.key, hist: pair.hist, at: pair.at, since: pair.since, events: pair.events.slice(0,120), samples: pair.samples })); } catch {} }
 function pairEvent(text, cls=''){ pair.events.unshift({ t: hms(), text, cls }); pair.events.length = Math.min(pair.events.length, 120); pair.eventsDirty = true; }
 function findPair(){
   const prim = [...speakers.values()].find(s => !s.via && s.online && s.assoc && s.assoc.type!=='standalone' && roleOf(s)==='primary');
@@ -77,26 +81,31 @@ function pairUnreachable(p, panel){
   paintPairEvents(panel);
 }
 function paintPairEvents(panel){ if(!pair.eventsDirty) return; const ev = $('[data-f="events"]', panel); if(ev && visible(ev)){ ev.innerHTML = pair.events.map(e => `<div class="${esc(e.cls)}">${esc(e.t)}  ${esc(e.text)}</div>`).join('') || '<div>nothing yet</div>'; pair.eventsDirty = false; } }
-// full-width monitor chart: fixed 2-minute window (240 samples at 500 ms), newest sample at the right edge, gridlines and axis labels
-function chart(vals, {min, max, floor, invert=false, unit='', fmt, good=cssVar('--olive'), bad=cssVar('--err')} = {}){
-  const W = 480, H = 100, N = 240, n = vals.length, span = Math.round(N * TICK_MS / 1000);
-  if(n < 2) return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"></svg><span class="ax tl">waiting for samples…</span><span class="ax br">${span} s window</span>`;
+// full-width monitor chart: the last WINDOW_S seconds, every sample at the moment it was taken, the last tick at the right edge,
+// gridlines and axis labels. The line takes the warning colour while its newest value fails `ok`; without `ok` there is nothing to judge.
+function chart(vals, at, now, since, {min, max, floor, ok, unit='', fmt, good=cssVar('--olive'), bad=cssVar('--err')} = {}){
+  const W = 480, H = 100, n = vals.length, span = WINDOW_S * 1000;
+  if(n < 2) return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"></svg><span class="ax tl">waiting for samples…</span><span class="ax br">${WINDOW_S} s window</span>`;
   const lo = min ?? Math.min(...vals); let hi = max ?? Math.max(...vals); if(floor!==undefined) hi = Math.max(hi, floor); if(hi===lo) hi = lo + 1;
-  const x = i => ((i + (N - n)) / (N - 1) * W).toFixed(1), y = v => (H - 3 - ((Math.min(hi, Math.max(lo, v)) - lo) / (hi - lo)) * (H - 8)).toFixed(1);
-  const pts = vals.map((v, i) => `${x(i)},${y(v)}`).join(' ');
-  const last = vals[n-1], ok = invert? last <= (lo + hi) / 2 : last >= (lo + hi) / 2, col = ok? good : bad;
+  const x = t => ((1 - Math.min(span, Math.max(0, now - t)) / span) * W).toFixed(1), y = v => (H - 3 - ((Math.min(hi, Math.max(lo, v)) - lo) / (hi - lo)) * (H - 8)).toFixed(1);
+  const pts = vals.map((v, i) => `${x(at[i])},${y(v)}`).join(' ');
+  const col = !ok || ok(vals[n-1])? good : bad;
+  const seen = Math.round(Math.max(0, now - (since ?? now)) / 1000);   // how long this pair has been watched
   const grid = [0.25, 0.5, 0.75].map(f => `<line x1="0" x2="${W}" y1="${(H * f).toFixed(1)}" y2="${(H * f).toFixed(1)}" stroke="${cssVar('--line-soft')}" vector-effect="non-scaling-stroke"/>`).join('');
   const f = v => fmt? fmt(v) : `${Number.isInteger(v)? v : (+v).toFixed(1)}${unit}`;
-  return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${grid}<polygon fill="${col}" fill-opacity=".12" stroke="none" points="${x(0)},${H} ${pts} ${x(n-1)},${H}"/><polyline fill="none" stroke="${col}" stroke-width="1.6" stroke-linejoin="round" vector-effect="non-scaling-stroke" points="${pts}"/></svg><span class="ax tl">${f(hi)}</span><span class="ax bl">${f(lo)}</span><span class="ax br">${n < N? `${Math.round(n * TICK_MS / 1000)} of ${span} s` : `last ${span} s`}</span>`;
+  return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${grid}<polygon fill="${col}" fill-opacity=".12" stroke="none" points="${x(at[0])},${H} ${pts} ${x(at[n-1])},${H}"/><polyline fill="none" stroke="${col}" stroke-width="1.6" stroke-linejoin="round" vector-effect="non-scaling-stroke" points="${pts}"/></svg><span class="ax tl">${f(hi)}</span><span class="ax bl">${f(lo)}</span><span class="ax br">${seen < WINDOW_S? `${seen} of ${WINDOW_S} s` : `last ${WINDOW_S} s`}</span>`;
 }
-function push(arr, v, n=240){ if(v===undefined || v===null || Number.isNaN(v)) return; arr.push(v); if(arr.length>n) arr.shift(); }
+function push(k, v, t){ if(v===undefined || v===null || Number.isNaN(v)) return; pair.hist[k].push(v); pair.at[k].push(t); }
+// Drops what has left the window. The number of samples is bounded too: after the clock was set back, age alone would keep them.
+function trim(now){ const most = WINDOW_S * 1000 / TICK_MS;
+  for(const k of Object.keys(pair.hist)){ const v = pair.hist[k], t = pair.at[k]; let drop = Math.max(0, t.length - most); while(drop < t.length && now - t[drop] > WINDOW_S * 1000) drop++; if(drop){ v.splice(0, drop); t.splice(0, drop); } } }
 const stats = a => { if(!a.length) return {}; const n = a.length, mean = a.reduce((x,y)=>x+y,0)/n; const sd = Math.sqrt(a.reduce((x,y)=>x+(y-mean)**2,0)/n); return { mean, sd, min: Math.min(...a), max: Math.max(...a), last: a[n-1] }; };
 async function timed(base, path, ms=2500){ const t0 = performance.now(); try { const v = await api(base,'GET',path, undefined, ms); return [v, Math.round(performance.now()-t0)]; } catch(e) { return [null, null]; } }
 function linkQuality(st, secOnline, rssi, txfDelta, clock){
   if(!st || !secOnline) return ['DOWN','down','secondary not reachable'];
   const sp = st.speakers?.[0] || {}; const reasons = []; const notes = []; let q = 'excellent';
-  if(rssi!==null && rssi!==undefined){ if(rssi < -75) { q = 'poor'; reasons.push(`weak signal ${rssi} dBm`); } else if(rssi < -67) { q = 'fair'; reasons.push(`signal ${rssi} dBm`); } else if(rssi < -60) q = 'good'; }
-  if(txfDelta > 20) { q = 'poor'; reasons.push(`${txfDelta.toFixed(0)} failed tx/s`); } else if(txfDelta > 3) { if(q!=='poor') q = 'fair'; reasons.push(`${txfDelta.toFixed(0)} failed tx/s`); }
+  if(rssi!==null && rssi!==undefined){ if(rssi < -75) { q = 'poor'; reasons.push(`weak signal ${rssi} dBm`); } else if(rssi < FAIR_DBM) { q = 'fair'; reasons.push(`signal ${rssi} dBm`); } else if(rssi < -60) q = 'good'; }
+  if(txfDelta > 20) { q = 'poor'; reasons.push(`${txfDelta.toFixed(0)} failed tx/s`); } else if(txfDelta > FAIR_TXF) { if(q!=='poor') q = 'fair'; reasons.push(`${txfDelta.toFixed(0)} failed tx/s`); }
   // the primary's health/clock fields are authoritative when they say bad/warning; "unknown" (typical right after a link re-negotiation) is only a caveat
   if(sp.health==='bad'){ q = 'poor'; reasons.push('health bad'); } else if(sp.health==='warning'){ if(q!=='poor') q = 'fair'; reasons.push('health warning'); } else if(sp.health && sp.health!=='good') notes.push(`health not reported yet (${sp.health})`);
   if(clock==='bad'){ q = 'poor'; reasons.push('clock sync bad'); } else if(clock && clock!=='good') notes.push(`clock sync ${clock}`);
@@ -105,6 +114,10 @@ function linkQuality(st, secOnline, rssi, txfDelta, clock){
 }
 const fmtB = b => b==null? '–' : b > 1e9? (b/1e9).toFixed(2)+' GB' : b > 1e6? (b/1e6).toFixed(1)+' MB' : b > 1e3? (b/1e3).toFixed(0)+' kB' : b+' B';
 const kbps = v => v==null? '–' : v >= 1000? (v/1000).toFixed(2)+' Mbit/s' : v.toFixed(0)+' kbit/s';
+// The four charts. A chart warns where the link quality rule does, and the round-trip when one takes longer than a tick, which the
+// monitor cannot keep up with. The stream rate is low whenever nothing plays: that is neither good nor bad.
+const CHARTS = { rssiS:{ min:-90, max:-30, unit:' dBm', ok: v => v >= FAIR_DBM }, rttS:{ min:0, floor:50, unit:' ms', ok: v => v <= TICK_MS },
+  txfS:{ min:0, floor:5, unit:' /s', ok: v => v <= FAIR_TXF }, thrS:{ min:0, floor:200, fmt:kbps } };
 
 async function pairTick(){
   const t0 = performance.now(); const [prim, sec] = findPair(); const panel = $('#w-pair');
@@ -138,7 +151,8 @@ async function pairTick(){
     if(dt > 0){ txfDelta = Math.max(0, (wS.txInfo?.failed ?? 0) - (L.txfS ?? wS.txInfo?.failed ?? 0)) / dt; thrS = Math.max(0, ((wS.rxInfo?.bytes ?? 0) - (L.rxbS ?? wS.rxInfo?.bytes ?? 0)) * 8 / dt / 1000); }
     L.tS = now; L.txfS = wS.txInfo?.failed; L.rxbS = wS.rxInfo?.bytes; L.txbS = wS.txInfo?.bytes; }
   if(slow && wP){ const dt = L.tP? (now - L.tP)/1000 : 0; if(dt > 0) thrP = Math.max(0, ((wP.rxInfo?.bytes ?? 0) - (L.rxbP ?? wP.rxInfo?.bytes ?? 0)) * 8 / dt / 1000); L.tP = now; L.rxbP = wP.rxInfo?.bytes; }
-  push(pair.hist.rssiS, wS?.rssi?.level); if(slow) push(pair.hist.rssiP, wP?.rssi?.level, 60); push(pair.hist.rttP, rP); push(pair.hist.rttS, rS); push(pair.hist.txfS, wS? Math.round(txfDelta*10)/10 : undefined); push(pair.hist.thrS, thrS==null? undefined : Math.round(thrS)); if(thrP!=null) push(pair.hist.thrP, Math.round(thrP), 60);
+  push('rssiS', wS?.rssi?.level, now); push('rttP', rP, now); push('rttS', rS, now); push('txfS', wS? Math.round(txfDelta*10)/10 : undefined, now); push('thrS', thrS==null? undefined : Math.round(thrS), now);
+  trim(now); pair.now = now; pair.since ??= now;
   pair.samples++;
   const clock = slS?.roleInfo?.clockSync || null; const health = st?.speakers?.[0]?.health || null;
   if(health && health!==pair.lastHealth){ pairEvent(`link health → ${health}`, health==='good'?'g':'w'); pair.lastHealth = health; }
@@ -393,9 +407,9 @@ function updatePairPanel({ prim, sec, st, wS, wP, rP, rS, txfDelta, thrS, thrP, 
   setF(panel, 'bar.sum', `L ${leftIsPrimary? wordP : wordS} · R ${leftIsPrimary? wordS : wordP} · vol ${prim.state?.volume?.level?.level ?? '–'} · ${modeP? modeP.name : '—'}`);   // the quality word is already the badge next to the title
   // sparklines and the events list are rebuilt only while they can be seen (or once after a reveal); the histories are sampled every tick regardless
   for(const el of panel.querySelectorAll('[data-sp]')){ if(!pair.forceSparks && !visible(el)) continue; const k = el.dataset.sp;
-    const spec = k==='rssiS'? { vals:pair.hist.rssiS, min:-90, max:-30, unit:' dBm' } : k==='rttS'? { vals:pair.hist.rttS, min:0, floor:50, invert:true, unit:' ms' } : k==='txfS'? { vals:pair.hist.txfS, min:0, floor:5, invert:true, unit:' /s' } : { vals:pair.hist.thrS, min:0, floor:200, fmt:kbps };
-    const html = chart(spec.vals, spec); if(el._html!==html){ el._html = html; el.innerHTML = html; }
-    const s = stats(spec.vals); if(s.min!==undefined){ const mb = s.max >= 1000, f = v => spec.fmt? (mb? (v/1000).toFixed(2) : v.toFixed(0)) : (k==='txfS'? v.toFixed(1) : v.toFixed(0)), u = spec.fmt? (mb? ' Mbit/s' : ' kbit/s') : spec.unit;
+    const spec = CHARTS[k], vals = pair.hist[k]; if(!spec || !vals) continue;
+    const html = chart(vals, pair.at[k], pair.now, pair.since, spec); if(el._html!==html){ el._html = html; el.innerHTML = html; }
+    const s = stats(vals); if(s.min!==undefined){ const mb = s.max >= 1000, f = v => spec.fmt? (mb? (v/1000).toFixed(2) : v.toFixed(0)) : (k==='txfS'? v.toFixed(1) : v.toFixed(0)), u = spec.fmt? (mb? ' Mbit/s' : ' kbit/s') : spec.unit;
       setF(panel, 'mm.'+k, `min ${f(s.min)} · max ${f(s.max)} · mean ${f(s.mean)}${u}`); } else setF(panel, 'mm.'+k, ''); }
   pair.forceSparks = false;
   const mk = (prim.modes||[]).map(m => m.id+':'+(m.id===prim.active)).join(','); if(mk!==pair.modesKey){ pair.modesKey = mk; $('[data-f="modes"]', panel).innerHTML = (prim.modes||[]).map(m => `<button class="sm ghost${m.id===prim.active?' on':''}" data-pm="${esc(m.id)}" title="role ${esc(m.role)} · directivity ${esc(m.features?.directivity?.value ?? '?')}">${esc(m.name)}</button>`).join(''); scheduleAlign(); }

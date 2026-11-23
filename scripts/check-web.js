@@ -1,7 +1,8 @@
 // Run by scripts/test.sh under JavaScriptCore's `jsc`: loads the panel's scripts in the order
 // web/index.html lists them, against an inert stand-in for the browser. The scripts share one global
 // scope, so a top-level statement that uses a name declared only in a later script fails here, as
-// does any syntax error. Event handlers and network replies never run; this checks loading only.
+// does any syntax error. Event handlers and network replies never run. After loading, a few
+// functions that need no browser are checked for what they compute.
 var __checkWebFiles = typeof scriptArgs !== 'undefined' ? scriptArgs : arguments;
 (function () {
   // Anything: callable, constructible, every property is another one, never a settled promise.
@@ -53,4 +54,44 @@ var __checkWebFiles = typeof scriptArgs !== 'undefined' ? scriptArgs : arguments
     }
   }
   if (failed) throw new Error(failed + ' of ' + __checkWebFiles.length + ' panel scripts failed to load');
+
+  const wrong = [];
+  let checks = 0;
+  const expect = (what, got, want) => { checks++; if (got !== want) wrong.push(what + ': got ' + JSON.stringify(got) + ', expected ' + JSON.stringify(want)); };
+
+  // core.js: a Bluetooth source with no track information sends "Not Provided" where a title belongs.
+  expect('told drops the placeholder', told(' Not Provided '), '');
+  expect('told keeps a title', told(' Some Title '), 'Some Title');
+  expect('told takes nothing for no title', told(undefined), '');
+
+  // pair.js: the link monitor shows the last WINDOW_S seconds, whatever the pace of its samples.
+  const t0 = 1e12, s = 1000;
+  for (let i = 0; i <= 300; i++) push('rssiS', -40 - (i % 3), t0 + i * s);              // one sample a second for five minutes
+  trim(t0 + 300 * s);
+  expect('samples that left the window are dropped', pair.at.rssiS[0], t0 + (300 - WINDOW_S) * s);
+  expect('values and times stay in step', pair.hist.rssiS.length, pair.at.rssiS.length);
+  expect('a value keeps its time', pair.hist.rssiS[0], -40 - ((300 - WINDOW_S) % 3));
+  for (let i = 0; i < 1000; i++) push('rttS', 20, t0);                                  // a clock that stands still
+  trim(t0);
+  expect('the number of samples is bounded', pair.hist.rttS.length, WINDOW_S * 1000 / TICK_MS);
+  push('txfS', NaN, t0); push('txfS', null, t0); push('txfS', undefined, t0);
+  expect('no reading is no sample', pair.hist.txfS.length, 0);
+
+  const look = { min: 0, max: 10, good: 'GOOD', bad: 'BAD' };
+  const full = chart([1, 2, 9], [t0, t0 + 60 * s, t0 + 120 * s], t0 + 120 * s, t0, { ...look, ok: v => v < 5 });
+  expect('a sample sits at its own time', full.includes('points="0.0,87.8 240.0,78.6 480.0,14.2"'), true);
+  expect('a failing newest value warns', full.includes('stroke="BAD"') && !full.includes('GOOD'), true);
+  expect('a watched window says so', full.includes('>last 120 s<'), true);
+  const young = chart([9, 2], [t0 + 100 * s, t0 + 120 * s], t0 + 120 * s, t0 + 90 * s, { ...look, ok: v => v < 5 });
+  expect('a passing newest value does not warn', young.includes('stroke="GOOD"') && !young.includes('BAD'), true);
+  expect('a window still filling says how far', young.includes('>30 of 120 s<'), true);
+  expect('a sample older than the window stays at the left edge', chart([1, 2], [t0 - 500 * s, t0], t0, t0 - 500 * s, look).includes('points="0.0,87.8 480.0,78.6"'), true);
+  expect('nothing to judge, no warning', chart([0, 0], [t0, t0 + s], t0 + s, t0, look).includes('stroke="GOOD"'), true);
+  expect('the stream rate is never judged', CHARTS.thrS.ok, undefined);
+  expect('a weak signal warns where the quality rule does', [CHARTS.rssiS.ok(FAIR_DBM), CHARTS.rssiS.ok(FAIR_DBM - 1)].join(), 'true,false');
+  expect('failed transmissions warn where the quality rule does', [CHARTS.txfS.ok(FAIR_TXF), CHARTS.txfS.ok(FAIR_TXF + 0.1)].join(), 'true,false');
+  expect('a round-trip longer than a tick warns', [CHARTS.rttS.ok(TICK_MS), CHARTS.rttS.ok(TICK_MS + 1)].join(), 'true,false');
+
+  if (wrong.length) { for (const line of wrong) print('check-web: ' + line); throw new Error(wrong.length + ' of ' + checks + ' checks failed'); }
+  print('web/js: ' + checks + ' checks of functions that need no browser pass');
 })();

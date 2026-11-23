@@ -52,6 +52,7 @@ import WebKit
         #if DEBUG
         if UICheck.isActive { configuration.userContentController.addUserScript(UICheck.pageProbe) }
         if UICheck.wantsPictures {
+            configuration.userContentController.addUserScript(UICheck.trackHush)
             configuration.userContentController.addUserScript(UICheck.pictureMask())
             // A window without a screen counts as hidden, and WebKit all but stops a hidden page's
             // timers. The link charts need them: with this policy they fire once a second.

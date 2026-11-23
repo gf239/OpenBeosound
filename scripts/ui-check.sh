@@ -7,9 +7,9 @@
 #   scripts/ui-check.sh --fresh      start as a first launch: clear this app's preferences and web data
 #   scripts/ui-check.sh --pictures   also redraw the README's pictures in docs/images
 #
-# For the pictures the check waits until the link charts are full (about four minutes), shows times
-# in UTC, and shows addresses, serial numbers, the Wi-Fi name and Bluetooth device names in the
-# panel as made-up ones. What is playing is shown as it is. Look at every picture before you commit it.
+# For the pictures the check waits until the link charts are full (two minutes), shows times in UTC,
+# shows addresses, serial numbers, the Wi-Fi name and Bluetooth device names in the panel as made-up
+# ones, and leaves out what is playing. Look at every picture before you commit it.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"

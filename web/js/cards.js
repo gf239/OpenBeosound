@@ -106,7 +106,7 @@ $('#refresh').onclick = () => speakers.forEach(s => s.load());
 $('#scan').onclick = async () => {
   const btn = $('#scan'), st = $('#scanstat'), box = $('#scanres'), win = $('#w-scan'), prog = $('#scanprog'), grid = $('#scangrid'); btn.disabled = true; $('#scanagain').disabled = true; st.textContent = 'scanning…'; const t0 = Date.now();
   const F = (f, v) => setF(win, f, v), bar = win.querySelector('[data-f="scan.bar"]'), cells = new Map(), chips = new Map();
-  const paint = (ip, cls, text) => { const c = cells.get(ip); if(c){ c.className = cls; if(text && c._row){ const f = c._row._f, sp = document.createElement('span'); sp.innerHTML = `<b>■</b> ${esc(ip)} ${esc(text)}`; sp.style.marginRight = '10px'; f.appendChild(sp); f.title = f.textContent; } } };
+  const paint = (ip, cls, text) => { const c = cells.get(ip); if(c){ c.className = cls; if(text!==undefined && c._row){ const f = c._row._f, sp = document.createElement('span'); sp.innerHTML = `<b class="${cls}">■</b> ${esc(ip)}${text? ' '+esc(text) : ''}`; sp.style.marginRight = '10px'; f.appendChild(sp); f.title = f.textContent; } } };
   const chip = (ip, html, cls, tip) => { let c = chips.get(ip); if(!c){ c = document.createElement('span'); c.style.cssText = 'display:inline-flex;gap:8px;align-items:center;padding:6px 10px'; chips.set(ip, c); box.appendChild(c); } c.className = 'stamp ' + cls; c.innerHTML = html; if(tip) c.dataset.tip = tip; else delete c.dataset.tip; return c; };
   const q = $('#cidr').value.trim(); let nHosts = 0, nOpen = 0, nFound = 0, nOther = 0, cidr = q || INFO.cidr || 'the local subnet';
   box.innerHTML = ''; grid.innerHTML = ''; prog.hidden = false; F('scan.phase', 'starting…'); F('scan.detail', ''); bar.style.width = '0%'; bar.parentElement.classList.remove('busy');
@@ -130,7 +130,8 @@ $('#scan').onclick = async () => {
         case 'found': { nFound++; const silent = ev.api!=='ok'; paint(ev.ip, silent? 'silent' : 'bo', ev.name || ev.model); if(ev.serial) serials.set(ev.ip, ev.serial);
           const c = chip(ev.ip, `<b>${esc(ev.name || ev.model)}</b> · ${esc(ev.ip)}${ev.serial? ' · s/n '+esc(ev.serial):''}${ev.mac? ' · '+esc(ev.mac):''}${silent? ' · <span style="color:var(--err)">API not responding</span>':''}`, silent? 'silent' : '', ev.jid || 'Port 80 open and a Bang & Olufsen MAC, but the Mozart API did not answer — usually a hung REST backend; power-cycle the speaker.');
           const b = document.createElement('button'); b.className = 'sm'; b.textContent = speakers.has(ev.ip)? 'added' : 'Add'; b.disabled = speakers.has(ev.ip); b.onclick = () => { addSpeaker(ev.ip, { reveal:true }); b.textContent = 'added'; b.disabled = true; }; c.appendChild(b); break; }
-        case 'other': { nOther++; paint(ev.ip, 'other', ev.why); chip(ev.ip, `${esc(ev.ip)} · ${esc(ev.why)}${ev.mac? ' · '+esc(ev.mac):''}`, 'other', 'Not a B&O speaker'); break; }
+        case 'other': { nOther++; paint(ev.ip, 'other', '');   // beside its row the address is enough; the chip below says why it is no speaker
+          chip(ev.ip, `${esc(ev.ip)} · ${esc(ev.why)}${ev.mac? ' · '+esc(ev.mac):''}`, 'other', 'Not a B&O speaker'); break; }
         case 'error': throw new Error(ev.error);
         case 'done': doneEv = ev; break;
       }
