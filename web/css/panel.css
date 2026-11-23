@@ -195,7 +195,7 @@ table.t{border-collapse:collapse;font-size:12.5px;width:100%}table.t td{padding:
 .banner{display:flex;gap:12px;align-items:center;flex-wrap:wrap} .banner b{color:var(--olive)}
 .modal{position:fixed;inset:0;background:rgba(43,35,32,.55);display:none;align-items:flex-start;justify-content:center;padding:calc(var(--hdr-h) + 16px) 16px 40px;overflow:auto;z-index:10}
 .modal.on{display:flex}
-.wiz{background:var(--card);border-radius:18px;padding:0 0 22px;width:min(720px,100%);box-shadow:0 10px 40px rgba(0,0,0,.25)}
+.wiz{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:0 0 22px;width:min(720px,100%);box-shadow:0 10px 40px rgba(0,0,0,.25)}   /* the line is what sets the box off in the dark appearance, where the dimmed page is as dark as the box */
 .wiz .win-bar{cursor:default} .wiz .win-bar h2{font-size:24px;line-height:1.2;margin:0;color:var(--terra)}   /* 28.8 px line box + 5+5 px padding + 1 px border: no taller than the bar's 42 px minimum */ .wiz #wizbody{padding:14px 26px 0}
 .steps{display:flex;gap:6px;flex-wrap:wrap}
 .steps span{font-size:12px;border-radius:999px;padding:3px 10px;background:var(--olive-l);color:var(--muted)}
