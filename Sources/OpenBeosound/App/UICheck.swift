@@ -5,14 +5,16 @@ import SwiftUI
 import WebKit
 
 /// Development builds only. `OBS_UI_CHECK=<folder>` runs the whole app, saves a picture of every
-/// window in light and dark, drives the full panel through a scan, writes `report.json` and quits.
+/// window in light and dark, drives the full panel through a scan and through every tab of a
+/// speaker's card, writes `report.json` and quits.
 ///
 /// It works without a window server, so a Mac nobody is logged in to (a build host reached over SSH)
 /// can run it: AppKit never delivers "did finish launching" there, so the check delivers it itself.
 /// While a check runs, every request to a speaker other than GET is refused (see `refuse`); the
 /// check only looks, it never changes a speaker. `scripts/ui-check.sh` runs it.
 ///
-/// Pictures are drawn at two pixels per point, as on a Retina display (see `claimRetinaScale`).
+/// Pictures are drawn at two pixels per point, as on a Retina display (see `claimRetinaScale`), and
+/// with every window key, as it is while someone uses it (see `claimActiveWindows`).
 /// `OBS_UI_PICTURES` adds a `pictures` folder with the windows the README shows (see `scripts/ui-check.sh`).
 @MainActor
 enum UICheck {
@@ -59,6 +61,7 @@ enum UICheck {
     static func begin(_ app: AppDelegate) {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         claimRetinaScale()
+        claimActiveWindows()
         previousPanelPort = Settings.shared.panelPort
         NotificationCenter.default.addObserver(forName: NSApplication.didFinishLaunchingNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { launched = true }
@@ -170,8 +173,40 @@ enum UICheck {
             await panelSummary(web, "panel-after-scan")
             await shootWeb(web, "panel-after-scan")
         }
+        await cardTabs(app, web, suffix)
         await roomCompensationChart(web, suffix)
         if wantsPictures { await panelPictures(app, web, suffix) }
+    }
+
+    /// Every tab of the first speaker's card, opened as a click opens it, with the window as tall as
+    /// the page so that nothing is cut off; then the card is back on the tab it showed before.
+    private static func cardTabs(_ app: AppDelegate, _ web: WKWebView, _ suffix: String) async {
+        let step = "card tabs (\(suffix))"
+        func onCard(_ body: String) async -> String {
+            let js = "(() => { const sp = [...speakers.values()].find(s => s.el && !s.via) || [...speakers.values()].find(s => s.el); if (!sp) return ''; \(body) })()"
+            return ((try? await web.evaluateJavaScript(js)) as? String) ?? ""
+        }
+        let listed = await onCard("__uicheck.tab = sp.el.querySelector('[data-tab].on')?.dataset.tab || ''; return [...sp.el.querySelectorAll('[data-tab]')].map(b => b.dataset.tab).join(' ');")
+        let tabs = listed.split(separator: " ").map(String.init).filter { !$0.isEmpty && $0.allSatisfy(\.isLetter) }
+        guard !tabs.isEmpty else { note(step, true, "skipped: no speaker card"); return }
+        var pictured = 0
+        for tab in tabs {
+            _ = await onCard("sp.el.querySelector('[data-tab=\"\(tab)\"]').click(); scrollTo(0, 0); return 'ok';")
+            await sleep(2.5)   // a tab reads what it shows when it is opened
+            let height = ((try? await web.evaluateJavaScript("document.documentElement.scrollHeight")) as? Double) ?? 860
+            resize(app.panelWindow?.window, to: NSSize(width: 1280, height: min(max(height, 860), 8000)))
+            await sleep(0.7)
+            let box = await onCard("const r = sp.el.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].join(' ');")
+                .split(separator: " ").compactMap { Double($0) }
+            guard box.count == 4, box[2] > 0, box[3] > 0,
+                  let picture = await snapshot(web, NSRect(x: box[0], y: box[1], width: box[2], height: box[3])) else { continue }
+            save(picture, "panel-card-\(tab)-\(suffix)", "\(Int(box[2]))×\(Int(box[3])) pt")
+            pictured += 1
+        }
+        _ = await onCard("sp.el.querySelector('[data-tab=\"' + (__uicheck.tab || 'sound') + '\"]')?.click(); delete __uicheck.tab; scrollTo(0, 0); return 'ok';")
+        resize(app.panelWindow?.window, to: NSSize(width: 1280, height: 860))
+        await sleep(1)
+        note(step, pictured == tabs.count, "\(pictured) of \(tabs.count) pictured: \(tabs.joined(separator: ", "))")
     }
 
     /// The room compensation chart needs curves, and not every speaker reports any. Made-up ones are put
@@ -275,19 +310,31 @@ enum UICheck {
         button.performClick(nil)
         await sleep(1.5)
         if app.popover.isShown, let window = host.view.window {
+            announceKey(window)
+            await sleep(0.5)
             let rep = shoot(window, name, view: host.view)
             app.popover.performClose(nil)
             return rep
         }
         let size = app.popover.contentSize
-        let stand = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
+        let stand = StandIn(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
+        stand.isReleasedWhenClosed = false
         stand.backgroundColor = Theme.creamNS
         stand.contentView = host.view
         host.view.frame = NSRect(origin: .zero, size: size)
+        stand.makeKeyAndOrderFront(nil)
+        announceKey(stand)
         await sleep(1)
         let rep = shoot(stand, name, view: host.view)
+        stand.orderOut(nil)
         stand.contentView = nil
         return rep
+    }
+
+    /// Stands in for the popover's window, which is key while the popover is open.
+    private final class StandIn: NSWindow {
+        override var canBecomeKey: Bool { true }
+        override var canBecomeMain: Bool { true }
     }
 
     /// Without a screen AppKit holds a window to its minimum height; give it the size it has on a
@@ -299,6 +346,7 @@ enum UICheck {
         window.setContentSize(size)
         window.contentMinSize = minimum
         window.contentView?.layoutSubtreeIfNeeded()
+        announceKey(window)
     }
 
     @discardableResult
@@ -342,6 +390,30 @@ enum UICheck {
         guard let method = class_getInstanceMethod(NSWindow.self, #selector(getter: NSWindow.backingScaleFactor)) else { return }
         let scale: @convention(block) (NSWindow) -> CGFloat = { _ in pictureScale }
         method_setImplementation(method, imp_implementationWithBlock(scale))
+    }
+
+    /// Without a screen no window ever becomes the key window, and AppKit, SwiftUI and WebKit draw the
+    /// controls of a window that is not key washed out: a tinted slider turns grey. That is not what
+    /// the person using the app sees. From here on every window of this process says it is key and
+    /// main and the app says it is active; `announceKey` tells whoever listens for the change.
+    private static func claimActiveWindows() {
+        for selector in [#selector(getter: NSWindow.isKeyWindow), #selector(getter: NSWindow.isMainWindow)] {
+            guard let method = class_getInstanceMethod(NSWindow.self, selector) else { continue }
+            let yes: @convention(block) (NSWindow) -> Bool = { _ in true }
+            method_setImplementation(method, imp_implementationWithBlock(yes))
+        }
+        if let method = class_getInstanceMethod(NSApplication.self, #selector(getter: NSApplication.isActive)) {
+            let yes: @convention(block) (NSApplication) -> Bool = { _ in true }
+            method_setImplementation(method, imp_implementationWithBlock(yes))
+        }
+    }
+
+    private static func announceKey(_ window: NSWindow?) {
+        guard let window else { return }
+        NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApp)
+        // What AppKit calls on a window that becomes main and key: it updates the window's own state and posts the notifications.
+        window.becomeMain()
+        window.becomeKey()
     }
 
     /// `cacheDisplay` draws the border of a capsule with continuous corners with a stub at each end.

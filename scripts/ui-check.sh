@@ -1,7 +1,8 @@
 #!/bin/bash
 # Runs the development build in check mode (see Sources/OpenBeosound/App/UICheck.swift): every window
-# in light and dark as PNG, the full panel through a scan, report.json. Works over SSH on a Mac that
-# nobody is logged in to. Speakers on the network are only read, never changed.
+# in light and dark as PNG, the full panel through a scan and every tab of a speaker's card,
+# report.json. Works over SSH on a Mac that nobody is logged in to. Speakers on the network are only
+# read, never changed.
 #
 #   scripts/ui-check.sh              keep the app's saved speakers and panel data
 #   scripts/ui-check.sh --fresh      start as a first launch: clear this app's preferences and web data
