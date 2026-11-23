@@ -24,12 +24,11 @@ Every setting the speakers expose on your network. No account, no cloud, no trac
 </p>
 
 <p align="center">
-  <img src="docs/images/popover-light.png" width="300" alt="The menu bar popover in light appearance: a stereo pair playing, with volume, bass, treble, Beosonic, directivity, loudness, listening modes and playback">
-  &nbsp;&nbsp;
-  <img src="docs/images/popover-dark.png" width="300" alt="The same popover in dark appearance">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.png">
+    <img src="docs/images/hero-light.png" width="830" alt="The full panel showing a stereo pair and its link monitor, with the menu bar popover in front of it">
+  </picture>
 </p>
-
-<p align="center"><sub>The menu bar popover with a stereo pair, in light and dark.</sub></p>
 
 ---
 
@@ -58,8 +57,8 @@ speakers, live.</td>
 </tr>
 <tr>
 <td valign="top"><b>Room compensation</b><br>
-Start a calibration, see the measured, reference and correction curves, apply or bypass it per listening
-mode.</td>
+Start a calibration, see when it last ran and how it ended, apply or bypass the correction per listening
+mode. Response curves are drawn for speakers that report them; the Beolab 8 speakers tested do not.</td>
 <td valign="top"><b>Finds your speakers</b><br>
 Bonjour is not needed: the app sweeps your subnet and shows progress as it goes.</td>
 </tr>
@@ -71,6 +70,34 @@ Light and dark, start at login, signed self-updates, and a complete uninstaller 
 will remove.</td>
 </tr>
 </table>
+
+## A closer look
+
+<p align="center">
+  <img src="docs/images/popover-light.png" width="340" alt="The menu bar popover in light appearance: a stereo pair with volume, bass, treble, Beosonic, directivity, loudness, listening modes, playback and speaker tests">
+  &nbsp;
+  <img src="docs/images/popover-dark.png" width="340" alt="The same popover in dark appearance">
+</p>
+
+<p align="center"><sub>The menu bar popover with a stereo pair, in light and dark.</sub></p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/panel-pair-dark.png">
+    <img src="docs/images/panel-pair-light.png" width="830" alt="The stereo pair window of the full panel: both speakers, link quality, four live charts and the controls that act on both speakers">
+  </picture>
+</p>
+
+<p align="center"><sub>A stereo pair in the full panel: the link between the speakers over the last two minutes, and the controls that act on both.</sub></p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/panel-scan-dark.png">
+    <img src="docs/images/panel-scan-light.png" width="830" alt="Scan results in the full panel: a grid with one cell per address of the subnet, the speaker found marked in it">
+  </picture>
+</p>
+
+<p align="center"><sub>A network scan: one cell per address. Addresses, serial numbers and the Wi-Fi name in these pictures are made up.</sub></p>
 
 ## Requirements
 
