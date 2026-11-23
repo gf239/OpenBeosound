@@ -12,15 +12,17 @@ remove anything private (addresses, serial numbers, names) before attaching it.
 
 ```bash
 scripts/build-app.sh --debug   # build the app
-scripts/test.sh                # unit tests, then the panel scripts load in page order
+scripts/test.sh                # unit tests, then the panel scripts: load order, what some functions compute
 scripts/ui-check.sh            # the whole app against your speakers: every window as PNG, light and dark
 ```
 
 `scripts/ui-check.sh` runs the development build in check mode and writes its pictures and `report.json` to
 `.build/ui-check/latest`. It also works over SSH on a Mac nobody is logged in to. It only reads from speakers:
-while it runs, the app refuses every request that would change one. `--fresh` starts as a first launch: it
-erases the settings and panel data of OpenBeosound on that Mac, an installed copy's included. The pictures and
-the report show your speakers' names, addresses and serial numbers, so look before you share them.
+while it runs, the app refuses every request that would change one. The room compensation chart is drawn from
+made-up curves that never leave the page, because not every speaker reports any. `--fresh` starts as a first
+launch: it erases the settings and panel data of OpenBeosound on that Mac, an installed copy's included. The
+pictures and the report show your speakers' names, addresses and serial numbers, so look before you share
+them.
 
 `scripts/ui-check.sh --pictures` also redraws the pictures the README shows, in `docs/images`. For those the
 panel shows addresses, serial numbers, the Wi-Fi name and Bluetooth device names as made-up ones and times in

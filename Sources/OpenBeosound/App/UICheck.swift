@@ -170,8 +170,76 @@ enum UICheck {
             await panelSummary(web, "panel-after-scan")
             await shootWeb(web, "panel-after-scan")
         }
+        await roomCompensationChart(web, suffix)
         if wantsPictures { await panelPictures(app, web, suffix) }
     }
+
+    /// The room compensation chart needs curves, and not every speaker reports any. Made-up ones are put
+    /// into the page (they go nowhere else): the chart must draw them, draw them again when the cached
+    /// drawing is from the other appearance, and keep its drawing otherwise. A picture of it is saved,
+    /// then the page gets its own reading back.
+    private static func roomCompensationChart(_ web: WKWebView, _ suffix: String) async {
+        let step = "room compensation chart with made-up curves (\(suffix))"
+        for attempt in 1...3 {
+            guard let text = (try? await web.evaluateJavaScript(curvesIn)) as? String,
+                  let result = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any] else {
+                note(step, false, "the page did not answer")
+                return
+            }
+            if let skip = result["skip"] as? String { note(step, true, "skipped: \(skip)"); return }
+            let failed = ["drawn", "colours", "redrawn", "kept"].filter { result[$0] as? Bool != true }
+            let box = (result["rect"] as? [NSNumber])?.map(\.doubleValue) ?? []
+            let picture = box.count == 4 && box[2] > 0 && box[3] > 0
+                ? await snapshot(web, NSRect(x: box[0], y: box[1], width: box[2], height: box[3])) : nil
+            // A reading from the speaker that arrived meanwhile replaces the made-up curves; the picture then shows none.
+            let still = ((try? await web.evaluateJavaScript(curvesOut)) as? Bool) ?? false
+            guard failed.isEmpty else { note(step, false, "not as expected: \(failed.joined(separator: ", "))"); return }
+            let verdict = "drawn, drawn again after a change of appearance, kept otherwise"
+            if still, let picture {
+                note(step, true, verdict)
+                save(picture, "panel-room-compensation-\(suffix)", "\(picture.pixelsWide)×\(picture.pixelsHigh) px")
+                return
+            }
+            if attempt == 3 { note(step, true, "\(verdict); no picture, fresh readings kept replacing the curves") }
+        }
+    }
+
+    private static let curvesIn = #"""
+        (() => {
+          const sp = [...speakers.values()].find(s => s.el && s.state?.soundSettings?.roomCompensation);
+          if (!sp) return JSON.stringify({ skip: 'no speaker card reports room compensation' });
+          const rc = sp.state.soundSettings.roomCompensation, box = sp.el.querySelector('[data-v="rcchart"]');
+          const curve = gain => [20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000].map((frequency, i) => ({ frequency, gain: gain(i) }));
+          __uicheck.curves = { sp, rc, kept: rc.lastResult, scroll: scrollY };
+          rc.lastResult = { ...(rc.lastResult || {}), timeStamp: '2026-01-01T00:00:00Z', measuredResponse: curve(i => 4 * Math.sin(i * 1.3)),
+                            referenceResponse: curve(() => 0), compensation: curve(i => -4 * Math.sin(i * 1.3)) };
+          const strokes = () => [...box.querySelectorAll('polyline')].map(p => p.getAttribute('stroke')).join();
+          const want = ['--terra', '--muted', '--olive'].map(cssVar).join(), out = {};
+          sp.rcChartKey = null; sp.paint();
+          out.drawn = !box.hidden && box.querySelectorAll('polyline').length === 3;
+          out.colours = strokes() === want;
+          // The cache holds a drawing made in the other appearance: the next paint draws it again.
+          box.querySelector('svg')?.setAttribute('data-stale', '1');
+          sp.rcChartKey = String(sp.rcChartKey).replace(/(true|false)$/, v => v === 'true' ? 'false' : 'true');
+          sp.paint(); out.redrawn = !box.querySelector('[data-stale]') && strokes() === want;
+          // Nothing changed: the drawing stays.
+          box.querySelector('svg')?.setAttribute('data-kept', '1'); sp.paint(); out.kept = !!box.querySelector('[data-kept]');
+          box.scrollIntoView({ block: 'center' });
+          const r = box.getBoundingClientRect(); out.rect = [r.left, r.top, r.width, r.height];
+          return JSON.stringify(out);
+        })()
+        """#
+
+    private static let curvesOut = #"""
+        (() => {
+          const k = __uicheck.curves; if (!k) return false; delete __uicheck.curves;
+          const box = k.sp.el.querySelector('[data-v="rcchart"]'), mine = k.sp.state?.soundSettings?.roomCompensation === k.rc;
+          const still = mine && !box.hidden && box.querySelectorAll('polyline').length === 3;
+          if (mine) k.rc.lastResult = k.kept;
+          k.sp.rcChartKey = null; k.sp.paint(); scrollTo(0, k.scroll);
+          return still;
+        })()
+        """#
 
     /// Records the page's state and script errors; returns the speakers the panel has saved.
     @discardableResult

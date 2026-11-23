@@ -93,6 +93,14 @@ var __checkWebFiles = typeof scriptArgs !== 'undefined' ? scriptArgs : arguments
   expect('failed transmissions warn where the quality rule does', [CHARTS.txfS.ok(FAIR_TXF), CHARTS.txfS.ok(FAIR_TXF + 0.1)].join(), 'true,false');
   expect('a round-trip longer than a tick warns', [CHARTS.rttS.ok(TICK_MS), CHARTS.rttS.ok(TICK_MS + 1)].join(), 'true,false');
 
+  // cards.js: the room compensation chart draws one line for each curve a speaker reports, over a logarithmic frequency axis.
+  const flat = [{ frequency: 100, gain: 0 }, { frequency: 1000, gain: 0 }, { frequency: 10000, gain: 0 }];
+  const curves = rcChart({ measuredResponse: flat, compensation: flat, referenceResponse: [] });
+  expect('one line for each reported curve', (curves.match(/<polyline/g) || []).length, 2);
+  expect('1 kHz lies midway between 100 Hz and 10 kHz', (curves.match(/points="34\.0,[\d.]+ 309\.0,[\d.]+ 584\.0,[\d.]+"/g) || []).length, 2);
+  expect('the legend counts the points', curves.includes('measured (3 points)') && curves.includes('correction (3 points)') && !curves.includes('reference'), true);
+  expect('no curves, no chart', rcChart({}), '');
+
   if (wrong.length) { for (const line of wrong) print('check-web: ' + line); throw new Error(wrong.length + ' of ' + checks + ' checks failed'); }
   print('web/js: ' + checks + ' checks of functions that need no browser pass');
 })();

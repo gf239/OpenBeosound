@@ -1,6 +1,7 @@
 #!/bin/bash
 # Runs the unit tests (Swift Testing), then loads the web panel's scripts in page order to catch syntax
-# errors and names used before the script that declares them has loaded.
+# errors and names used before the script that declares them has loaded, and checks what a few of their
+# functions compute (scripts/check-web.js).
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"

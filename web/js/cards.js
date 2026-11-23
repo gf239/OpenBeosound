@@ -6,7 +6,7 @@ function rcChart(res){
   const series = [['measuredResponse',cssVar('--terra'),'measured'],['referenceResponse',cssVar('--muted'),'reference'],['compensation',cssVar('--olive'),'correction']].filter(([k]) => Array.isArray(res[k]) && res[k].length);
   const all = series.flatMap(([k]) => res[k]), fs = all.map(p => +p.frequency).filter(f => f > 0), gs = all.map(p => +p.gain).filter(Number.isFinite);
   if(!fs.length || !gs.length) return '';
-  const W = 600, H = 150, padL = 34, padR = 8, padT = 8, padB = 18, fmin = Math.min(...fs), fmax = Math.max(...fs), lf = Math.log10(fmin), hf = Math.log10(fmax);
+  const W = 600, H = 150, padL = 34, padR = 16, padT = 8, padB = 18, fmin = Math.min(...fs), fmax = Math.max(...fs), lf = Math.log10(fmin), hf = Math.log10(fmax);
   let gmin = Math.min(...gs), gmax = Math.max(...gs); if(gmax - gmin < 6){ const m = (gmax + gmin) / 2; gmin = m - 3; gmax = m + 3; } gmin = Math.floor(gmin); gmax = Math.ceil(gmax);
   const X = f => padL + (Math.log10(f) - lf) / ((hf - lf) || 1) * (W - padL - padR), Y = g => padT + (gmax - g) / (gmax - gmin) * (H - padT - padB);
   const ticks = [20,50,100,200,500,1000,2000,5000,10000,20000].filter(f => f >= fmin && f <= fmax), step = Math.max(1, Math.round((gmax - gmin) / 4)), gy = []; for(let g = gmin; g <= gmax; g += step) gy.push(g);
