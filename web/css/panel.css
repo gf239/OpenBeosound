@@ -24,7 +24,11 @@ header#top.scrolled{border-bottom-color:var(--line);box-shadow:0 4px 14px rgba(4
 .mono{font:12px ui-monospace,Menlo,monospace} .ell{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:420px} .muted{color:var(--muted)}
 /* ---- controls */
 input[type=text],input[type=number],select,textarea{font:inherit;padding:6px 10px;border:1px solid var(--line);border-radius:9px;background:var(--k-fff)}
+/* A menu as tall as the fields beside it. The system's own menu button keeps its height whatever the padding, so the arrow is drawn here. */
+select{-webkit-appearance:none;appearance:none;max-width:100%;padding-right:28px;background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%);background-position:right 14px top 54%,right 9px top 54%;background-size:5px 5px;background-repeat:no-repeat}
 input[type=number]{width:86px}
+/* The system's accent colour, blue unless the user chose another, does not belong to this palette; the app's own windows tint the same way. */
+input[type=checkbox],input[type=radio]{accent-color:var(--terra)}
 /* a field the user has edited and not applied yet: the repaint leaves it alone until its write succeeds, ⟳ or Reset UI */
 input[data-dirty],select[data-dirty]{border-color:var(--terra)} input[type=checkbox][data-dirty]{outline:1.5px solid var(--terra);outline-offset:1px}
 #wizbody:focus{outline:none}   /* takes the focus between wizard steps; it is not a control */
