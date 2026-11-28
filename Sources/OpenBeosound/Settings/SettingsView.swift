@@ -570,6 +570,9 @@ struct SettingsView: View {
                     .fixedSize(horizontal: false, vertical: true)
                 Text("Built with Apple frameworks and our own code. No third-party libraries.")
                     .font(Theme.body(11)).foregroundStyle(Theme.muted)
+                Link("Original repository: github.com/gf239/OpenBeosound",
+                     destination: URL(string: "https://github.com/gf239/OpenBeosound/")!)
+                    .font(Theme.body(11)).foregroundStyle(Theme.terra)
                 Text("Vibecoded with Claude. (I (the human) hope all the AI slop is cleaned up :)")
                     .font(Theme.body(11)).foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)

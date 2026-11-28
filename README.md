@@ -20,7 +20,8 @@ Every setting the speakers expose on your network. No account, no cloud, no trac
   <a href="#install">Install</a> ·
   <a href="#questions">Questions</a> ·
   <a href="#build-from-source">Build from source</a> ·
-  <a href="docs/mozart-api.md">Speaker API notes</a>
+  <a href="docs/mozart-api.md">Speaker API notes</a> ·
+  <a href="https://github.com/gf239/OpenBeosound/">Original repository</a>
 </p>
 
 <p align="center">
