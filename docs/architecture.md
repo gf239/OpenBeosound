@@ -73,7 +73,7 @@ new enough. See [releasing.md](releasing.md).
 |---|---|
 | `Sources/OpenBeosound/App` | Entry point, `AppDelegate` (menu bar, windows, listeners), `Settings`, `Version` and `UICheck` (debug builds only, see `scripts/ui-check.sh`). |
 | `Sources/OpenBeosound/Speaker` | `SpeakerAPI`: one HTTP call to a speaker, address validation. |
-| `Sources/OpenBeosound/Models` | `PairModel` (the Control view's model), `ScanModel`. |
+| `Sources/OpenBeosound/Models` | `PairModel` (the Control view's model), `ScanModel`, `Selection` (which speakers the controls act on, and what a scan saves). |
 | `Sources/OpenBeosound/Discovery` | Subnet sweep, interface and subnet detection, ARP lookups. |
 | `Sources/OpenBeosound/HTTP` | A small HTTP/1.1 server on `Network.framework`. |
 | `Sources/OpenBeosound/WebSocket` | RFC 6455 framing, and the bridge from the panel to a speaker's WebSocket. |

@@ -3,9 +3,12 @@ import SwiftUI
 
 /// The everyday view: what the speakers are doing and the handful of controls worth reaching for
 /// while music is playing. The full panel exists for inspection; this view stays quiet on purpose.
+/// It acts on one speaker or one stereo pair, the lead's group; Selection.swift says which.
 @MainActor
 struct ControlView: View {
     @ObservedObject var model: PairModel
+    /// Read only while the view has no speaker to show, by the part that says what the network scan is doing.
+    let scan: ScanModel
     var compact: Bool
     /// False only when the app measures the natural height of the content to size the popover.
     var scrolls: Bool = true
@@ -14,8 +17,9 @@ struct ControlView: View {
     var onOpenFullPanel: (() -> Void)?
     var onOpenSettings: (() -> Void)?
 
-    @MainActor init(model: PairModel, compact: Bool = false, scrolls: Bool = true) {
+    @MainActor init(model: PairModel, scan: ScanModel? = nil, compact: Bool = false, scrolls: Bool = true) {
         _model = ObservedObject(wrappedValue: model)
+        self.scan = scan ?? .shared
         self.compact = compact
         self.scrolls = scrolls
     }
@@ -25,7 +29,7 @@ struct ControlView: View {
     private var padSize: CGFloat { compact ? 120 : 140 }
 
     /// The speaker whose values represent the pair: the primary drives it, a lone speaker represents itself.
-    private var lead: PairModel.Speaker? { model.primary ?? model.speakers.first }
+    private var lead: PairModel.Speaker? { model.lead }
 
     // What each control shows: the value the user has just asked for while its write is under way
     // (PairModel.pending), otherwise the speaker's last reported one. A control's setter compares with
@@ -61,9 +65,10 @@ struct ControlView: View {
         VStack(alignment: .leading, spacing: gap) {
             header
             if model.speakers.isEmpty {
-                emptyState
+                NoSpeakers(scan: scan, settings: .shared, onOpenSettings: onOpenSettings)
             } else {
                 speakerTiles
+                if !model.others.isEmpty { otherSpeakers }
                 soundCard
                 toneCard
                 if !model.modes.isEmpty { modesCard }
@@ -85,16 +90,17 @@ struct ControlView: View {
                     .foregroundColor(Theme.ink)
                     .lineLimit(1)
                 Spacer(minLength: 8)
-                if model.pairName != nil && !model.linkQuality.isEmpty {
-                    Text(model.linkQuality)
+                if let link = Selection.linkBadge(pairName: model.pairName, quality: model.linkQuality,
+                                                  detail: model.linkDetail, leadOnline: lead?.online == true) {
+                    Text(link.text)
                         .font(Theme.mono(10))
-                        .foregroundColor(Theme.statusColor(model.linkQuality))
+                        .foregroundColor(Theme.statusColor(link.text))
                         .padding(.horizontal, 7)
                         .padding(.vertical, 3)
                         .background(
-                            Capsule().fill(Theme.statusColor(model.linkQuality).opacity(0.13))
+                            Capsule().fill(Theme.statusColor(link.text).opacity(0.13))
                         )
-                        .help(model.linkDetail.isEmpty ? "Quality of the wireless link between the two speakers" : model.linkDetail)
+                        .help(link.help)
                 }
             }
             // Below the title row, across the whole width: beside the link badge it broke into two lines.
@@ -112,33 +118,43 @@ struct ControlView: View {
         return "Speakers"
     }
 
-    private var emptyState: some View {
-        CardBox {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("No speakers yet.")
-                    .font(Theme.body(13, weight: .semibold))
-                    .foregroundColor(Theme.ink)
-                Text("Add a speaker address in Settings, or scan the network there.")
-                    .font(Theme.body(11))
-                    .foregroundColor(Theme.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-                Button("Open Settings") { onOpenSettings?() }
-                    .buttonStyle(.borderedProminent)
-                    .tint(Theme.terra)
+    // — the two speakers ————————————————————————————————————————
+
+    // model.group keeps the order of model.speakers, left → unknown → right; rendering it in order keeps
+    // the left-channel speaker on the left of the screen, which is the whole point of the tiles.
+    private var speakerTiles: some View {
+        HStack(alignment: .top, spacing: 8) {
+            ForEach(model.group) { speaker in
+                tile(speaker)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
-    // — the two speakers ————————————————————————————————————————
-
-    // model.speakers is already ordered left → unknown → right; rendering it in order keeps the
-    // left-channel speaker on the left of the screen, which is the whole point of the tiles.
-    private var speakerTiles: some View {
-        HStack(alignment: .top, spacing: 8) {
-            ForEach(model.speakers) { speaker in
-                tile(speaker)
+    /// Saved speakers outside the lead's group, one line each. The controls do not reach them.
+    private var otherSpeakers: some View {
+        CardBox(padding: 10) {
+            VStack(alignment: .leading, spacing: 4) {
+                label("Other speakers")
+                ForEach(model.others) { speaker in
+                    HStack(spacing: 6) {
+                        Text(speaker.name)
+                            .font(Theme.body(12, weight: .semibold))
+                            .foregroundColor(Theme.ink)
+                            .lineLimit(1)
+                        Spacer(minLength: 8)
+                        Text(speaker.status)
+                            .font(Theme.mono(11))
+                            .foregroundColor(Theme.statusColor(speaker.status))
+                    }
+                    .opacity(speaker.online ? 1 : 0.45)
+                    .help(speaker.base)
+                    .accessibilityElement(children: .combine)
+                }
+                Text("Not reached by the controls here.")
+                    .font(Theme.body(10))
+                    .foregroundColor(Theme.muted)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -400,7 +416,7 @@ struct ControlView: View {
                             testButton("Say “Right” ▶", .right, "Plays “Right” on the speaker the pair calls RIGHT. It must come from your right.")
                             testButton("Say “A” on both", .both, "Plays “This is speaker A” on both speakers at once.")
                         } else {
-                            testButton("Say “A”", .both, "Plays “This is speaker A” on every speaker that is online.")
+                            testButton("Say “A”", .both, "Plays “This is speaker A”.")
                         }
                     }
                     ApplyBadge(state: applyState("test"))
@@ -473,5 +489,31 @@ struct ControlView: View {
     /// The badge for one control, by the key PairModel reports its writes under.
     private func applyState(_ key: String) -> ApplyState {
         model.apply[key] ?? .idle
+    }
+}
+
+/// What the view shows while it has no speaker to show, with what the network scan is doing or found.
+/// It follows the scan on its own, so the progress of a sweep does not redraw the whole view.
+private struct NoSpeakers: View {
+    @ObservedObject var scan: ScanModel
+    @ObservedObject var settings: Settings
+    var onOpenSettings: (() -> Void)?
+
+    var body: some View {
+        CardBox {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("No speakers yet.")
+                    .font(Theme.body(13, weight: .semibold))
+                    .foregroundColor(Theme.ink)
+                Text(ScanPolicy.emptyNote(phase: scan.phase, found: scan.found, saved: settings.speakers))
+                    .font(Theme.body(11))
+                    .foregroundColor(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("Open Settings") { onOpenSettings?() }
+                    .buttonStyle(.borderedProminent)
+                    .tint(Theme.terra)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 }

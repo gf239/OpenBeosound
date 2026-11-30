@@ -299,15 +299,30 @@ enum Scanner {
             return .notSpeaker(why: "web server, no Mozart API", mac: await arpMAC(ip))
         }
         let idParts = jid.split(separator: "@").first?.split(separator: ".").map(String.init) ?? []
-        var serial = idParts.count > 2 ? idParts[2] : ""
         var model = idParts.first == "3150" ? "Beolab 8" : (idParts.first.map { "type \($0)" } ?? "?")
-        if let info = try? await SpeakerAPI.json(base: ip, path: "product/info", timeout: apiTimeout) as? [String: Any],
-           let production = info["production"] as? [String: Any] {
-            model = production["productDefaultName"] as? String ?? model
-            serial = production["serialNumber"] as? String ?? serial
-        }
+        let info = try? await SpeakerAPI.json(base: ip, path: "product/info", timeout: apiTimeout) as? [String: Any]
+        let production = info?["production"] as? [String: Any]
+        if let production { model = production["productDefaultName"] as? String ?? model }
         return .speaker(Found(ip: ip, name: me["friendlyName"] as? String ?? "", jid: jid,
-                              serial: serial, model: model, mac: await arpMAC(ip), api: "ok"))
+                              serial: serialNumber(jid: jid, production: production), model: model,
+                              mac: await arpMAC(ip), api: "ok"))
+    }
+
+    /// The serial number as a sweep records it: the one in product/info, otherwise the third part of the
+    /// jid ("<type>.<…>.<serial>@products.bang-olufsen.com").
+    static func serialNumber(jid: String, production: [String: Any]?) -> String {
+        let idParts = jid.split(separator: "@").first?.split(separator: ".").map(String.init) ?? []
+        return production?["serialNumber"] as? String ?? (idParts.count > 2 ? idParts[2] : "")
+    }
+
+    /// Asks one speaker for its serial number with the requests of a sweep, so that a speaker added by
+    /// its address can be recognised at a new one. nil when it does not answer as a Mozart speaker.
+    static func serialNumber(of ip: String) async -> String? {
+        guard let me = try? await SpeakerAPI.json(base: ip, path: "beolink/self", timeout: apiTimeout) as? [String: Any],
+              let jid = me["jid"] as? String, jid.contains("@products.bang-olufsen.com") else { return nil }
+        let info = try? await SpeakerAPI.json(base: ip, path: "product/info", timeout: apiTimeout) as? [String: Any]
+        let serial = serialNumber(jid: jid, production: info?["production"] as? [String: Any])
+        return serial.isEmpty ? nil : serial
     }
 
     /// Non-blocking connects for one batch, resolved together with poll(). Each host is reported from

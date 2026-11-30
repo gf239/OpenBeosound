@@ -53,7 +53,7 @@ struct TonePad: View {
 
     /// Moves the dot by one step, within the pad and rounded as a drag rounds, and writes it 300 ms
     /// after the last step, as DraftSliderRow does. Without the wait, each step of a held arrow key
-    /// would start a verified write, with its read-back, on every speaker.
+    /// would start a verified write, with its read-back, on each speaker of the pair.
     private func nudge(dx: Double, dy: Double) {
         guard drag == nil else { return }            // the pointer has the dot until it lets go
         let from = nudged ?? (x: min(1, max(-1, x)), y: min(1, max(-1, y)))
@@ -108,12 +108,12 @@ struct TonePad: View {
                     drag = nil
                     let (vx, vy) = values(p)
                     // A plain click (minimumDistance is 0, so a click is a zero-length drag) would
-                    // otherwise still commit — a Beosonic write to every speaker for an unchanged value.
+                    // otherwise still commit — a Beosonic write to both speakers for an unchanged value.
                     guard abs(vx - x) > 0.005 || abs(vy - y) > 0.005 else { return }
                     onCommit(vx, vy)
                 }
         )
-        .help("Beosonic: x warm ↔ bright, y relaxed ↔ energetic. Written to every speaker on release.")
+        .help("Beosonic: x warm ↔ bright, y relaxed ↔ energetic. Written to both speakers of a pair on release.")
         // Focusable as buttons are: Tab reaches the pad once Keyboard navigation is on in System Settings.
         // A plain focusable() would also take focus, and show its focus ring, on every click.
         .focusable(interactions: .activate)

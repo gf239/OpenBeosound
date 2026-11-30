@@ -30,6 +30,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var settingsObserver: AnyCancellable?
     private var lastPopoverHeight: Int?
     private var rejectedMediaHost: String?
+    /// The one extra sweep after the launch sweep is still to come (see retryLaunchSweepIfDue).
+    private var launchRetryArmed = false
 
     // — launch ————————————————————————————————————————————————
 
@@ -56,16 +58,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             applyMediaBase()
             switch settings.startMode {
             case .menuBar: break                 // the status item is the whole UI until the user asks for more
-            case .control: showControlWindow()
+            case .control: openControlWindow()
             case .full:    showFullPanel()
             }
         }
 
         model.start()
-        if settings.speakers.isEmpty {
-            // Nothing saved yet: sweep once so macOS asks for local network access now, and so the
-            // speakers are simply there the first time the user opens the app.
-            scanAndAdd()
+        if ScanPolicy.firstRun(saved: settings.speakers, forgot: settings.forgotSpeaker) {
+            // Nothing saved yet: sweep now, so macOS asks for local network access at once and a lone
+            // speaker or pair is simply there the first time the user opens the app (Selection.swift).
+            launchRetryArmed = true
+            scan.start(cidr: settings.scanCIDR)
         }
         observeVolumeForMenuBar()
 
@@ -258,6 +261,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if popover.isShown {
             popover.performClose(nil)
         } else {
+            retryLaunchSweepIfDue()
             model.refreshNow()
             popover.contentSize = popoverSize(anchoredTo: sender)
             popover.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
@@ -315,15 +319,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem?.menu = nil            // and hands the button back to the popover for the next left click
     }
 
-    /// Falls back to the saved list, not straight to "No speakers", when every saved speaker is
-    /// simply offline — role/side are only assigned to speakers that have answered at least once.
+    /// The pair's name or the lead's, with "(offline)" while the lead does not answer (Selection.menuHeader).
     private var statusMenuHeader: String {
-        if let name = model.pairName { return name }
-        if let name = model.primary?.name { return name }
-        if let first = model.speakers.first {
-            return (first.name.isEmpty ? first.base : first.name) + " (offline)"
-        }
-        return "No speakers"
+        Selection.menuHeader(pairName: model.pairName, lead: model.lead)
     }
 
     /// The status item can carry the pair's volume, so the user can see it without opening anything.
@@ -335,7 +333,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 await MainActor.run {
                     guard let self, let button = self.statusItem?.button else { return }
                     let wanted: String
-                    if self.settings.showVolumeInMenuBar, let p = self.model.primary, p.online {
+                    if self.settings.showVolumeInMenuBar, let p = self.model.lead, p.online {
                         wanted = p.muted ? " muted" : " \(p.volume)"
                     } else {
                         wanted = ""
@@ -363,7 +361,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panelWindow?.show()
     }
 
+    /// The Control window as the user opens it: from a menu, or by opening the app again.
     @objc func showControlWindow() {
+        retryLaunchSweepIfDue()
+        openControlWindow()
+    }
+
+    /// Without the extra sweep: at launch the launch sweep has only just begun.
+    private func openControlWindow() {
         if controlWindow == nil {
             var view = ControlView(model: model, compact: false)
             view.onOpenFullPanel = { [weak self] in self?.showFullPanel() }
@@ -384,7 +389,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func openSettings(pane: SettingsView.Pane?) {
         if settingsWindow == nil {
             var view = SettingsView(settings: settings, updater: Updater.shared, model: model, scan: scan, router: settingsRouter)
-            view.onRescan = { [weak self] in self?.scanAndAdd() }
+            view.onRescan = { [weak self] in self?.scanNetwork() }
             view.onAddSpeaker = { [weak self] base in self?.addSpeaker(base) }
             view.onRemoveSpeaker = { [weak self] base in self?.removeSpeaker(base) }
             view.onRegenerateSounds = {
@@ -424,16 +429,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard SpeakerAPI.validate(base: clean), !settings.speakers.contains(clean) else { return }
         settings.speakers.append(clean)
         model.refreshNow()
+        // A scan recognises a saved speaker at a new address by its serial number. Add on a scan's row
+        // records it; a speaker added by its address is asked, with the requests a scan sends.
+        guard !clean.contains("/"), settings.serials[clean] == nil else { return }
+        Task { @MainActor [weak self] in
+            guard let serial = await Scanner.serialNumber(of: clean), let self,
+                  self.settings.speakers.contains(clean), self.settings.serials[clean] == nil else { return }
+            self.settings.serials[clean] = serial
+        }
     }
 
     private func removeSpeaker(_ base: String) {
-        settings.speakers.removeAll { $0 == base }
+        settings.forget(base)
         model.refreshNow()
     }
 
-    /// Sweeps the subnet and saves every speaker that answers. The sweep itself, its progress and what
-    /// it met are the ScanModel's, which the Settings window shows; this only starts it.
-    private func scanAndAdd() {
+    /// Scan network in Settings. The sweep itself, its progress and what it met are the ScanModel's,
+    /// which the Settings window shows; what it saves is in Selection.swift. A sweep the user starts
+    /// stands in for the extra one after the launch sweep.
+    private func scanNetwork() {
+        launchRetryArmed = false
+        scan.start(cidr: settings.scanCIDR)
+    }
+
+    /// On macOS 15 or later the launch sweep can be refused while macOS still asks for local network
+    /// access, and nothing would sweep again. So the first time the popover or the Control window opens
+    /// after a launch sweep that found no speaker, while still nothing is saved, the app sweeps once more.
+    /// Once only, never in a loop.
+    private func retryLaunchSweepIfDue() {
+        guard ScanPolicy.retriesLaunchSweep(armed: launchRetryArmed, saved: settings.speakers, forgot: settings.forgotSpeaker,
+                                            phase: scan.phase, found: scan.found) else { return }
+        launchRetryArmed = false
+        AppLog.shared.add("the scan at launch found no speaker; scanning once more")
         scan.start(cidr: settings.scanCIDR)
     }
 

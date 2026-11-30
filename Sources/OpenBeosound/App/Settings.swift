@@ -28,6 +28,20 @@ final class Settings: ObservableObject {
         get { get("scanCIDR", "") }
         set { set("scanCIDR", newValue) }
     }
+    /// True once a saved speaker was forgotten. From then on the app does not sweep at launch and no sweep
+    /// saves a speaker on its own, so a forgotten speaker comes back only through Add (see Selection.swift).
+    var forgotSpeaker: Bool {
+        get { get("forgotSpeaker", false) }
+        set { set("forgotSpeaker", newValue) }
+    }
+
+    /// Forget in Settings › Speakers: the address, the serial recorded for it (a re-added address must not
+    /// show the old device's) and the fact that a speaker was forgotten.
+    func forget(_ base: String) {
+        serials[base] = nil
+        speakers.removeAll { $0 == base }
+        forgotSpeaker = true
+    }
 
     // — launch and windows —————————————————————————————————————————
     enum StartMode: String, CaseIterable, Identifiable {

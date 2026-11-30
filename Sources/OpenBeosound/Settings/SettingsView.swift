@@ -217,7 +217,7 @@ struct SettingsView: View {
                             .disabled(onRescan == nil)
                     }
                 }
-                note("Subnet to scan. Leave empty to use this Mac's own. Anything larger than /20 is refused. Every speaker whose API answers is saved as soon as it is found.")
+                note("Subnet to scan. Leave empty to use this Mac's own. Anything larger than /20 is refused. While no speaker is saved and none was forgotten, a scan that finds just one speaker saves it. Otherwise click Add to save one. A saved speaker found at a new address is moved there.")
                 scanStatus
             }
         }
@@ -343,11 +343,10 @@ struct SettingsView: View {
 
     private func removeSpeaker(_ base: String) {
         speakerError = nil
-        settings.serials[base] = nil        // otherwise a re-added IP shows the old device's serial
         if let remove = onRemoveSpeaker {
             remove(base)
         } else {
-            settings.speakers.removeAll { $0 == base }
+            settings.forget(base)
         }
     }
 

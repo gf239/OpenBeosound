@@ -118,10 +118,10 @@ remove.</td>
 Other Mozart products use the same API. If you try one, please
 [report what works](https://github.com/gf239/OpenBeosound/issues/new/choose).
 
-The menu bar controls are made for one speaker or one stereo pair. If more speakers are saved, bass, treble,
-Beosonic, directivity and loudness go to all of them. Volume, mute, listening mode, playback and standby go to
-one of them. The full panel has a card for each speaker in its own list, which starts as a copy of the speakers
-saved in the app.
+The menu bar controls act on one speaker or one stereo pair. If more are saved, they act on one that answers,
+and prefer a stereo pair to a single speaker. The popover lists the other speakers under the speaker tiles; its
+controls do not reach them. The full panel has a card for each speaker in its own list, which starts as a copy
+of the speakers saved in the app.
 
 ## Install
 
@@ -138,9 +138,10 @@ saved in the app.
 4. Click the OpenBeosound icon in the menu bar to open the popover; its **Full panel** button opens the full
    panel. Right-click the icon for its menu, which has **Control window**, **Full panel**, **Settings…** and
    **Quit OpenBeosound**. By default the app has no Dock icon and opens no window at launch;
-   **Settings › General** changes both. On its first launch the app scans your subnet and adds the speakers it
-   finds. On macOS 15 or later this scan can run before you click **Allow** and find nothing. If the popover then
-   says **No speakers yet**, click **Open Settings**, then **Scan network**.
+   **Settings › General** changes both. On its first launch the app scans your subnet. If it finds one speaker
+   or one stereo pair, it saves it; if it finds more, click **Add** next to yours in **Settings › Speakers**. On
+   macOS 15 or later this scan can run before you click **Allow** and find nothing. The app then scans once more
+   when you open the popover.
 
 **Updates.** Updates come from the project's GitHub releases. In **Settings › Updates**, choose **Daily** or
 **Weekly** for automatic checks, or click **Check now**. An update is installed only when you click its button,
@@ -154,8 +155,9 @@ login-item registration.
 
 **The app finds no speakers.** On macOS 15 or later, first check that OpenBeosound is allowed under
 **System Settings › Privacy & Security › Local Network**. Then open **Settings › Speakers** and click
-**Scan network**. If your speakers are on a different subnet from the Mac, enter that subnet under
-**Network scan** (a /20 or smaller) before you scan, or add a speaker by its address under **Add by address**.
+**Scan network**; if it lists several speakers, click **Add** next to yours. If your speakers are on a different
+subnet from the Mac, enter that subnet under **Network scan** (a /20 or smaller) before you scan, or add a
+speaker by its address under **Add by address**.
 
 **The menu bar icon is missing.** macOS hides menu bar icons that do not fit, for example next to the camera
 housing of a MacBook. On macOS 26 or later, also check that OpenBeosound is turned on under
@@ -170,6 +172,10 @@ the Wi-Fi and is reached through its primary. The app finds it from the primary.
 port 8790 unless you changed it in **Settings › Sound tests**. If the macOS firewall is on, allow incoming
 connections for OpenBeosound under **System Settings › Network › Firewall › Options**.
 
+**A speaker shows OFFLINE.** Check that it is switched on. A single speaker or the primary of a pair may have
+a new address: open **Settings › Speakers** and click **Scan network**, which moves a saved speaker it finds at
+a new address. If the old address is still listed, click **Forget** next to it.
+
 **Something else looks wrong.** The log is at `~/Library/Logs/OpenBeosound.log` (in Finder, choose
 **Go › Go to Folder…** and paste the path). Please
 [open an issue](https://github.com/gf239/OpenBeosound/issues/new/choose) with the relevant lines, after
@@ -179,11 +185,12 @@ removing addresses, serial numbers and names.
 
 - The app talks only to devices on your local network, and to GitHub when it checks for or downloads an
   update. Automatic checks are off by default.
-- While no speaker is saved, the app scans the Mac's subnet at each launch. It tries port 80 on every address,
-  up to 4,094 of them, and asks each device that answers whether it is a Bang & Olufsen speaker. It saves every
-  speaker whose API answers, other people's on a shared network included. Remove those with **Forget** in
-  **Settings › Speakers**, and in the full panel with **Forget** on their cards. A later **Scan network** saves
-  them again.
+- Until a speaker is saved or forgotten, the app scans the Mac's subnet at each launch, and once more when you
+  first open the popover or the Control window if that scan found no speaker. It tries port 80 on every address,
+  up to 4,094 of them, and asks each device that answers whether it is a Bang & Olufsen speaker. It saves what
+  it finds on its own only when that is one speaker or one stereo pair, which on a shared network can be someone
+  else's. Remove it with **Forget** in **Settings › Speakers**, and in the full panel with **Forget** on its
+  card; a later **Scan network** only lists it.
 - The app changes a speaker setting only when you use a control. In the full panel, restarting, renaming and
   unpairing a speaker ask first, and so does every write from the raw API console.
 - Test sounds are generated on your Mac; the spoken ones use the voices built into macOS. So that the

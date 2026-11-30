@@ -2,9 +2,10 @@ import Combine
 import Foundation
 
 /// The subnet sweep as the Settings window sees it: progress while it runs, then everything it met.
-/// Speakers whose API answers are saved the moment they turn up; everything else stays listed here,
-/// silent Bang & Olufsen hardware included, because "found nothing" and "found a speaker whose API
-/// is hung" call for different next steps. One sweep at a time: a second press is ignored, not doubled.
+/// What a sweep saves on its own is in Selection.swift: the only speaker that a first sweep finds. Every
+/// sweep also moves a saved speaker that it finds at a new address. Everything else stays listed here, each
+/// with Add, silent Bang & Olufsen hardware included, because "found nothing" and "found a speaker whose
+/// API is hung" call for different next steps. One sweep at a time: a second press is ignored, not doubled.
 @MainActor
 final class ScanModel: ObservableObject {
     static let shared = ScanModel()
@@ -26,12 +27,16 @@ final class ScanModel: ObservableObject {
     private var task: Task<Void, Never>?
     /// Bumped per sweep; an event from an earlier, stopped sweep is recognised and dropped.
     private var generation = 0
+    /// Whether this sweep may save a speaker on its own: no speaker was saved and none ever forgotten as
+    /// it began (ScanPolicy.firstRun).
+    private var firstRun = false
 
     func start(cidr requested: String) {
         guard !isRunning else { return }
         let wanted = requested.trimmingCharacters(in: .whitespacesAndNewlines)
         generation += 1
         let mine = generation
+        firstRun = ScanPolicy.firstRun(saved: Settings.shared.speakers, forgot: Settings.shared.forgotSpeaker)
         phase = .sweeping
         cidr = wanted
         hosts = 0; done = 0; open = 0; seconds = 0
@@ -71,29 +76,31 @@ final class ScanModel: ObservableObject {
         case let .found(f, s):
             seconds = s
             if !found.contains(where: { $0.ip == f.ip }) { found.append(f) }
-            if f.api == "ok", !Settings.shared.speakers.contains(f.ip) {
-                // Same serial already saved under a different address (a DHCP lease change): replace
-                // that entry instead of appending a second, permanently-offline one for the same device.
-                if !f.serial.isEmpty,
-                   let staleIP = Settings.shared.serials.first(where: { $0.value == f.serial && $0.key != f.ip })?.key,
-                   Settings.shared.speakers.contains(staleIP) {
-                    Settings.shared.speakers = Settings.shared.speakers.map { $0 == staleIP ? f.ip : $0 }
-                    Settings.shared.serials.removeValue(forKey: staleIP)
-                    Settings.shared.serials[f.ip] = f.serial
-                    added.append(f.ip)
-                    AppLog.shared.add("scan: \(f.name.isEmpty ? f.model : f.name) moved to \(f.ip) (was \(staleIP))", .good)
-                } else {
-                    Settings.shared.speakers.append(f.ip)
-                    if !f.serial.isEmpty { Settings.shared.serials[f.ip] = f.serial }
-                    added.append(f.ip)
-                    AppLog.shared.add("scan: added \(f.name.isEmpty ? f.model : f.name) at \(f.ip)", .good)
-                }
+            // Same serial already saved under a different address (a DHCP lease change): replace that
+            // entry instead of appending a second, permanently-offline one for the same device.
+            if let move = ScanPolicy.move(f, saved: Settings.shared.speakers, serials: Settings.shared.serials) {
+                Settings.shared.speakers = move.speakers
+                Settings.shared.serials = move.serials
+                added.append(f.ip)
+                AppLog.shared.add("scan: \(f.name.isEmpty ? f.model : f.name) moved to \(f.ip) (was \(move.from))", .good)
             }
         case let .other(_, _, _, s):
             seconds = s
         case let .done(c, list, n, o, s):
             cidr = c; hosts = n; done = n; open = o; seconds = s
             found = list
+            // A first sweep saves what it found only when that is one speaker or one stereo pair: with
+            // more, which of them are the user's is theirs to say, with Add. Nothing may have been saved
+            // or forgotten meanwhile.
+            guard firstRun, ScanPolicy.firstRun(saved: Settings.shared.speakers, forgot: Settings.shared.forgotSpeaker) else { break }
+            if let only = ScanPolicy.onlySpeaker(list) {
+                Settings.shared.speakers = [only.ip]
+                if !only.serial.isEmpty { Settings.shared.serials[only.ip] = only.serial }
+                added.append(only.ip)
+                AppLog.shared.add("scan: added \(only.name.isEmpty ? only.model : only.name) at \(only.ip)", .good)
+            } else if list.contains(where: { $0.api == "ok" }) {
+                AppLog.shared.add("scan: \(list.filter { $0.api == "ok" }.count) speakers answered; none is saved until one is added in Settings › Speakers", .warn)
+            }
         }
     }
 
