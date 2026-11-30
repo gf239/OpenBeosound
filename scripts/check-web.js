@@ -1,4 +1,4 @@
-// Run by scripts/test.sh under JavaScriptCore's `jsc`: loads the panel's scripts in the order
+// Run by scripts/test.sh under JavaScriptCore's `jsc`: loads the full panel's scripts in the order
 // web/index.html lists them, against an inert stand-in for the browser. The scripts share one global
 // scope, so a top-level statement that uses a name declared only in a later script fails here, as
 // does any syntax error. Event handlers and network replies never run. After loading, a few
@@ -119,5 +119,5 @@ var __checkWebFiles = typeof scriptArgs !== 'undefined' ? scriptArgs : arguments
   expect('no curves, no chart', rcChart({}), '');
 
   if (wrong.length) { for (const line of wrong) print('check-web: ' + line); throw new Error(wrong.length + ' of ' + checks + ' checks failed'); }
-  print('web/js: ' + checks + ' checks of functions that need no browser pass');
+  print('web/js: ' + checks + ' checks passed (functions that need no browser)');
 })();

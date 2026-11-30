@@ -1,0 +1,2 @@
+web/js/*.js -linguist-generated
+web/css/*.css -linguist-generated

@@ -1,11 +1,11 @@
 // Composes the pictures the README shows from what `scripts/ui-check.sh --pictures` saved.
 // Pure CoreGraphics and AppKit text, like make-icon.swift: no design tool, reproducible from source.
-//   swiftc -O scripts/readme-pictures.swift -o .build/tools/readme-pictures
+//   mkdir -p .build/tools && swiftc -O scripts/readme-pictures.swift -o .build/tools/readme-pictures
 //   .build/tools/readme-pictures <pictures folder of a check> <docs/images> <repository root>
 //
-//   hero-light.png, hero-dark.png      the full panel with the menu bar popover in front, on a transparent ground
-//   popover-*.png, panel-*-*.png       the check's own pictures, copied
-//   social-preview.png                 1280×640, to upload under the repository's Settings › General › Social preview
+//   hero-light.png, hero-dark.png                       the full panel with the menu bar popover in front, on a transparent ground
+//   popover-*.png, panel-pair-*.png, panel-scan-*.png   the check's own pictures, copied
+//   social-preview.png                                  1280×640, to upload under the repository's Settings › General › Social preview
 import AppKit
 
 let arguments = CommandLine.arguments
@@ -18,6 +18,13 @@ let target = URL(fileURLWithPath: arguments[2], isDirectory: true)
 let root = URL(fileURLWithPath: arguments[3], isDirectory: true)
 try? FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
 
+// A failure is reported on stderr and counted: the tool still does what it can, then exits with status 1.
+var failures = 0
+func fail(_ message: String) {
+    FileHandle.standardError.write(Data((message + "\n").utf8))
+    failures += 1
+}
+
 func colour(_ hex: UInt32, _ alpha: CGFloat = 1) -> CGColor {
     CGColor(srgbRed: CGFloat((hex >> 16) & 0xff) / 255, green: CGFloat((hex >> 8) & 0xff) / 255, blue: CGFloat(hex & 0xff) / 255, alpha: alpha)
 }
@@ -29,9 +36,9 @@ func load(_ url: URL) -> CGImage? {
 
 func save(_ image: CGImage, _ name: String) {
     let url = target.appendingPathComponent(name)
-    guard let file = CGImageDestinationCreateWithURL(url as CFURL, "public.png" as CFString, 1, nil) else { return }
+    guard let file = CGImageDestinationCreateWithURL(url as CFURL, "public.png" as CFString, 1, nil) else { fail("could not write \(name)"); return }
     CGImageDestinationAddImage(file, image, nil)
-    print(CGImageDestinationFinalize(file) ? "wrote \(name) \(image.width)×\(image.height)" : "could not write \(name)")
+    if CGImageDestinationFinalize(file) { print("wrote \(name) \(image.width)×\(image.height)") } else { fail("could not write \(name)") }
 }
 
 /// A picture `size` points large at `scale` pixels per point. `draw` works in points, y down from the top.
@@ -84,14 +91,21 @@ func window(_ context: CGContext, _ image: CGImage, _ frame: CGRect, radius: CGF
 // — the check's own pictures ——————————————————————————————————————————————
 
 let shown = ["popover", "panel-pair", "panel-scan"]
-let files = (try? FileManager.default.contentsOfDirectory(at: source, includingPropertiesForKeys: nil)) ?? []
+let files: [URL] = {
+    do {
+        return try FileManager.default.contentsOfDirectory(at: source, includingPropertiesForKeys: nil)
+    } catch {
+        fail("could not read \(source.path): \(error.localizedDescription)")
+        return []
+    }
+}()
 for file in files.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) where file.pathExtension == "png" {
     let name = file.lastPathComponent
-    // The whole page and its top are raw material for the hero, not pictures of their own.
+    // The whole page and its top are not README pictures: the top is raw material for the hero.
     guard shown.contains(where: { name.hasPrefix($0 + "-") }) else { continue }
     let copy = target.appendingPathComponent(name)
     try? FileManager.default.removeItem(at: copy)
-    do { try FileManager.default.copyItem(at: file, to: copy); print("copied \(name)") } catch { print("could not copy \(name): \(error.localizedDescription)") }
+    do { try FileManager.default.copyItem(at: file, to: copy); print("copied \(name)") } catch { fail("could not copy \(name): \(error.localizedDescription)") }
 }
 
 // — the hero ———————————————————————————————————————————————————————
@@ -99,7 +113,7 @@ for file in files.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) wh
 /// 830 points wide, the width of a README on github.com, at two pixels per point.
 func hero(_ suffix: String, shadow: CGColor, line: CGColor) {
     guard let panel = load(source.appendingPathComponent("panel-top-\(suffix).png")),
-          let popover = load(source.appendingPathComponent("popover-\(suffix).png")) else { print("no pictures for hero-\(suffix)"); return }
+          let popover = load(source.appendingPathComponent("popover-\(suffix).png")) else { fail("no pictures for hero-\(suffix)"); return }
     let width: CGFloat = 830, margin: CGFloat = 30
     let panelFrame = CGRect(x: margin, y: margin, width: 676, height: (676 * CGFloat(panel.height) / CGFloat(panel.width)).rounded())
     let popoverWidth: CGFloat = 258
@@ -109,10 +123,10 @@ func hero(_ suffix: String, shadow: CGColor, line: CGColor) {
     guard let image = picture(size, scale: 2, { context in
         window(context, panel, panelFrame, radius: 11, shadow: shadow, line: line)
         window(context, popover, popoverFrame, radius: 11, shadow: shadow, line: line, cut: false)
-    }) else { return }
+    }) else { fail("could not draw hero-\(suffix).png"); return }
     save(image, "hero-\(suffix).png")
 }
-hero("light", shadow: colour(0x2b2320, 0.30), line: colour(0xd9c9ad))
+hero("light", shadow: colour(0x2b2320, 0.30), line: colour(0xe3d5bd))
 hero("dark", shadow: colour(0x000000, 0.55), line: colour(0x4a3e35))
 
 // — the social preview —————————————————————————————————————————————————
@@ -121,8 +135,8 @@ for font in ["Caprasimo-Regular.ttf", "Figtree-Variable.ttf"] {
     CTFontManagerRegisterFontsForURL(root.appendingPathComponent("web/fonts/\(font)") as CFURL, .process, nil)
 }
 
-func text(_ string: String, _ font: NSFont, _ colour: CGColor, at point: CGPoint, kern: CGFloat = 0) {
-    NSAttributedString(string: string, attributes: [.font: font, .foregroundColor: NSColor(cgColor: colour) ?? .black, .kern: kern]).draw(at: point)
+func text(_ string: String, _ font: NSFont, _ colour: CGColor, at point: CGPoint) {
+    NSAttributedString(string: string, attributes: [.font: font, .foregroundColor: NSColor(cgColor: colour) ?? .black]).draw(at: point)
 }
 
 func figtree(_ size: CGFloat, weight: CGFloat) -> NSFont {
@@ -141,18 +155,21 @@ if let light = load(source.appendingPathComponent("popover-light.png")), let dar
 
        let ratio = CGFloat(light.height) / CGFloat(light.width)
        window(context, dark, CGRect(x: 752, y: 150, width: 300, height: 300 * ratio), radius: 13, shadow: colour(0x2b2320, 0.28), line: colour(0x4a3e35), cut: false)
-       window(context, light, CGRect(x: 908, y: 64, width: 318, height: 318 * ratio), radius: 13, shadow: colour(0x2b2320, 0.34), line: colour(0xd9c9ad), cut: false)
+       window(context, light, CGRect(x: 908, y: 64, width: 318, height: 318 * ratio), radius: 13, shadow: colour(0x2b2320, 0.34), line: colour(0xe3d5bd), cut: false)
 
-       upright(context, logo, CGRect(x: 84, y: 150, width: 104, height: 104))
+       upright(context, logo, CGRect(x: 74, y: 150, width: 104, height: 104))
        NSGraphicsContext.saveGraphicsState()
        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
        text("OpenBeosound", NSFont(name: "Caprasimo-Regular", size: 78) ?? .boldSystemFont(ofSize: 78), colour(0xc2593a), at: CGPoint(x: 80, y: 272))
        text("Bang & Olufsen Beolab 8 speakers,", figtree(31, weight: 600), colour(0x2b2320), at: CGPoint(x: 84, y: 382))
        text("from the Mac menu bar.", figtree(31, weight: 600), colour(0x2b2320), at: CGPoint(x: 84, y: 424))
        text("No account  ·  no cloud  ·  no tracking", figtree(22, weight: 500), colour(0x7a6a5e), at: CGPoint(x: 84, y: 486))
+       text("Independent project  ·  not affiliated with Bang & Olufsen", figtree(18, weight: 500), colour(0x7a6a5e), at: CGPoint(x: 84, y: 532))
        NSGraphicsContext.restoreGraphicsState()
    }) {
     save(image, "social-preview.png")
 } else {
-    print("no pictures for social-preview.png")
+    fail("no pictures for social-preview.png")
 }
+
+if failures > 0 { exit(1) }

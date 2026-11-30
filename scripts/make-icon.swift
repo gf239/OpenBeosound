@@ -1,6 +1,6 @@
-// Draws the OpenBeosound app icon at every size macOS needs and writes an .icns.
-// Pure CoreGraphics — no design tool, no third-party converter; the icon is reproducible from source.
-//   swiftc -O scripts/make-icon.swift -o .build/tools/make-icon && .build/tools/make-icon Resources
+// Draws the OpenBeosound icons: AppIcon.icns at every size macOS needs, the menu bar template (MenuBarIcon.png, MenuBarIcon@2x.png) and Logo256.png.
+// Pure CoreGraphics — no design tool, no third-party converter; the icons are reproducible from source.
+//   mkdir -p .build/tools && swiftc -O scripts/make-icon.swift -o .build/tools/make-icon && .build/tools/make-icon Resources
 import AppKit
 
 let terra   = CGColor(red: 0.760, green: 0.349, blue: 0.227, alpha: 1)   // #c2593a
@@ -8,31 +8,25 @@ let cream   = CGColor(red: 0.961, green: 0.918, blue: 0.847, alpha: 1)   // #f5e
 let olive   = CGColor(red: 0.420, green: 0.490, blue: 0.227, alpha: 1)   // #6b7d3a
 let terraD  = CGColor(red: 0.647, green: 0.286, blue: 0.180, alpha: 1)
 
-/// The mark: a rounded terracotta tile, a cream speaker cone, and sound arcs — same shapes as the web favicon.
-func draw(into ctx: CGContext, size S: CGFloat, rounded: Bool) {
+/// The mark: a rounded terracotta tile, a cream speaker cone and sound arcs, the same shapes as the web favicon.
+func draw(into ctx: CGContext, size S: CGFloat) {
     let u = S / 64.0                                     // the artwork is authored on a 64-unit grid
     ctx.setShouldAntialias(true)
     ctx.interpolationQuality = .high
 
-    if rounded {
-        // macOS icon geometry: the art sits in a squircle inset from the canvas edge, and nothing may bleed past it
-        let inset = S * 0.0977, r = S * 0.2246
-        let tile = CGRect(x: inset, y: inset, width: S - inset * 2, height: S - inset * 2)
-        let path = CGPath(roundedRect: tile, cornerWidth: r, cornerHeight: r, transform: nil)
-        ctx.saveGState()
-        ctx.addPath(path); ctx.clip()
-        let grad = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
-                              colors: [terra, terraD] as CFArray, locations: [0, 1])!
-        ctx.drawLinearGradient(grad, start: CGPoint(x: 0, y: S), end: CGPoint(x: 0, y: 0), options: [])
-        ctx.addPath(path)
-        ctx.setStrokeColor(CGColor(red: 0, green: 0, blue: 0, alpha: 0.10))
-        ctx.setLineWidth(max(1, u * 0.6)); ctx.strokePath()
-        // the clip stays in force for the artwork below, then is popped by the caller
-    } else {
-        ctx.saveGState()
-        ctx.setFillColor(terra)
-        ctx.fill(CGRect(x: 0, y: 0, width: S, height: S))
-    }
+    // macOS icon geometry: the art sits in a squircle inset from the canvas edge, and nothing may bleed past it
+    let inset = S * 0.0977, r = S * 0.2246
+    let tile = CGRect(x: inset, y: inset, width: S - inset * 2, height: S - inset * 2)
+    let path = CGPath(roundedRect: tile, cornerWidth: r, cornerHeight: r, transform: nil)
+    ctx.saveGState()
+    ctx.addPath(path); ctx.clip()
+    let grad = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                          colors: [terra, terraD] as CFArray, locations: [0, 1])!
+    ctx.drawLinearGradient(grad, start: CGPoint(x: 0, y: S), end: CGPoint(x: 0, y: 0), options: [])
+    ctx.addPath(path)
+    ctx.setStrokeColor(CGColor(red: 0, green: 0, blue: 0, alpha: 0.10))
+    ctx.setLineWidth(max(1, u * 0.6)); ctx.strokePath()
+    // the clip stays in force for the artwork below; restoreGState() at the end of draw() pops it
 
     // Speaker cone: a filled disc with a terracotta dust cap, left of centre
     let cx = 23 * u, cy = 32 * u
@@ -56,18 +50,18 @@ func draw(into ctx: CGContext, size S: CGFloat, rounded: Bool) {
     ctx.restoreGState()
 }
 
-func png(size: Int, rounded: Bool) -> Data {
+func png(size: Int) -> Data {
     let S = CGFloat(size)
     let ctx = CGContext(data: nil, width: size, height: size, bitsPerComponent: 8, bytesPerRow: 0,
                         space: CGColorSpaceCreateDeviceRGB(),
                         bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
-    draw(into: ctx, size: S, rounded: rounded)
+    draw(into: ctx, size: S)
     let rep = NSBitmapImageRep(cgImage: ctx.makeImage()!)
     rep.size = NSSize(width: size, height: size)
     return rep.representation(using: .png, properties: [:])!
 }
 
-/// Menu-bar template image: a monochrome black-on-transparent mark; macOS recolours it for light/dark.
+/// Menu bar template image: a black mark on a transparent ground. macOS recolours it for light and dark.
 func templatePNG(size: Int) -> Data {
     let S = CGFloat(size), u = S / 22.0
     let ctx = CGContext(data: nil, width: size, height: size, bitsPerComponent: 8, bytesPerRow: 0,
@@ -97,14 +91,14 @@ let out = URL(fileURLWithPath: CommandLine.arguments.count > 1 ? CommandLine.arg
 let fm = FileManager.default
 try? fm.createDirectory(at: out, withIntermediateDirectories: true)
 
-// .iconset → .icns via iconutil (ships with the Command Line Tools)
+// .iconset → .icns via iconutil (part of macOS)
 let iconset = out.appendingPathComponent("AppIcon.iconset")
 try? fm.removeItem(at: iconset)
 try fm.createDirectory(at: iconset, withIntermediateDirectories: true)
 for (px, name) in [(16, "icon_16x16"), (32, "icon_16x16@2x"), (32, "icon_32x32"), (64, "icon_32x32@2x"),
                    (128, "icon_128x128"), (256, "icon_128x128@2x"), (256, "icon_256x256"), (512, "icon_256x256@2x"),
                    (512, "icon_512x512"), (1024, "icon_512x512@2x")] {
-    try png(size: px, rounded: true).write(to: iconset.appendingPathComponent("\(name).png"))
+    try png(size: px).write(to: iconset.appendingPathComponent("\(name).png"))
 }
 let p = Process()
 p.executableURL = URL(fileURLWithPath: "/usr/bin/iconutil")
@@ -117,5 +111,5 @@ try? fm.removeItem(at: iconset)
 for (px, name) in [(22, "MenuBarIcon.png"), (44, "MenuBarIcon@2x.png")] {
     try templatePNG(size: px).write(to: out.appendingPathComponent(name))
 }
-try png(size: 256, rounded: true).write(to: out.appendingPathComponent("Logo256.png"))
+try png(size: 256).write(to: out.appendingPathComponent("Logo256.png"))
 print("wrote AppIcon.icns, MenuBarIcon.png, MenuBarIcon@2x.png, Logo256.png into \(out.path)")

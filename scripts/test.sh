@@ -1,10 +1,14 @@
 #!/bin/bash
-# Runs the unit tests (Swift Testing), then loads the web panel's scripts in page order to catch syntax
+# Runs the unit tests (Swift Testing), then loads the full panel's scripts in page order to catch syntax
 # errors and names used before the script that declares them has loaded, and checks what a few of their
 # functions compute (scripts/check-web.js).
+#
+#   scripts/test.sh                                all tests, then the panel checks
+#   scripts/test.sh --filter SpeakerAddressTests   arguments go to swift test; the panel checks still run
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
+case "${1:-}" in -h|--help) sed -n '2,/^[^#]/s/^# \{0,1\}//p' "$ROOT/scripts/test.sh"; exit 0 ;; esac
 # shellcheck source=scripts/sdk.sh
 source "$ROOT/scripts/sdk.sh"
 
