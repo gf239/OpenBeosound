@@ -1,22 +1,27 @@
 import Foundation
 
-/// The app's diagnostic log: the last lines in memory, and every line in a rolling file.
+/// The app's diagnostic log: every line goes to a file that is emptied when it passes 1 MB. A debug
+/// build also keeps the last lines in memory for the UI check.
 final class AppLog: @unchecked Sendable {
     static let shared = AppLog()
-    struct Line: Identifiable { let id = UUID(); let at: Date; let text: String; let kind: Kind }
+    struct Line { let at: Date; let text: String; let kind: Kind }
     enum Kind: String { case info, good, warn, error }
 
+    #if DEBUG
     private let lock = NSLock()
     private var lines: [Line] = []
+    #endif
 
     func add(_ text: String, _ kind: Kind = .info) {
         let l = Line(at: Date(), text: text, kind: kind)
+        #if DEBUG
         lock.withLock { lines.append(l); if lines.count > 800 { lines.removeFirst(lines.count - 800) } }
+        #endif
         appendToFile(l)
     }
 
-    /// A rolling file, because "it glitched an hour ago" is otherwise unanswerable: the in-memory log
-    /// dies with the process. Kept small and truncated when it grows past a megabyte.
+    /// The log file, emptied when it passes 1 MB, so "it glitched an hour ago" can still be answered
+    /// after a relaunch.
     static let fileURL: URL = {
         let logs = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first?
             .appendingPathComponent("Logs", isDirectory: true)
@@ -46,5 +51,7 @@ final class AppLog: @unchecked Sendable {
     }
 
     private let fileQueue = DispatchQueue(label: "openbeosound.log")
+    #if DEBUG
     func recent(_ n: Int = 200) -> [Line] { lock.withLock { Array(lines.suffix(n)) } }
+    #endif
 }

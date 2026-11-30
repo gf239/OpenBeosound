@@ -20,15 +20,15 @@ enum Theme {
 
     // Day: the cream palette of the panel. Night: the same hues on a warm dark ground.
     static let cream      = dyn((0.961, 0.918, 0.847), (0.118, 0.098, 0.086))   // #f5ead8 / #1e1916
-    static let card       = dyn((0.996, 0.980, 0.941), (0.165, 0.137, 0.125))   // #fefaf0 / #2a2320
-    static let ink        = dyn((0.153, 0.129, 0.110), (0.953, 0.910, 0.839))   // #27211c / #f3e8d6
+    static let card       = dyn((1.000, 0.973, 0.925), (0.165, 0.137, 0.125))   // #fff8ec / #2a2320
+    static let ink        = dyn((0.169, 0.137, 0.125), (0.953, 0.910, 0.839))   // #2b2320 / #f3e8d6
     static let muted      = dyn((0.478, 0.416, 0.369), (0.702, 0.635, 0.569))   // #7a6a5e / #b3a291
-    static let line       = dyn((0.851, 0.788, 0.678), (0.290, 0.243, 0.208))   // #d9c9ad / #4a3e35
+    static let line       = dyn((0.890, 0.835, 0.741), (0.290, 0.243, 0.208))   // #e3d5bd / #4a3e35
     static let terra      = dyn((0.760, 0.349, 0.227), (0.851, 0.443, 0.310))   // #c2593a / #d9714f
     static let olive      = dyn((0.420, 0.490, 0.227), (0.576, 0.647, 0.322))   // #6b7d3a / #93a552
-    static let oliveLight = dyn((0.898, 0.914, 0.831), (0.220, 0.251, 0.165))   // #e6ead6 / #38402a
-    static let err        = dyn((0.659, 0.227, 0.157), (0.878, 0.478, 0.408))   // #a83a2a / #e07a68
-    static let warn       = dyn((0.663, 0.478, 0.098), (0.851, 0.643, 0.255))   // #a97a19 / #d9a441
+    static let oliveLight = dyn((0.902, 0.918, 0.839), (0.220, 0.251, 0.165))   // #e6ead6 / #38402a
+    static let err        = dyn((0.659, 0.227, 0.165), (0.878, 0.478, 0.408))   // #a83a2a / #e07a68
+    static let warn       = dyn((0.722, 0.467, 0.165), (0.851, 0.643, 0.255))   // #b8772a / #d9a441
 
     // Badge colours for the write-verification states.
     static let pendingFg  = dyn((0.478, 0.353, 0.071), (0.906, 0.780, 0.478))
@@ -40,8 +40,9 @@ enum Theme {
     /// The window background as an AppKit colour, so the title bar matches the content.
     static let creamNS = dynNS((0.961, 0.918, 0.847), (0.118, 0.098, 0.086))
 
-    /// Caprasimo and Figtree ship inside the app (SIL Open Font License), registered through the
-    /// bundle's Fonts folder; the system faces are only a fallback for a damaged bundle.
+    /// Caprasimo and Figtree ship inside the app (SIL Open Font License) in the panel's web/fonts folder,
+    /// which Info.plist names in ATSApplicationFontsPath; the system faces are only a fallback for a
+    /// damaged bundle.
     static func heading(_ size: CGFloat) -> Font {
         NSFont(name: "Caprasimo-Regular", size: size) != nil
             ? .custom("Caprasimo-Regular", size: size)

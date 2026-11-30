@@ -5,6 +5,7 @@ import SwiftUI
 struct UninstallSheet: View {
     @ObservedObject var uninstaller: Uninstaller
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -64,11 +65,17 @@ struct UninstallSheet: View {
         VStack(alignment: .leading, spacing: 12) {
             CardBox {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("This removes the app and everything it has stored on this Mac. Nothing outside the list below is touched, and your speakers keep their own settings — they are never contacted.")
+                    Text(uninstaller.appStays
+                         ? "This removes everything OpenBeosound has stored on this Mac, but not the app itself. Nothing outside the list below is touched. Your speakers are never contacted and keep their own settings."
+                         : "This removes the app and everything it has stored on this Mac. Nothing outside the list below is touched. Your speakers are never contacted and keep their own settings.")
                         .font(Theme.body(12)).foregroundStyle(Theme.ink)
                         .fixedSize(horizontal: false, vertical: true)
                     if uninstaller.bundleBlocked {
-                        Text("The folder holding the app is not writable, so the app bundle itself will have to be dragged to the Trash by hand. Everything else still goes.")
+                        Text("The folder holding the app is not writable, so the app itself stays where it is. Drag it to the Trash afterwards.")
+                            .font(Theme.body(11)).foregroundStyle(Theme.warn)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } else if uninstaller.appStays && uninstaller.translocated {
+                        Text("macOS is running OpenBeosound from a temporary location, so the app itself stays where you opened it from. Drag it to the Trash afterwards.")
                             .font(Theme.body(11)).foregroundStyle(Theme.warn)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -80,7 +87,7 @@ struct UninstallSheet: View {
 
             CardBox {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("The app cannot delete the bundle it is running from, or the log it is still writing to. A small shell helper waits for this process to exit and finishes the job. This is all of it:")
+                    Text("The app cannot delete files it is still using, such as itself, its settings and its log. A small shell helper waits for the app to quit and removes them. This is all of it:")
                         .font(Theme.body(11)).foregroundStyle(Theme.muted)
                         .fixedSize(horizontal: false, vertical: true)
                     Text(Uninstaller.helperScript(trash: uninstaller.moveToTrash))
@@ -91,12 +98,14 @@ struct UninstallSheet: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(Theme.cream)
                         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    Picker("", selection: $uninstaller.moveToTrash) {
-                        Text("Move the app to the Trash").tag(true)
-                        Text("Delete it permanently").tag(false)
+                    if !uninstaller.appStays {
+                        Picker("What happens to the app", selection: $uninstaller.moveToTrash) {
+                            Text("Move the app to the Trash").tag(true)
+                            Text("Delete it permanently").tag(false)
+                        }
+                        .pickerStyle(.radioGroup)
+                        .labelsHidden()
                     }
-                    .pickerStyle(.radioGroup)
-                    .labelsHidden()
                 }
             }
         }
@@ -151,7 +160,9 @@ struct UninstallSheet: View {
                              ? "Everything removable while running is gone."
                              : "\(uninstaller.failures) \(uninstaller.failures == 1 ? "step" : "steps") failed. The log below says which.")
                             .font(Theme.body(13, weight: .semibold)).foregroundStyle(Theme.ink)
-                        Text("\(Uninstaller.size(uninstaller.freed)) freed. Quitting now removes the settings, the log, the panel's stored data and caches, and the app itself (\(uninstaller.moveToTrash ? "moved to the Trash" : "deleted permanently")).")
+                        Text(uninstaller.appStays
+                             ? "\(Uninstaller.size(uninstaller.freed)) freed. Quitting now removes the settings, the log, the panel data, the caches, the cookies and the saved window state. The app itself stays: drag it to the Trash by hand."
+                             : "\(Uninstaller.size(uninstaller.freed)) freed. Quitting now removes the settings, the log, the panel data, the caches, the cookies, the saved window state and the app itself (\(uninstaller.moveToTrash ? "moved to the Trash" : "deleted permanently")).")
                             .font(Theme.body(12)).foregroundStyle(Theme.ink)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -197,7 +208,13 @@ struct UninstallSheet: View {
             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(Theme.line, lineWidth: 1))
             .onChange(of: uninstaller.lines.count) { _, _ in
-                if let last = uninstaller.lines.last { withAnimation { proxy.scrollTo(last.id, anchor: .bottom) } }
+                guard let last = uninstaller.lines.last else { return }
+                // With Reduce motion on, the log jumps to the new line instead of scrolling to it.
+                if reduceMotion {
+                    proxy.scrollTo(last.id, anchor: .bottom)
+                } else {
+                    withAnimation { proxy.scrollTo(last.id, anchor: .bottom) }
+                }
             }
         }
     }
@@ -221,7 +238,8 @@ struct UninstallSheet: View {
                 Text("Nothing has been deleted yet.").font(Theme.body(11)).foregroundStyle(Theme.muted)
                 Spacer()
                 Button("Cancel") { dismiss() }
-                Button(uninstaller.moveToTrash ? "Remove and Trash the app" : "Remove permanently") {
+                Button(uninstaller.appStays ? "Remove everything else"
+                       : uninstaller.moveToTrash ? "Remove and Trash the app" : "Remove permanently") {
                     Task { await uninstaller.removeEverything() }
                 }
                 .buttonStyle(.borderedProminent)

@@ -16,7 +16,8 @@ struct CardBox<Content: View>: View {
 }
 
 /// The badge next to every control. "applied" means the speaker reported the value back; a
-/// request with nothing to read back (next or previous track) says "sent".
+/// request with nothing to read back (next or previous track) says "sent". A speaker test says
+/// "fetched" once the speaker has fetched its clip from this Mac.
 struct ApplyBadge: View {
     let state: ApplyState
     var body: some View {
@@ -38,6 +39,7 @@ enum ApplyState: Equatable {
     case verifying
     case applied(Date)
     case sent(Date)
+    case fetched(Date)
     case failed(String)
 
     /// A write is on its way and has no result yet.
@@ -50,6 +52,7 @@ enum ApplyState: Equatable {
         case .verifying:       return "verifying…"
         case .applied(let d):  return "applied \(TimeText.time(d))"
         case .sent(let d):     return "sent \(TimeText.time(d))"
+        case .fetched(let d):  return "fetched \(TimeText.time(d))"
         case .failed(let m):   return m.count > 46 ? String(m.prefix(46)) + "…" : m
         }
     }
@@ -58,19 +61,20 @@ enum ApplyState: Equatable {
         case .failed(let m): return m
         case .applied(let d): return "The speaker reported this value back at \(TimeText.stamp(d))."
         case .sent(let d): return "The speaker accepted the request at \(TimeText.stamp(d)). There is no value to read back."
+        case .fetched(let d): return "The clip was fetched from this Mac at \(TimeText.stamp(d))."
         default: return ""
         }
     }
     var fg: Color {
         switch self {
-        case .applied, .sent: return Theme.okFg
+        case .applied, .sent, .fetched: return Theme.okFg
         case .failed:  return Theme.failFg
         default:       return Theme.pendingFg
         }
     }
     var bg: Color {
         switch self {
-        case .applied, .sent: return Theme.oliveLight
+        case .applied, .sent, .fetched: return Theme.oliveLight
         case .failed:  return Theme.failBg
         default:       return Theme.pendingBg
         }

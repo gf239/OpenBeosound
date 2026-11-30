@@ -2,7 +2,7 @@ import Foundation
 import SwiftUI
 
 /// The bundled CHANGELOG.md, which the build copies into the app. Kept in the repository so the
-/// notes are versioned with the code and cannot drift from what actually shipped.
+/// notes are versioned with the code and cannot drift from what shipped.
 struct ReleaseNotesView: View {
     private struct Group: Identifiable {
         let id = UUID()

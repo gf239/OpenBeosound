@@ -32,10 +32,18 @@ import Testing
             auth = bridge.auth
         }
 
+        /// A loopback listener with another handler, for example the test-sound listener's.
+        init(serving handler: HTTPHandling) async throws {
+            server = HTTPServer(port: 0, loopbackOnly: true, handler: handler)
+            port = try await server.start()
+            auth = PanelAuth()
+        }
+
         deinit { server.stop() }
 
-        /// One request on a fresh connection; reads the head and a Content-Length body.
-        func send(_ path: String, method: String = "GET", headers: [String: String] = [:]) throws -> Reply {
+        /// One request on a fresh connection; reads the head and a Content-Length body. With `complete`
+        /// false, the head goes without the blank line that ends it.
+        func send(_ path: String, method: String = "GET", headers: [String: String] = [:], complete: Bool = true) throws -> Reply {
             let fd = socket(AF_INET, SOCK_STREAM, 0)
             guard fd >= 0 else { throw POSIXError(.EIO) }
             defer { close(fd) }
@@ -56,7 +64,7 @@ import Testing
             var all = ["Host": host]
             all.merge(headers) { _, new in new }
             for (k, v) in all where !v.isEmpty { head += "\(k): \(v)\r\n" }
-            head += "\r\n"
+            if complete { head += "\r\n" }
             let out = Array(head.utf8)
             guard Darwin.send(fd, out, out.count, 0) == out.count else { throw POSIXError(.EIO) }
 
@@ -147,7 +155,8 @@ import Testing
 
     @Test func refusesPathsOutsideThePanel() async throws {
         let l = try await Listener()
-        for path in ["/css/../index.html", "/js/.hidden.js", "/js/", "/css/panel.exe", "/fonts/%2e%2e/index.html"] {
+        for path in ["/css/../index.html", "/js/.hidden.js", "/js/", "/css/panel.exe", "/fonts/%2e%2e/index.html",
+                     "/css/../../scripts/check-web.js"] {
             #expect(try l.send(path, headers: ["Cookie": l.cookie]).status == 404, "\(path)")
         }
     }
@@ -158,6 +167,10 @@ import Testing
             let reply = try l.send("/p/\(base)/api/v1/state", headers: ["Cookie": l.cookie])
             #expect(reply.status == 400, "\(base)")
         }
+    }
+
+    @Test func proxyRefusesOtherMethods() async throws {
+        let l = try await Listener()
         let patch = try l.send("/p/192.168.1.20/api/v1/state", method: "PATCH", headers: ["Cookie": l.cookie])
         #expect(patch.status == 405)
     }
@@ -174,5 +187,25 @@ import Testing
         var publicTarget = upgrade
         publicTarget["Cookie"] = l.cookie
         #expect(try l.send("/ws/8.8.8.8", headers: publicTarget).status != 101)
+    }
+
+    @Test func refusesOversizedRequests() async throws {
+        let l = try await Listener()
+        // Refused from its Content-Length alone: the body is never sent.
+        let body = try l.send("/say", method: "POST", headers: ["Cookie": l.cookie, "Content-Length": "8388609"])
+        #expect(body.status == 413)
+        // A head that has not ended after 64 KiB.
+        let padding = String(repeating: "a", count: 70_000)
+        let head = try l.send("/", headers: ["Cookie": l.cookie, "X-Padding": padding], complete: false)
+        #expect(head.status == 413)
+    }
+
+    /// The LAN listener's handler, here behind a loopback listener: GET and HEAD of /static/ only, and no
+    /// request bodies.
+    @Test func lanListenerServesOnlyTestSounds() async throws {
+        #expect(HTTPServer(port: 0, loopbackOnly: false, handler: MediaBridge()).maxBodyBytes == 0)
+        let l = try await Listener(serving: MediaBridge())
+        #expect(try l.send("/static/beep-a.wav", method: "POST").status == 405)
+        #expect(try l.send("/info").status == 404)
     }
 }

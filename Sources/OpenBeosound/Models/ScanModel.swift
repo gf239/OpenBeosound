@@ -20,7 +20,6 @@ final class ScanModel: ObservableObject {
     @Published private(set) var found: [Found] = []
     /// Addresses this sweep saved, so a row can say "added" rather than merely "saved".
     @Published private(set) var added: [String] = []
-    @Published private(set) var finishedAt: Date?
 
     var isRunning: Bool { phase == .sweeping || phase == .identifying }
 
@@ -36,7 +35,7 @@ final class ScanModel: ObservableObject {
         phase = .sweeping
         cidr = wanted
         hosts = 0; done = 0; open = 0; seconds = 0
-        found = []; added = []; finishedAt = nil
+        found = []; added = []
         AppLog.shared.add("scan started on \(wanted.isEmpty ? "this Mac's subnet" : wanted)")
         task = Task { [weak self] in
             do {
@@ -101,7 +100,6 @@ final class ScanModel: ObservableObject {
     private func conclude(_ end: Phase, from sweep: Int) {
         guard sweep == generation else { return }
         phase = end
-        finishedAt = Date()
         task = nil
         switch end {
         case .finished:

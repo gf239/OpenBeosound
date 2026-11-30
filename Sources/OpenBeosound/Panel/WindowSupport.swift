@@ -1,16 +1,12 @@
 import AppKit
 import Foundation
 
-// The full panel is the web page in web/, hosted in a WKWebView and served by the app's loopback
-// listener. Nothing is injected into the page; what it expects from a browser (JavaScript dialogs,
-// links that leave the app) is provided by the host.
-
 /// Ordering a window front is not enough under the accessory (menu-bar-only) activation
 /// policy — without an explicit activation the window appears behind the frontmost app.
 @MainActor func activateAppIgnoringOthers() {
     // Soft-deprecated on macOS 14 in favour of activate(), but the cooperative variant
-    // declines to steal focus when the app is not already active, which is precisely the
-    // case we open these windows in (a click on the menu-bar item).
+    // declines to steal focus when the app is not already active, which is the case these
+    // windows are opened in (a click on the menu bar icon).
     NSApp.activate(ignoringOtherApps: true)
 }
 

@@ -20,7 +20,6 @@ import Testing
         #expect(info.build == 120)
         #expect(info.url.absoluteString == "https://github.com/owner/OpenBeosound/releases/latest/download/OpenBeosound-1.1.0.zip")
         #expect(info.signature.count == 64)
-        #expect(info.published != nil)
         #expect(info.minimumSystemVersion == "14.0")
     }
 
@@ -63,5 +62,58 @@ import Testing
         // `swift test` runs from a plain binary: the updater and the uninstaller must not treat its folder as the app.
         #expect(throws: Updater.Failure.notABundle) { try UpdateInstaller.installedBundle() }
         #expect(!RemovalPlan.candidates().contains { $0.id == "bundle" })
+    }
+
+    /// An update archive in a throwaway folder: one app per Info.plist, zipped with ditto as a release
+    /// is. Each app carries the test runner's own bundle identifier unless its plist names another, so
+    /// only the check under test can refuse it. The feed announces build 120.
+    private func unpack(_ plists: [[String: String]], currentBuild: Int) throws {
+        let fm = FileManager.default
+        let scratch = fm.temporaryDirectory.appendingPathComponent("obs-update-\(UUID().uuidString)")
+        defer { try? fm.removeItem(at: scratch) }
+        let apps = scratch.appendingPathComponent("apps")
+        for (index, fields) in plists.enumerated() {
+            let contents = apps.appendingPathComponent("App\(index).app/Contents")
+            try fm.createDirectory(at: contents, withIntermediateDirectories: true)
+            var plist = fields
+            if plist["CFBundleIdentifier"] == nil { plist["CFBundleIdentifier"] = Bundle.main.bundleIdentifier }
+            try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
+                .write(to: contents.appendingPathComponent("Info.plist"))
+        }
+        let archive = scratch.appendingPathComponent("update.zip")
+        let ditto = Process()
+        ditto.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+        ditto.arguments = ["-c", "-k", apps.path, archive.path]
+        try ditto.run()
+        ditto.waitUntilExit()
+        #expect(ditto.terminationStatus == 0)
+        let info = try Updater.parseFeed(try feed(["version": "1.1.0", "build": 120, "url": "a.zip",
+                                                   "signature": signature]), relativeTo: feedURL)
+        _ = try UpdateInstaller.unpack(archive, expecting: info, currentBuild: currentBuild)
+    }
+
+    @Test func refusesAnArchiveWithTwoApps() {
+        let app = ["CFBundleVersion": "120"]
+        #expect(throws: Updater.Failure.badBundle("the archive must contain exactly one app, it has 2")) {
+            try unpack([app, app], currentBuild: 100)
+        }
+    }
+
+    @Test func refusesAnotherApplication() {
+        #expect(throws: Updater.Failure.badBundle("it is a different application")) {
+            try unpack([["CFBundleIdentifier": "org.example.another", "CFBundleVersion": "120"]], currentBuild: 100)
+        }
+    }
+
+    @Test func refusesABuildTheFeedDidNotAnnounce() {
+        #expect(throws: Updater.Failure.badBundle("its build number is not the one the release announced")) {
+            try unpack([["CFBundleVersion": "121"]], currentBuild: 100)
+        }
+    }
+
+    @Test func refusesABuildThatIsNotNewer() {
+        #expect(throws: Updater.Failure.badBundle("it is not newer than this version")) {
+            try unpack([["CFBundleVersion": "120"]], currentBuild: 120)
+        }
     }
 }

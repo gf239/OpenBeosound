@@ -30,7 +30,8 @@ enum SpeakerAPI {
 
     /// Accepts "a.b.c.d" and "a.b.c.d/proxy/<serial>", where a.b.c.d is a private or link-local IPv4
     /// address: the only places a speaker can be. The panel listener relays requests to these addresses,
-    /// so it must never reach the Mac itself, the internet, or a name that DNS could point anywhere.
+    /// so it must never reach loopback, the internet, or a name that DNS could point anywhere. The Mac's
+    /// own LAN address is private, so it is accepted.
     static func validate(base: String) -> Bool {
         let parts = base.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
         guard let host = parts.first, isSpeakerAddress(host) else { return false }
@@ -42,7 +43,7 @@ enum SpeakerAPI {
         return true
     }
 
-    /// Strict dotted-quad parsing (no "+1", no leading zeros read as octal), private ranges only.
+    /// Strict dotted-quad parsing (no "+1", no leading zeros read as octal), private and link-local ranges only.
     static func isSpeakerAddress(_ host: String) -> Bool {
         let octets = host.split(separator: ".", omittingEmptySubsequences: false)
         guard octets.count == 4 else { return false }
@@ -67,7 +68,8 @@ enum SpeakerAPI {
         let route = p.split(separator: "?", maxSplits: 1).first.map(String.init) ?? ""
         // Only plain path segments: nothing that could climb out of /api/v1/ once a client normalises it.
         guard !route.split(separator: "/", omittingEmptySubsequences: false).contains(where: { $0 == ".." || $0 == "." }),
-              !route.contains("\\"), !route.lowercased().contains("%2e"), !route.lowercased().contains("%2f") else { return nil }
+              !route.contains("\\"), !route.lowercased().contains("%2e"), !route.lowercased().contains("%2f"),
+              !route.lowercased().contains("%5c") else { return nil }
         return URL(string: "http://\(base)/api/v1/\(p)")
     }
 
@@ -106,7 +108,7 @@ enum SpeakerAPI {
                 // A speaker is on the LAN, so "offline" here is macOS refusing local network access to
                 // this app — unless a speaker has already answered, in which case it is just that call.
                 // (Guarded on having a LAN address at all: the same URLError code is also what URLSession
-                // returns when there is simply no network, e.g. Wi-Fi still associating at login — that
+                // returns when there is no network, for example Wi-Fi still associating at login — that
                 // is not a permission problem and must not send the user to System Settings for nothing.)
                 LocalNetwork.markBlocked()
                 msg = LocalNetwork.isBlocked ? LocalNetwork.explanation : e.localizedDescription
@@ -121,7 +123,8 @@ enum SpeakerAPI {
         let http = resp as? HTTPURLResponse
         let code = http?.statusCode ?? 0
         guard (200..<300).contains(code) else {
-            throw APIError(method: method, path: path, status: code, message: errorText(data))
+            let text = errorText(data)
+            throw APIError(method: method, path: path, status: code, message: text.isEmpty ? "HTTP \(code)" : text)
         }
         return data
     }
@@ -140,14 +143,13 @@ enum SpeakerAPI {
     /// The decoded JSON value, or nil when the body is empty (204). A non-empty body that fails to
     /// parse throws: returning nil would hide a proxy error page or a truncated reply behind the
     /// ordinary "no value" path.
-    static func json(base: String, method: String = "GET", path: String,
-                     body: Data? = nil, timeout: TimeInterval = 15) async throws -> Any? {
-        let d = try await send(base: base, method: method, path: path, body: body, timeout: timeout)
+    static func json(base: String, path: String, timeout: TimeInterval = 15) async throws -> Any? {
+        let d = try await send(base: base, method: "GET", path: path, timeout: timeout)
         guard !d.isEmpty else { return nil }
         do {
             return try JSONSerialization.jsonObject(with: d, options: [.fragmentsAllowed])
         } catch {
-            throw APIError(method: method, path: path, status: 0,
+            throw APIError(method: "GET", path: path, status: 0,
                             message: "reply is not JSON: \(String(decoding: d.prefix(120), as: UTF8.self))")
         }
     }

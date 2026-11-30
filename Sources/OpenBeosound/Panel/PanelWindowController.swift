@@ -2,7 +2,10 @@ import AppKit
 import Foundation
 import WebKit
 
-@MainActor final class PanelWindowController: NSWindowController, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate {
+/// The full panel's window: the page in web/, served by the app's loopback listener, in a WKWebView.
+/// A release build adds no script to the page. What the page expects from a browser (JavaScript
+/// dialogs, links that leave the app) is provided here.
+@MainActor final class PanelWindowController: NSWindowController, WKNavigationDelegate, WKUIDelegate {
     private let panelURL: URL
     private let autosaveName = "OpenBeosoundPanelWindow"
     private(set) var webView: WKWebView?
@@ -34,7 +37,7 @@ import WebKit
         }
     }
 
-    // MARK: - Construction
+    // — construction ————————————————————————————————————————————
 
     private func panelRequest() -> URLRequest {
         // The page ships inside the app, so a cached copy from an older build would be a
@@ -90,7 +93,6 @@ import WebKit
         panel.tabbingMode = .disallowed
         panel.collectionBehavior.insert(.fullScreenPrimary)
         panel.collectionBehavior.insert(.moveToActiveSpace)   // a menu-bar app must not drag the user to another Space
-        panel.delegate = self
         panel.onReload = { [weak self] in self?.reload() }
 
         webView = web
@@ -104,7 +106,7 @@ import WebKit
         web.load(panelRequest())
     }
 
-    // MARK: - Error view
+    // — error view ——————————————————————————————————————————————
 
     private func buildErrorBox(in container: NSView) -> OpaqueBackgroundView {
         // Added last, so it sits above the web view for the rest of the window's life and
@@ -112,7 +114,7 @@ import WebKit
         let box = OpaqueBackgroundView()
         box.translatesAutoresizingMaskIntoConstraints = false
 
-        let headline = NSTextField(labelWithString: "The panel did not load")
+        let headline = NSTextField(labelWithString: "The full panel did not load")
         headline.font = .systemFont(ofSize: 15, weight: .semibold)
         headline.alignment = .center
 
@@ -152,7 +154,7 @@ import WebKit
         let box = errorBox ?? buildErrorBox(in: container)
         errorDetail?.stringValue = "\(message)\n\(panelURL.scheme ?? "http")://\(panelURL.host ?? "127.0.0.1"):\(panelURL.port ?? 0)"
         box.isHidden = false
-        AppLog.shared.add("Panel did not load: \(message)", .error)
+        AppLog.shared.add("the full panel did not load: \(message)", .error)
     }
 
     private func hideError() {
@@ -163,7 +165,7 @@ import WebKit
         reload()
     }
 
-    // MARK: - Navigation
+    // — navigation ——————————————————————————————————————————————
 
     private func isPanelOrigin(_ url: URL) -> Bool {
         guard let scheme = url.scheme?.lowercased(), let host = url.host?.lowercased() else { return false }
@@ -176,11 +178,11 @@ import WebKit
 
     private func openExternally(_ url: URL) {
         guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" || scheme == "mailto" else {
-            AppLog.shared.add("Panel: blocked navigation to \(url.absoluteString)", .warn)
+            AppLog.shared.add("panel: blocked navigation to \(url.absoluteString)", .warn)
             return
         }
         if !NSWorkspace.shared.open(url) {
-            AppLog.shared.add("Panel: could not hand \(url.absoluteString) to the browser", .warn)
+            AppLog.shared.add("panel: could not hand \(url.absoluteString) to the browser", .warn)
         }
     }
 
@@ -195,7 +197,7 @@ import WebKit
             decisionHandler(.allow)
             return
         }
-        // Navigating the panel away from our listener would strand the window on a page it
+        // Navigating the panel away from the app's listener would strand the window on a page it
         // cannot get back from, so anything else is handed to the user's browser.
         decisionHandler(.cancel)
         openExternally(url)
@@ -214,11 +216,11 @@ import WebKit
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-        // Reloading on our own could loop; a blank window claiming to be the panel would lie.
+        // Reloading automatically could loop; a blank window claiming to be the panel would lie.
         showError("The page stopped responding.")
     }
 
-    // MARK: - Page dialogs
+    // — page dialogs ————————————————————————————————————————————
 
     func webView(_ webView: WKWebView,
                  createWebViewWith configuration: WKWebViewConfiguration,
@@ -228,8 +230,6 @@ import WebKit
         return nil
     }
 
-    /// The page confirms every destructive write with confirm(); without these handlers
-    /// WKWebView answers false silently and half the panel would quietly stop working.
     private func jsAlert(_ message: String) -> NSAlert {
         let alert = NSAlert()
         let text = message.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -250,6 +250,8 @@ import WebKit
         alert.beginSheetModal(for: host, completionHandler: completion)
     }
 
+    // The page asks confirm() before every destructive write; without these handlers WKWebView
+    // answers false and those writes never happen.
     func webView(_ webView: WKWebView,
                  runJavaScriptAlertPanelWithMessage message: String,
                  initiatedByFrame frame: WKFrameInfo,
@@ -268,19 +270,4 @@ import WebKit
         alert.addButton(withTitle: "Cancel")
         presentSheet(alert) { completionHandler($0 == .alertFirstButtonReturn) }
     }
-
-    func webView(_ webView: WKWebView,
-                 runJavaScriptTextInputPanelWithPrompt prompt: String,
-                 defaultText: String?,
-                 initiatedByFrame frame: WKFrameInfo,
-                 completionHandler: @escaping (String?) -> Void) {
-        let alert = jsAlert(prompt)
-        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 300, height: 22))
-        field.stringValue = defaultText ?? ""
-        alert.accessoryView = field
-        alert.addButton(withTitle: "OK")
-        alert.addButton(withTitle: "Cancel")
-        presentSheet(alert) { completionHandler($0 == .alertFirstButtonReturn ? field.stringValue : nil) }
-    }
-
 }

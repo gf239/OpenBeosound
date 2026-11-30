@@ -1,7 +1,7 @@
 import Foundation
 
 /// Every in-flight native request, so "Reset" can abort them all at once — the same guarantee
-/// the web panel gives. Web-view requests cancel themselves through the loopback connection.
+/// the full panel gives. Web-view requests cancel themselves through the loopback connection.
 final class RequestRegistry: @unchecked Sendable {
     static let shared = RequestRegistry()
     private let lock = NSLock()

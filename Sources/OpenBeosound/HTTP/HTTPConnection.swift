@@ -265,7 +265,7 @@ final class HTTPConnection: @unchecked Sendable {
         Connection: Upgrade\r
         Sec-WebSocket-Accept: \(accept)\r
         \r
-        
+
         """
         sendRaw(Data(head.utf8))
         lock.withLock { upgraded = true; awaitingResponse = false; wsPeer = peer }
@@ -331,7 +331,7 @@ final class HTTPConnection: @unchecked Sendable {
 extension HTTPConnection: WebSocketChannel {
     // Locked in both directions: SpeakerSocket sets/clears this from its own queue, pumpWebSocket()
     // reads it from the connection's queue, and shutdown() clears it from whichever thread the
-    // NWConnection state update lands on — an unsynchronized optional-closure assignment across those
+    // NWConnection state update lands on — an unsynchronised optional-closure assignment across those
     // threads is a data race even when, in practice, nothing ever reads a half-written value.
     var onText: ((String) -> Void)? {
         get { lock.withLock { wsOnText } }

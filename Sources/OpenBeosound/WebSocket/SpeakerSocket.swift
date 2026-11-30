@@ -76,7 +76,7 @@ final class SpeakerSocket: WebSocketPeer {
         channel.onText = { [weak self] text in self?.sendUpstream(text) }
 
         // detach() can land between adopting the channel and installing that handler; leaving a live
-        // handler on a channel we have already dropped would keep the closure alive for nothing.
+        // handler on a channel this bridge has already dropped would keep the closure alive for nothing.
         if lock.withLock({ stopped }) {
             channel.onText = nil
             upstream.cancel(with: .goingAway, reason: nil)
@@ -95,7 +95,7 @@ final class SpeakerSocket: WebSocketPeer {
         task?.cancel(with: .goingAway, reason: nil)
     }
 
-    // MARK: pumps
+    // — pumps ————————————————————————————————————————————————
 
     private func sendUpstream(_ text: String) {
         guard let task = lock.withLock({ self.task }) else { return }
@@ -161,7 +161,7 @@ final class SpeakerSocket: WebSocketPeer {
         timer.resume()
     }
 
-    // MARK: state
+    // — state ————————————————————————————————————————————————
 
     private func isCurrent(_ task: URLSessionWebSocketTask) -> Bool {
         lock.withLock { self.task === task }

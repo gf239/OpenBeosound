@@ -22,7 +22,7 @@ final class MediaLog: @unchecked Sendable {
     }
 
     /// How many times `file` was downloaded since then. A HEAD is a speaker asking about the file,
-    /// not getting it, so only successful GETs count. The same rule as `fetched` in web/js/pair.js.
+    /// not getting it, so only successful GETs count. The same rule as `mediaDownloads` in web/js/cards.js.
     func downloads(of file: String, since epochMilliseconds: Double) -> Int {
         since(epochMilliseconds).filter { $0.method == "GET" && $0.path.hasSuffix("/" + file) && $0.status < 400 }.count
     }

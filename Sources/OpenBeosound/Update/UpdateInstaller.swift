@@ -17,7 +17,7 @@ enum UpdateInstaller {
 
     // — the running app —————————————————————————————————————————————
 
-    /// The bundle to replace, after making sure it really is this app's bundle.
+    /// The bundle to replace, after making sure it is this app's bundle.
     static func installedBundle() throws -> URL {
         let bundle = Bundle.main.bundleURL.resolvingSymlinksInPath()
         guard bundle.pathExtension == "app",
@@ -56,7 +56,7 @@ enum UpdateInstaller {
         } else {
             let (temporary, response) = try await session.download(for: URLRequest(url: info.url, timeoutInterval: 120))
             if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-                throw Updater.Failure.badFeed("the download server answered \(http.statusCode)")
+                throw Updater.Failure.downloadFailed(http.statusCode)
             }
             try FileManager.default.moveItem(at: temporary, to: archive)
         }

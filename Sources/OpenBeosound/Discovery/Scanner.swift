@@ -54,7 +54,7 @@ enum Scanner {
         var errorDescription: String? {
             switch self {
             case .badCIDR(let s):  return "“\(s)” is not a subnet in CIDR form, for example 192.168.1.0/24"
-            case .notPrivate(let s): return "\(s) is not a private network; a sweep only covers 10.x, 172.16–31.x, 192.168.x and 169.254.x"
+            case .notPrivate(let s): return "\(s) is not a private or link-local network; a sweep only covers 10.x, 172.16–31.x, 192.168.x and 169.254.x"
             case .tooLarge(let s): return "\(s) is too large to sweep (up to /20)"
             case .noNetwork:       return "this Mac has no Wi-Fi or Ethernet address to scan from"
             }
@@ -248,7 +248,7 @@ enum Scanner {
         onEvent(.identify(hosts: open, secs: seconds()))
 
         // Whoever answered on port 80 is asked who it is, sixteen at a time: an office subnet has
-        // printers and routers on port 80 too, and each silent one costs two API timeouts.
+        // printers and routers on port 80 too, and each silent one costs an API timeout.
         var found: [Found] = []
         try await withThrowingTaskGroup(of: (String, Identity).self) { group in
             var queue = open.makeIterator()
@@ -266,7 +266,7 @@ enum Scanner {
                     onEvent(.found(f, secs: seconds()))
                 case .notSpeaker(let why, let mac):
                     if mac.lowercased().hasPrefix("00:09:a7") || mac.lowercased().hasPrefix("0:9:a7") {
-                        let f = Found(ip: ip, name: "", jid: "", serial: "", model: "B&O device (API not responding)", mac: mac, api: "silent")
+                        let f = Found(ip: ip, name: "", jid: "", serial: "", model: "Bang & Olufsen device", mac: mac, api: "silent")
                         found.append(f)
                         onEvent(.found(f, secs: seconds()))
                     } else {
@@ -354,7 +354,7 @@ enum Scanner {
                     let remaining = Int32(max(1, deadline.timeIntervalSinceNow * 1000))
                     let ready = poll(&fds, nfds_t(fds.count), remaining)
                     if ready < 0 {
-                        // An interrupted syscall (e.g. SIGCHLD from a concurrent arp process) is not a
+                        // An interrupted syscall (for example SIGCHLD from a concurrent arp process) is not a
                         // timeout: retrying preserves every fd's remaining window instead of reporting
                         // all of them closed just because a signal happened to land during this wait.
                         if errno == EINTR { continue }

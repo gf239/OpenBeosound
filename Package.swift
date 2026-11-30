@@ -1,6 +1,7 @@
 // swift-tools-version:6.0
 import PackageDescription
 
+// Both targets use the Swift 5 language mode: the sources do not pass the data-race checks of Swift 6.
 let package = Package(
     name: "OpenBeosound",
     platforms: [.macOS(.v14)],

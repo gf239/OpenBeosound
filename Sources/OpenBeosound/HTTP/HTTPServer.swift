@@ -36,7 +36,7 @@ final class HTTPServer: @unchecked Sendable {
     /// Open connections allowed at once. The panel needs a handful; anything past this is refused,
     /// so a client on the network cannot exhaust the app's file descriptors.
     static let maxConnections = 64
-    /// Largest request body accepted. The LAN listener serves only GETs for test sounds, so it takes none.
+    /// Largest request body accepted. The LAN listener serves only GET and HEAD for test sounds, so it takes none.
     let maxBodyBytes: Int
 
     /// Called after every completed response, with the status that was sent.

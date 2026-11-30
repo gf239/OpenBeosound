@@ -11,7 +11,7 @@ import Foundation
 ///   "notes": "What changed",
 ///   "url": "OpenBeosound-1.1.0.zip",     // absolute, or relative to the feed
 ///   "signature": "<base64 Ed25519 signature of the zip>",
-///   "published": "2026-12-01T12:00:00Z",
+///   "published": "2026-12-01T12:00:00Z", // not read by the app
 ///   "minimumSystemVersion": "14.0"
 /// }
 ///
@@ -23,7 +23,6 @@ struct UpdateInfo: Equatable {
     let notes: String
     let url: URL
     let signature: Data
-    let published: Date?
     let minimumSystemVersion: String?
 }
 
@@ -60,6 +59,8 @@ struct UpdateConfig {
 final class Updater: ObservableObject {
     static let shared = Updater()
 
+    /// Debug builds also accept a file:// feed and download, so an update can be tried from a local
+    /// folder: `scripts/build-app.sh --debug` with UPDATE_FEED set to a file:// URL and UPDATE_PUBLIC_KEY.
     #if DEBUG
     nonisolated static let allowsFileFeeds = true
     #else
@@ -72,19 +73,20 @@ final class Updater: ObservableObject {
     var isAvailable: Bool { config != nil }
 
     enum Failure: LocalizedError, Equatable {
-        case notConfigured, badFeed(String), badSignature, systemTooOld(String)
+        case notConfigured, badFeed(String), downloadFailed(Int), badSignature, systemTooOld(String)
         case badBundle(String), notABundle, translocated, notWritable(String), toolFailed(String, Int32)
         var errorDescription: String? {
             switch self {
-            case .notConfigured:        return "This build has no update feed. Download new versions from the project's releases page."
+            case .notConfigured:        return "Updates are turned off in this build. Download new versions from the project's releases page."
             case .badFeed(let m):       return "The update information could not be used: \(m)."
+            case .downloadFailed(let code): return "The download failed: the server answered \(code)."
             case .badSignature:         return "The download is not signed by the OpenBeosound release key, so it was discarded."
             case .systemTooOld(let v):  return "This update needs macOS \(v) or later."
             case .badBundle(let m):     return "The downloaded app was rejected: \(m)."
             case .notABundle:           return "OpenBeosound is not running from an app bundle, so it cannot update itself."
             case .translocated:         return "Move OpenBeosound to your Applications folder and open it from there, then try again."
-            case .notWritable(let p):   return "OpenBeosound cannot replace itself in \(p). Move it to a folder you can write to, such as Applications."
-            case .toolFailed(let t, let code): return "\(t) failed with status \(code)."
+            case .notWritable(let p):   return "OpenBeosound cannot replace itself in \(p). Move it to a folder you can write to, such as the Applications folder in your home folder, then try again."
+            case .toolFailed(let t, let code): return "The update was not installed: \(t) failed with status \(code). The app is unchanged."
             }
         }
     }
@@ -159,10 +161,8 @@ final class Updater: ObservableObject {
         guard scheme == "https" || allowsFileFeeds && scheme == "file" else {
             throw Failure.badFeed("the download must be https")
         }
-        let published = (object["published"] as? String).flatMap { ISO8601DateFormatter().date(from: $0) }
         return UpdateInfo(version: version, build: build, notes: object["notes"] as? String ?? "", url: url,
-                          signature: signature, published: published,
-                          minimumSystemVersion: object["minimumSystemVersion"] as? String)
+                          signature: signature, minimumSystemVersion: object["minimumSystemVersion"] as? String)
     }
 
     // — installing ————————————————————————————————————————————————

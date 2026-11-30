@@ -67,7 +67,8 @@ final class PairModel: ObservableObject {
     }
     @Published private(set) var pending = Pending()
 
-    /// Where the speakers download test clips from, e.g. "http://192.168.1.10:8790/static". Set by the app at launch.
+    /// Where the speakers download test clips from, for example "http://192.168.1.10:8790/static".
+    /// Kept current by AppDelegate.applyMediaBase; nil while there is no listener or no LAN address.
     var mediaBase: String?
 
     var primary: Speaker? { speakers.first { $0.role == .primary } ?? speakers.first { $0.online } }
@@ -86,7 +87,7 @@ final class PairModel: ObservableObject {
     /// exist while the pair does.
     private var proxyBases: [String] = []
     /// True once the topology was read while a speaker answered; cleared when none does, so the pair
-    /// is read on the very tick a speaker comes back rather than up to four ticks later.
+    /// is read on the very tick a speaker comes back rather than up to three ticks later.
     private var topologyFresh = false
 
     // — lifecycle ————————————————————————————————————————————————
@@ -374,8 +375,8 @@ final class PairModel: ObservableObject {
         if let active {
             activeModeID = active["id"] as? Int
         } else {
-            // A failed read must not leave a mode selected that may no longer be active — e.g. after a
-            // change made on the speaker itself or via the web panel while this read timed out.
+            // A failed read must not leave a mode selected that may no longer be active, for example after a
+            // change made on the speaker itself or in the full panel while this read timed out.
             activeModeID = nil
         }
     }
@@ -625,7 +626,7 @@ final class PairModel: ObservableObject {
     }
 
     /// Route and verification are the full panel's (the `[data-cmd]` handler in web/js/speaker.js):
-    /// playback/command/<cmd>. Play, pause and stop end in a playback state to read back; skip and
+    /// playback/command/<cmd>. Play and pause end in a playback state to read back; skip and
     /// prev do not change it, so they are reported as sent, not as applied.
     func transport(_ command: String) {
         guard let p = primary else { apply["transport"] = .failed("no speaker is reachable"); return }
@@ -633,7 +634,6 @@ final class PairModel: ObservableObject {
         switch command {
         case "play": expect = "started"
         case "pause": expect = "paused"
-        case "stop": expect = "stopped"
         default: expect = nil
         }
         guard let expect else {
@@ -689,19 +689,25 @@ final class PairModel: ObservableObject {
     /// side; the proof it worked is the speaker fetching the file from the test-sound listener.
     func playTest(_ which: TestSound) {
         guard let media = mediaBase else {
-            apply["test"] = .failed("test sounds are unavailable: the test-sound listener is off")
+            apply["test"] = .failed("no test sounds: check Settings › Sound tests")
             return
         }
         let targets: [Speaker]
         let file: String
         switch which {
         // No fallback to the primary: falling back would silently play "Left"/"Right" on whichever
-        // speaker happens to be primary when neither speaker's side is known yet (e.g. right after a
+        // speaker happens to be primary when neither speaker's side is known yet (for example right after a
         // new proxied secondary is discovered, before topology assigns it a side) — the empty-targets
         // guard below then correctly reports the test as not runnable instead of playing on the wrong one.
         case .left:  targets = speakers.first { $0.side == .left }.map { [$0] } ?? []; file = "word-left-mono.wav"
         case .right: targets = speakers.first { $0.side == .right }.map { [$0] } ?? []; file = "word-right-mono.wav"
         case .both:  targets = speakers.filter(\.online); file = "speaker-a.wav"
+        }
+        if targets.isEmpty, which != .both {
+            let side = which == .left ? "left" : "right"
+            apply["test"] = .failed(pairName == nil ? "Left and Right need a stereo pair"
+                                                    : "the \(side) speaker of the pair is not known yet")
+            return
         }
         guard !targets.isEmpty, targets.allSatisfy(\.online) else {
             apply["test"] = .failed(which == .both ? "no speaker is reachable" : "that speaker is not reachable")
@@ -735,11 +741,11 @@ final class PairModel: ObservableObject {
                 // One download per speaker. Downloads are counted, not source addresses: a paired
                 // secondary can reach this Mac through its primary, and then both come from one address.
                 if MediaLog.shared.downloads(of: file, since: since) >= targets.count {
-                    self.apply["test"] = .applied(Date())
+                    self.apply["test"] = .fetched(Date())
                     return
                 }
             }
-            self.apply["test"] = .failed("accepted, but the speaker did not fetch the clip")
+            self.apply["test"] = .failed("the speaker did not fetch the clip")
         }
         keep(task, for: "test")
     }
@@ -749,7 +755,7 @@ final class PairModel: ObservableObject {
         let n = RequestRegistry.shared.cancelAll()
         apply.removeAll()
         pending = Pending()
-        AppLog.shared.add("Reset: cancelled \(n) request(s)", .warn)
+        AppLog.shared.add("reset: cancelled \(n) request(s)", .warn)
         refreshNow()
     }
 }

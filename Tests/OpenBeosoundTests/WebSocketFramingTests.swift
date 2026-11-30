@@ -47,6 +47,12 @@ import Testing
         #expect(frames == [.close(code: 1002, reason: "client frame is not masked")])
     }
 
+    @Test func refusesAMessageOverTheCap() {
+        // A masked text frame of 4 MiB and one byte, cut off after its 64-bit length.
+        let (frames, _) = WSFraming.decode(Data([0x81, 0xFF, 0, 0, 0, 0, 0, 0x40, 0, 1]))
+        #expect(frames == [.close(code: 1009, reason: "message too big")])
+    }
+
     @Test func serverFramesAreUnmasked() {
         let data = WSFraming.encode(.text("hello"))
         #expect(data.count == 2 + 5)

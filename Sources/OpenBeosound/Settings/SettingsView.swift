@@ -3,7 +3,7 @@ import Foundation
 import SwiftUI
 
 /// Which tab the Settings window shows. It lives outside the view so the app can open a tab from a
-/// menu — "Check for Updates…" lands on Updates — after the window already exists.
+/// menu after the window already exists: checking for updates from a menu lands on Updates.
 @MainActor
 final class SettingsRouter: ObservableObject {
     @Published var pane: SettingsView.Pane = .speakers
@@ -21,9 +21,9 @@ struct SettingsView: View {
     var onRemoveSpeaker: ((String) -> Void)?
     /// Runs off the main thread; the button reads "Regenerating…" until it returns.
     var onRegenerateSounds: (() async -> Void)?
-    /// Read fresh on every body evaluation (a plain getifaddrs call, not network I/O) rather than
-    /// captured once when the window is built, so it still matches reality after the network changes
-    /// while Settings stays open across a whole session.
+    /// Read fresh on every body evaluation (getifaddrs and a UDP socket that is connected but sends
+    /// nothing, so no network traffic) rather than captured once when the window is built, so it still
+    /// matches reality after the network changes while Settings stays open across a whole session.
     private var detectedLANIP: String { Scanner.lanIP() ?? "" }
     private var detectedCIDR: String { Scanner.localCIDR() ?? "" }
 
@@ -101,7 +101,7 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: - Speakers
+    // — speakers ————————————————————————————————————————————————
 
     private var speakersPane: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -126,6 +126,7 @@ struct SettingsView: View {
                             .textFieldStyle(.roundedBorder)
                             .font(Theme.mono(12))
                             .frame(maxWidth: 260)
+                            .accessibilityLabel("Speaker address")
                             .onSubmit(addSpeaker)
                         Button("Add", action: addSpeaker)
                     }
@@ -166,7 +167,7 @@ struct SettingsView: View {
             }
             Spacer(minLength: 8)
             if removable {
-                Button("Remove") { removeSpeaker(base) }
+                Button("Forget") { removeSpeaker(base) }
                     .buttonStyle(.borderless)
                     .foregroundStyle(Theme.err)
             } else {
@@ -196,7 +197,7 @@ struct SettingsView: View {
         return settings.serials[base]
     }
 
-    // MARK: - Network scan
+    // — network scan ————————————————————————————————————————————————
 
     private var scanCard: some View {
         CardBox {
@@ -207,6 +208,7 @@ struct SettingsView: View {
                         .textFieldStyle(.roundedBorder)
                         .font(Theme.mono(12))
                         .frame(maxWidth: 200)
+                        .accessibilityLabel("Subnet to scan")
                         .disabled(scan.isRunning)
                     if scan.isRunning {
                         Button("Stop") { scan.cancel() }
@@ -215,7 +217,7 @@ struct SettingsView: View {
                             .disabled(onRescan == nil)
                     }
                 }
-                note("Subnet to search. Leave empty to use this Mac's own. Anything larger than /20 is refused. Every speaker whose API answers is saved as soon as it is found.")
+                note("Subnet to scan. Leave empty to use this Mac's own. Anything larger than /20 is refused. Every speaker whose API answers is saved as soon as it is found.")
                 scanStatus
             }
         }
@@ -235,7 +237,7 @@ struct SettingsView: View {
             }
             scanResults
         case .failed(let message):
-            Text(message).font(Theme.body(11)).foregroundStyle(Theme.err)
+            Text("The scan did not start, because \(message).").font(Theme.body(11)).foregroundStyle(Theme.err)
                 .fixedSize(horizontal: false, vertical: true)
         case .finished, .stopped:
             Text(scanSummary).font(Theme.body(11)).foregroundStyle(scan.found.isEmpty ? Theme.warn : Theme.ink)
@@ -247,22 +249,25 @@ struct SettingsView: View {
     private var scanProgressText: String {
         if scan.hosts == 0 { return "Starting…" }
         if scan.phase == .identifying {
-            return "Swept \(scan.cidr): \(scan.hosts) addresses, \(scan.open) with port 80 open. Asking them who they are… \(secs(scan.seconds))"
+            return "Swept \(scan.cidr): \(addresses(scan.hosts)), \(scan.open) with port 80 open · \(secs(scan.seconds)). Asking them who they are…"
         }
-        return "Sweeping \(scan.cidr): \(scan.done) of \(scan.hosts) addresses, \(scan.open) with port 80 open · \(secs(scan.seconds))"
+        return "Sweeping \(scan.cidr): \(scan.done) of \(addresses(scan.hosts)), \(scan.open) with port 80 open · \(secs(scan.seconds))"
     }
 
     private var scanSummary: String {
         let devices = scan.found.count == 1 ? "1 Bang & Olufsen device" : "\(scan.found.count) Bang & Olufsen devices"
-        let stopped = scan.phase == .stopped ? "Stopped after \(scan.done) of \(scan.hosts) addresses. " : ""
+        let stopped = scan.phase == .stopped ? "Stopped after \(scan.done) of \(addresses(scan.hosts)). " : ""
         let added = scan.added.isEmpty ? "" : " \(scan.added.count) added."
         if scan.found.isEmpty {
-            return "\(stopped)No Bang & Olufsen device answered on \(scan.cidr): \(scan.hosts) addresses, \(scan.open) with port 80 open, \(secs(scan.seconds)). A speaker that is the secondary of a pair is not on the Wi-Fi and cannot be found this way."
+            return "\(stopped)No Bang & Olufsen device answered on \(scan.cidr): \(addresses(scan.hosts)), \(scan.open) with port 80 open, \(secs(scan.seconds)). A speaker that is the secondary of a pair is not on the Wi-Fi and cannot be found this way."
         }
-        return "\(stopped)Found \(devices) on \(scan.cidr) — \(scan.hosts) addresses, \(scan.open) with port 80 open, \(secs(scan.seconds)).\(added)"
+        return "\(stopped)Found \(devices) on \(scan.cidr): \(addresses(scan.hosts)), \(scan.open) with port 80 open, \(secs(scan.seconds)).\(added)"
     }
 
     private func secs(_ s: Double) -> String { String(format: "%.1f s", s) }
+
+    /// A /32 sweeps one address.
+    private func addresses(_ count: Int) -> String { count == 1 ? "1 address" : "\(count) addresses" }
 
     @ViewBuilder private var scanResults: some View {
         if !scan.found.isEmpty {
@@ -282,7 +287,7 @@ struct SettingsView: View {
                         .compactMap { $0 }.joined(separator: " · "))
                     .font(Theme.mono(10)).foregroundStyle(Theme.muted)
                 if f.api != "ok" {
-                    Text("Bang & Olufsen hardware whose API is not answering. A power cycle usually brings it back; it can be saved now and will show as offline until then.")
+                    Text("Its API is not answering. A power cycle usually brings it back; it can be saved now and will show as offline until then.")
                         .font(Theme.body(10)).foregroundStyle(Theme.warn)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -305,7 +310,7 @@ struct SettingsView: View {
     }
 
     /// Unlike the scan's own auto-add, this only runs when the user clicks Add on a found row —
-    /// so it has to record the serial itself, the same way, or a re-scan can't match this IP back
+    /// so it has to record the serial itself, the same way, or a rescan cannot match this IP back
     /// to its device by serial the way it does for an auto-added one.
     private func add(_ f: Found) {
         speakerError = nil
@@ -320,7 +325,7 @@ struct SettingsView: View {
             return
         }
         guard SpeakerAPI.validate(base: base) else {
-            speakerError = "Not a valid address. Use 192.168.1.20 or 192.168.1.20/proxy/12345678."
+            speakerError = "Not a speaker address. Enter an address on your own network, such as 192.168.1.20 (10.x, 172.16–31.x, 192.168.x or 169.254.x)."
             return
         }
         guard !settings.speakers.contains(base) else {
@@ -346,7 +351,7 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: - General
+    // — general ————————————————————————————————————————————————
 
     private var generalPane: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -377,36 +382,44 @@ struct SettingsView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     heading("Menu bar")
                     Toggle("Hide the Dock icon", isOn: $settings.menuBarOnly)
-                    note("Also removes the app from the app switcher. The menu bar item stays the only way in.")
-                    Toggle("Show the volume next to the icon", isOn: $settings.showVolumeInMenuBar)
+                    note("Also removes the app from the app switcher. Without the menu bar icon, open the app again from the Applications folder.")
+                    Toggle("Show the volume next to the menu bar icon", isOn: $settings.showVolumeInMenuBar)
                 }
             }
         }
     }
 
-    // MARK: - Sound tests
+    // — sound tests ————————————————————————————————————————————————
 
     private var soundPane: some View {
         VStack(alignment: .leading, spacing: 12) {
             CardBox {
                 VStack(alignment: .leading, spacing: 8) {
-                    heading("How the speakers reach us")
+                    heading("How the speakers reach this Mac")
                     HStack(spacing: 8) {
                         Text("Test-sound port").font(Theme.body(12)).foregroundStyle(Theme.ink)
                         TextField("8790", value: mediaPort, format: .number.grouping(.never))
                             .textFieldStyle(.roundedBorder)
                             .font(Theme.mono(12))
                             .frame(width: 90)
+                            .accessibilityLabel("Test-sound port")
                     }
-                    note("0 means pick a free port. The speakers download the test clips from this Mac, so the port has to be reachable on the LAN. A new port is bound at the next launch.")
+                    note("0 means pick a free port. The speakers download the test sounds from this Mac, so the port has to be reachable on the LAN. A new port is bound at the next launch.")
                     HStack(spacing: 8) {
                         Text("LAN address").font(Theme.body(12)).foregroundStyle(Theme.ink)
                         TextField(detectedLANIP.isEmpty ? "detected automatically" : detectedLANIP, text: $settings.mediaHostOverride)
                             .textFieldStyle(.roundedBorder)
                             .font(Theme.mono(12))
                             .frame(maxWidth: 200)
+                            .accessibilityLabel("LAN address")
                     }
-                    note("Only needed when the detected address is wrong, e.g. behind a VPN interface. Applies at once.")
+                    if mediaHostRejected {
+                        Text("Not used: enter a host name or an IP address alone, without http:// or a port. The detected address applies.")
+                            .font(Theme.body(11)).foregroundStyle(Theme.err)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } else {
+                        note("Only needed when the detected address is wrong, for example behind a VPN interface. Applies at once.")
+                    }
                 }
             }
             CardBox {
@@ -416,10 +429,17 @@ struct SettingsView: View {
                     voicePicker
                     Button(regenerating ? "Regenerating…" : "Regenerate test sounds") { regenerate() }
                         .disabled(onRegenerateSounds == nil || regenerating)
-                    note("Rebuilds the beeps and the spoken clips (Left, Right, This is speaker A, B and C) with the voice above.")
+                    note("Regenerates the beeps and the spoken clips (Left, Right, This is speaker A, B and C) with the voice above.")
                 }
             }
         }
+    }
+
+    /// The test AppDelegate.mediaBaseURL makes before it uses the override. A value that fails it is
+    /// not used, so the pane says so in place of "Applies at once".
+    private var mediaHostRejected: Bool {
+        let host = settings.mediaHostOverride.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !host.isEmpty && (host.contains("://") || host.contains(":") || host.contains(" "))
     }
 
     private func regenerate() {
@@ -455,7 +475,7 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: - Behaviour
+    // — behaviour ————————————————————————————————————————————————
 
     private var behaviourPane: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -479,15 +499,15 @@ struct SettingsView: View {
                     heading("Polling")
                     // The ranges are Settings' own clamps, so a stored value always fits the slider.
                     slider("Health check", value: $settings.healthIntervalSeconds, range: 1...60, step: 1, suffix: " s")
-                    note("How often the app asks each speaker how it is doing.")
+                    note("How often the app asks each speaker how it is doing. The full panel keeps its own timing.")
                     slider("Request timeout", value: $settings.requestTimeoutSeconds, range: 2...120, step: 1, suffix: " s")
-                    note("How long one call to a speaker may take before it is given up on.")
+                    note("How long a speaker may take to accept a change made in the popover or the Control window. Health checks and the full panel have their own limits.")
                 }
             }
         }
     }
 
-    // MARK: - Updates
+    // — updates ————————————————————————————————————————————————
 
     private var updatesPane: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -501,7 +521,9 @@ struct SettingsView: View {
                     .labelsHidden()
                     .accessibilityLabel("Check for updates")
                     .disabled(!updater.isAvailable)
-                    note("Updates come from the project's GitHub releases and are installed only after their signature is verified against the key built into this app.")
+                    if updater.isAvailable {
+                        note("Updates come from the project's GitHub releases and are installed only after their signature is verified against the key built into this app.")
+                    }
                 }
             }
             CardBox {
@@ -513,6 +535,11 @@ struct SettingsView: View {
                         .font(Theme.body(12))
                         .foregroundStyle(updater.isFailed ? Theme.err : Theme.ink)
                         .fixedSize(horizontal: false, vertical: true)
+                    if !updater.isAvailable {
+                        Link("Latest release: github.com/gf239/OpenBeosound/releases/latest",
+                             destination: URL(string: "https://github.com/gf239/OpenBeosound/releases/latest")!)
+                            .font(Theme.body(11)).foregroundStyle(Theme.terra)
+                    }
                     if updater.busy {
                         ProgressView().progressViewStyle(.linear).tint(Theme.terra)
                     }
@@ -529,7 +556,7 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: - About
+    // — about ————————————————————————————————————————————————
 
     private var aboutPane: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -544,7 +571,7 @@ struct SettingsView: View {
         CardBox(padding: 16) {
             VStack(alignment: .leading, spacing: 8) {
                 heading("Remove OpenBeosound")
-                Text("Deletes the app and everything it has written on this Mac: settings, log, test sounds, panel data, caches, and the login-item registration. You see the whole list with sizes before anything happens, then a live log of every deletion as it goes.")
+                Text("Deletes the app and everything it has written on this Mac: settings, log, test sounds, panel data, caches, cookies, saved window state and the login-item registration. You see the whole list with sizes before anything happens. What can go while the app runs is removed straight away, with a live log. The rest is removed the moment the app quits.")
                     .font(Theme.body(12)).foregroundStyle(Theme.ink)
                     .fixedSize(horizontal: false, vertical: true)
                 HStack {
@@ -565,11 +592,14 @@ struct SettingsView: View {
                         Text(Version.stamp).font(Theme.mono(11)).foregroundStyle(Theme.muted)
                     }
                 }
-                Text("A local control panel for Bang & Olufsen speakers on this network. It talks to them directly over their own HTTP API — volume, tone, listening modes, transport and the stereo pair link — and serves the test clips from this Mac so the speakers can fetch and play them. Nothing leaves the LAN except the update check, which is off until you turn it on. No account is involved.")
+                Text("Bang & Olufsen Beolab 8 speakers, from the Mac menu bar. OpenBeosound controls the speakers directly over their local API: volume, bass, treble, Beosonic, listening modes, playback, stereo pairing and room compensation. It serves the test sounds from this Mac, so the speakers can fetch and play them. Nothing leaves your network except update checks and downloads from GitHub; automatic checks are off until you turn them on. No account, no cloud, no tracking.")
                     .font(Theme.body(12)).foregroundStyle(Theme.ink)
                     .fixedSize(horizontal: false, vertical: true)
-                Text("Built with Apple frameworks and our own code. No third-party libraries.")
+                Text("Built with Apple frameworks and the app's own code. No third-party dependencies.")
                     .font(Theme.body(11)).foregroundStyle(Theme.muted)
+                Text("MIT License. Fonts: Caprasimo and Figtree, SIL Open Font License 1.1. Not affiliated with, endorsed by or sponsored by Bang & Olufsen.")
+                    .font(Theme.body(11)).foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
                 Link("Original repository: github.com/gf239/OpenBeosound",
                      destination: URL(string: "https://github.com/gf239/OpenBeosound/")!)
                     .font(Theme.body(11)).foregroundStyle(Theme.terra)
@@ -594,7 +624,7 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: - Small pieces
+    // — small pieces ————————————————————————————————————————————————
 
     private func heading(_ text: String) -> some View {
         Text(text).font(Theme.heading(14)).foregroundStyle(Theme.ink)

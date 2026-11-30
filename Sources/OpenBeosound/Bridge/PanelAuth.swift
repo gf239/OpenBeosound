@@ -5,7 +5,7 @@ import Security
 ///
 /// The listener can control every speaker, so a page open in some browser tab must not be able to use
 /// it. Three checks, all required:
-/// - `Host` is 127.0.0.1 or localhost on our port. A DNS-rebinding page arrives with its own host name.
+/// - `Host` is 127.0.0.1 or localhost on the listener's port. A DNS-rebinding page arrives with its own host name.
 /// - `Origin`, when the browser sends one, is the panel itself. Cross-site fetches and WebSockets carry
 ///   the attacker's origin.
 /// - A session cookie set from a secret that only the app knows. The app opens the panel at
@@ -18,7 +18,7 @@ final class PanelAuth: @unchecked Sendable {
     private let lock = NSLock()
     private var _port: UInt16 = 0
 
-    /// Set once the listener is bound; until then nothing is authorized.
+    /// Set once the listener is bound; until then nothing is authorised.
     var port: UInt16 {
         get { lock.withLock { _port } }
         set { lock.withLock { _port = newValue } }
@@ -66,7 +66,7 @@ final class PanelAuth: @unchecked Sendable {
     /// `GET /session?t=<secret>`: start a session, then show the panel.
     func startSession(_ req: HTTPRequest, _ res: HTTPResponse) {
         guard isLocal(req), let t = req.query["t"], Self.equal(t, secret) else {
-            res.text(403, "This link is not valid. Open the panel from the OpenBeosound menu.")
+            res.text(403, "This link is not valid. Open the full panel from OpenBeosound in the menu bar.")
             return
         }
         res.data(303, Data(), contentType: "text/plain; charset=utf-8", extraHeaders: [

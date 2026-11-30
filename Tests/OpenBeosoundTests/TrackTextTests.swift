@@ -2,7 +2,7 @@ import Testing
 @testable import OpenBeosound
 
 /// A Bluetooth source with no track information sends the words "Not Provided" where a title belongs.
-struct TrackTextTests {
+@Suite struct TrackTextTests {
     @Test func aPlaceholderIsNoTitle() {
         #expect(PairModel.told("Not Provided") == "")
         #expect(PairModel.told(" not provided ") == "")

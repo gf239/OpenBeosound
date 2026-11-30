@@ -1,12 +1,7 @@
 import CryptoKit
 import Foundation
 
-// RFC 6455 framing for the browser side of /ws/<ip>. SpeakerSocket bridges that channel to the
-// speaker's notification socket on ws://<ip>:9339/.
-//
-// The page opens one socket per speaker and parses the speaker's JSON itself, so the bridge stays dumb:
-// text in, text out, verbatim.
-
+/// One WebSocket frame, as WSFraming decodes it from the browser and encodes it back.
 enum WSFrame: Equatable {
     case text(String)
     case binary(Data)
@@ -15,6 +10,11 @@ enum WSFrame: Equatable {
     case pong(Data)
 }
 
+/// RFC 6455 framing for the browser side of /ws/<ip>. SpeakerSocket bridges that channel to the
+/// speaker's notification socket on ws://<ip>:9339/.
+///
+/// The page opens one socket per speaker and parses the speaker's JSON itself, so the bridge stays dumb:
+/// text in, text out, verbatim.
 enum WSFraming {
     static let guid = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 

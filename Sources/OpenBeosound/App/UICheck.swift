@@ -4,13 +4,13 @@ import Foundation
 import SwiftUI
 import WebKit
 
-/// Development builds only. `OBS_UI_CHECK=<folder>` runs the whole app, saves a picture of every
+/// Debug builds only. `OBS_UI_CHECK=<folder>` runs the whole app, saves a picture of every
 /// window in light and dark, drives the full panel through a scan and through every tab of a
 /// speaker's card, writes `report.json` and quits.
 ///
 /// It works without a window server, so a Mac nobody is logged in to (a build host reached over SSH)
 /// can run it: AppKit never delivers "did finish launching" there, so the check delivers it itself.
-/// While a check runs, every request to a speaker other than GET is refused (see `refuse`); the
+/// While a check runs, every request to a speaker other than GET and HEAD is refused (see `refuse`); the
 /// check only looks, it never changes a speaker. `scripts/ui-check.sh` runs it.
 ///
 /// Pictures are drawn at two pixels per point, as on a Retina display (see `claimRetinaScale`), and
@@ -114,8 +114,15 @@ enum UICheck {
 
             let popover = await shootPopover(app, "popover-\(suffix)")
             if wantsPictures, let popover {
-                savePicture(rounded(popover, radius: 14, line: NSColor(Theme.line), appearance: appearance), "popover-\(suffix)")
-                rememberState("popover, \(suffix)")
+                // The popover is the app's own view: the panel's mask does not reach it. A speaker whose name
+                // is not known yet is shown by its address, a secondary by address and serial number.
+                let bare = PairModel.shared.speakers.filter { $0.name.isEmpty || $0.name == $0.base }
+                note("popover picture shows no address (\(suffix))", bare.isEmpty,
+                     bare.isEmpty ? "every speaker is shown by its name" : "\(bare.count) speaker(s) shown by address | take the pictures again")
+                if bare.isEmpty {
+                    savePicture(rounded(popover, radius: 14, line: NSColor(Theme.line), appearance: appearance), "popover-\(suffix)")
+                    rememberState("popover, \(suffix)")
+                }
             }
 
             app.showControlWindow()
@@ -649,7 +656,12 @@ enum UICheck {
         for (name, selector) in [("panel-pair", ".win[data-win=\"pair\"]"), ("panel-scan", ".win[data-win=\"scan\"]")] {
             let js = "(() => { const e = document.querySelector('\(selector)'); if (!e || !e.offsetHeight) return ''; const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height, parseFloat(getComputedStyle(e).borderTopLeftRadius) || 0].join(' '); })()"
             let box = ((try? await web.evaluateJavaScript(js)) as? String ?? "").split(separator: " ").compactMap { Double($0) }
-            guard box.count == 5, let cut = await snapshot(web, NSRect(x: box[0], y: box[1], width: box[2], height: box[3])) else { continue }
+            guard box.count == 5 else { continue }
+            // A snapshot starts and ends on whole points, and the window's edges can fall between them: a
+            // snapshot of its box would cut off the bottom of its frame. Take the whole points around it,
+            // then keep the window's own pixels.
+            let frame = NSRect(x: box[0], y: box[1], width: box[2], height: box[3])
+            guard let shot = await snapshot(web, frame.integral), let cut = crop(shot, to: frame, from: frame.integral.origin) else { continue }
             savePicture(rounded(cut, radius: box[4]), "\(name)-\(suffix)")
         }
         // The top of the page as it is day to day: without the results of the scan this check ran.
@@ -666,6 +678,15 @@ enum UICheck {
         guard let image = try? await web.takeSnapshot(configuration: configuration),
               let tiff = image.tiffRepresentation else { return nil }
         return NSBitmapImageRep(data: tiff)
+    }
+
+    /// The part of `rep` that `rect` covers, where `rep` is a snapshot of the page from `origin` on. An
+    /// edge of `rect` that falls inside a pixel goes to the nearest pixel edge, where WebKit draws it.
+    private static func crop(_ rep: NSBitmapImageRep, to rect: NSRect, from origin: NSPoint) -> NSBitmapImageRep? {
+        let pixel = { (points: CGFloat) in (points * pictureScale).rounded() }
+        let left = pixel(rect.minX - origin.x), top = pixel(rect.minY - origin.y)
+        let part = CGRect(x: left, y: top, width: pixel(rect.maxX - origin.x) - left, height: pixel(rect.maxY - origin.y) - top)
+        return rep.cgImage?.cropping(to: part).map { NSBitmapImageRep(cgImage: $0) }
     }
 
     /// Runs in the panel before its own scripts while pictures are wanted: what a speaker says it is
@@ -685,12 +706,14 @@ enum UICheck {
         })();
         """#, injectionTime: .atDocumentStart, forMainFrameOnly: true)
 
-    /// Runs in the panel while pictures are wanted. Whatever the page writes, the reader of a picture
-    /// sees this Mac's subnet as 192.168.0.0, serial numbers as 12345601 and up, MAC addresses as
-    /// 02:00:00:00:00:01 and up, the Wi-Fi name as "Studio" and a Bluetooth device as "MacBook". The
-    /// page's own data is untouched: only text nodes change, as they are drawn.
-    /// `__uicheck.leaks()` lists what still looks like an address or a serial number, in the page's
-    /// text and in the fields one can see, and any track a speaker card still names.
+    /// Runs in the panel while pictures are wanted. Whatever the page writes, the mask moves this
+    /// Mac's subnet to 192.168.0.0 (an address keeps its place in the subnet) and shows serial numbers
+    /// (12345601 and up), MAC addresses (02:00:00:00:00:01 and up), the Wi-Fi name ("Studio") and
+    /// Bluetooth device names ("MacBook") as made-up ones. The page's own data is untouched: only
+    /// text nodes change, as they are drawn.
+    /// `__uicheck.leaks()` lists what still looks like an address or a serial number and every real
+    /// value learned here that is still shown, in the page's text and in the fields one can see. It
+    /// also reports a speaker card that still names a track.
     ///
     /// The page is also told that it is visible. A window without a screen counts as hidden, and
     /// the pair monitor of a hidden page takes one sample every five seconds instead of two a second.
@@ -714,23 +737,23 @@ enum UICheck {
           const serial = i => String(12345601 + i), mac = i => '02:00:00:00:00:' + String(i + 1).padStart(2, '0');
           const MAC = /\b[0-9a-f]{2}(?:[:-][0-9a-f]{2}){5}\b/gi, IP = /(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?![\d.])/g;
           const quote = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-          const learn = t => {
-            for (const m of t.matchAll(/(?:s\/n |serial |SpeakerLink-|\/proxy\/)(\d{5,})/g)) alias(serials, m[1], serial);
+          const learn = (t, n) => {
+            for (const m of t.matchAll(/(?:serial |SpeakerLink-|\/proxy\/)(\d{5,})/g)) alias(serials, m[1], serial);
             for (const m of t.matchAll(/(?:^|\s)(\d{5,}) via /g)) alias(serials, m[1], serial);
             for (const m of t.matchAll(MAC)) alias(macs, m[0], mac);
             let m;
             if ((m = /^home Wi-Fi (\S.*)$/.exec(t))) alias(names, m[1], () => 'Studio');
-            if ((m = /^BT · (\S.*)$/.exec(t))) alias(names, m[1], () => 'MacBook');
+            if (n?.parentElement?.matches('.btlist button.ghost') && (m = /^(?:● )?(\S.*)$/.exec(t))) alias(names, m[1], () => 'MacBook');
           };
-          const mask = t => {
-            learn(t);
+          const mask = (t, n) => {
+            learn(t, n);
             if (NET) t = t.replace(new RegExp('(?<![\\d.])' + quote(NET[0]) + '(\\d{1,3})\\.(\\d{1,3})(?!\\d)', 'g'),
               (all, c, d) => c >= NET[1] && c < NET[1] + NET[2] ? `192.168.${c - NET[1]}.${d}` : all);
             for (const map of [serials, macs]) for (const [real, fake] of map) t = t.split(real).join(fake);
             for (const [real, fake] of names) t = t.replace(new RegExp('(?<![\\w-])' + quote(real) + '(?![\\w-])', 'g'), fake);
             return t;
           };
-          const write = n => { const t = mask(n.nodeValue); if (t !== n.nodeValue) n.nodeValue = t; };
+          const write = n => { const t = mask(n.nodeValue, n); if (t !== n.nodeValue) n.nodeValue = t; };
           const visit = node => {
             if (node.nodeType === Node.TEXT_NODE) return write(node);
             if (node.nodeType !== Node.ELEMENT_NODE || node.tagName === 'SCRIPT' || node.tagName === 'STYLE') return;

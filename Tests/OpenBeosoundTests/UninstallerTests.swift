@@ -3,8 +3,8 @@ import Testing
 @testable import OpenBeosound
 
 @Suite @MainActor struct UninstallerTests {
-    /// Runs the helper for real in a throwaway home folder. The data folders carry the bundle
-    /// identifier, which ends in ".app" like the bundle does; only the bundle may reach the Trash.
+    /// Runs the helper for real in a throwaway home folder. The data folders here end in ".app" like
+    /// the bundle does; only the bundle may reach the Trash.
     @Test(arguments: [true, false]) func onlyTheAppGoesToTheTrash(_ trash: Bool) throws {
         let fm = FileManager.default
         let home = fm.temporaryDirectory.appendingPathComponent("obs-uninstall-\(UUID().uuidString)")
@@ -45,7 +45,7 @@ import Testing
         #expect(args == ["", "/tmp/x.log"])
     }
 
-    @Test func sizesAreWrittenTheSameInEveryRegion() {
+    @Test func sizesAreWrittenInEnglishWithADecimalPoint() {
         #expect(Uninstaller.size(0) == "0 bytes")
         #expect(Uninstaller.size(500) == "500 bytes")
         #expect(Uninstaller.size(721_000) == "721 kB")
@@ -57,5 +57,18 @@ import Testing
         let script = Uninstaller.helperScript(trash: false)
         #expect(script.contains(#"for f in "$@"; do /bin/rm -rf "$f"; done"#))
         #expect(!script.contains("Library/"))
+    }
+
+    @Test func removesOnlyItsOwnFiles() {
+        // Every path is in ~/Library and named for the app. A path without the name, for example
+        // ~/Library/WebKit, would take the files of every app with it.
+        let id = Bundle.main.bundleIdentifier ?? "com.openbeosound.app"
+        let library = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library").path + "/"
+        for item in RemovalPlan.candidates() {
+            guard let path = item.path else { continue }
+            let name = path.lastPathComponent
+            #expect(path.path.hasPrefix(library), "\(item.id)")
+            #expect([id, "OpenBeosound"].contains { name == $0 || name.hasPrefix($0 + ".") }, "\(item.id): \(name)")
+        }
     }
 }

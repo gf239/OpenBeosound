@@ -20,7 +20,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private(set) var statusItem: NSStatusItem?
     let popover = NSPopover()
-    private(set) var popoverHost: NSViewController?          // the popover's content
+    #if DEBUG
+    private(set) var popoverHost: NSViewController?          // the popover's content, for the UI check
+    #endif
     private(set) var panelWindow: PanelWindowController?
     private(set) var controlWindow: ControlWindowController?
     private(set) var settingsWindow: NSWindowController?
@@ -80,7 +82,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSApp.activate(ignoringOtherApps: true)
             let a = NSAlert()
             a.messageText = "OpenBeosound needs local network access"
-            a.informativeText = "Your speakers are on this network, and macOS has not allowed OpenBeosound to reach them yet. Turn OpenBeosound on in System Settings > Privacy & Security > Local Network, then use Refresh now."
+            a.informativeText = "Your speakers are on this network, and macOS has not allowed OpenBeosound to reach them yet. Turn OpenBeosound on in System Settings › Privacy & Security › Local Network, then right-click the menu bar icon and choose Refresh now."
             a.alertStyle = .warning
             a.addButton(withTitle: "Open System Settings")
             a.addButton(withTitle: "Later")
@@ -97,9 +99,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         mediaServer?.stop()
     }
 
-    /// Clicking the Dock icon (when there is one) reopens whatever mode the user prefers.
+    /// Opening the app again, from its Dock icon or the Applications folder, with none of its windows
+    /// open shows the full panel when that is the start mode, otherwise the Control window. AppKit's
+    /// flag is not used: it can also count the window that holds the menu bar icon, and so be true
+    /// while no window of the app is open.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !flag { settings.startMode == .full ? showFullPanel() : showControlWindow() }
+        let open = [controlWindow?.window, panelWindow?.window, settingsWindow?.window].contains { $0?.isVisible == true }
+        if !open { settings.startMode == .full ? showFullPanel() : showControlWindow() }
         return true
     }
 
@@ -117,7 +123,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             AppLog.shared.add("test sounds ready: \(files.count) file(s)")
         }
 
-        // Media listener first: the native test sounds do not depend on the web panel, so a bundling
+        // Media listener first: the native test sounds do not depend on the full panel, so a bundling
         // problem with index.html (below) must not also take down the unrelated speaker test feature.
         let media = HTTPServer(port: UInt16(settings.mediaPort), loopbackOnly: false, handler: MediaBridge())
         media.onRequest = { req, status in
@@ -236,7 +242,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let host = NSHostingController(rootView: view.tinted())
         // The content must not drive the popover's size: popoverSize() fits it to the screen.
         host.sizingOptions = []
+        #if DEBUG
         popoverHost = host
+        #endif
         popover.contentViewController = host
     }
 
@@ -299,7 +307,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(withTitle: "Reset (cancel all requests)", action: #selector(resetAll), keyEquivalent: "").target = self
         menu.addItem(.separator())
         menu.addItem(withTitle: "Settings…", action: #selector(showSettings), keyEquivalent: ",").target = self
-        menu.addItem(withTitle: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "Check for updates…", action: #selector(checkForUpdates), keyEquivalent: "").target = self
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit OpenBeosound", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         statusItem?.menu = menu
@@ -319,9 +327,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// The status item can carry the pair's volume, so the user can see it without opening anything.
-    /// This is also the app's only steady heartbeat, so it doubles as the place that notices a LAN
-    /// address becoming available after launch (Wi-Fi joining late, a login-item start before
-    /// networking is up) — see applyMediaBase.
+    /// The same once-a-second loop notices a LAN address that appears after launch (Wi-Fi joining
+    /// late, a login-item start before networking is up); see applyMediaBase.
     private func observeVolumeForMenuBar() {
         volumeObserver = Task { [weak self] in
             while !Task.isCancelled {
@@ -373,7 +380,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc func showSettings() { openSettings(pane: nil) }
     @objc private func showAbout() { openSettings(pane: .about) }
 
-    /// Opens Settings, on a given tab when the caller has one in mind ("Check for Updates…" → Updates).
+    /// Opens Settings, on a given tab when the caller has one in mind ("Check for updates…" → Updates).
     func openSettings(pane: SettingsView.Pane?) {
         if settingsWindow == nil {
             var view = SettingsView(settings: settings, updater: Updater.shared, model: model, scan: scan, router: settingsRouter)
@@ -381,7 +388,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             view.onAddSpeaker = { [weak self] base in self?.addSpeaker(base) }
             view.onRemoveSpeaker = { [weak self] base in self?.removeSpeaker(base) }
             view.onRegenerateSounds = {
-                // Off the main thread: seven sentences through the synthesiser would freeze the window.
+                // Off the main thread: rendering the clips with the speech synthesiser would freeze the window.
                 _ = await Task.detached(priority: .userInitiated) { MediaKit.ensureFiles(force: true) }.value
                 AppLog.shared.add("test sounds regenerated", .good)
             }
@@ -442,8 +449,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let base { AppLog.shared.add("test sounds served on \(base)", .info) }
     }
 
-    /// Light, Dark or System. Every theme colour is dynamic, and the web panel's own stylesheet
-    /// follows prefers-color-scheme, so this one line changes both modes at once.
+    /// Light, Dark or System. Every theme colour is dynamic, and the full panel's own stylesheet
+    /// follows prefers-color-scheme, so this one assignment restyles the native windows and the panel.
     func applyAppearance() {
         let wanted = settings.appearance.nsAppearance
         if NSApp.appearance?.name != wanted?.name { NSApp.appearance = wanted }
@@ -476,7 +483,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         appMenu.addItem(withTitle: "About OpenBeosound", action: #selector(showAbout), keyEquivalent: "").target = self
         appMenu.addItem(.separator())
         appMenu.addItem(withTitle: "Settings…", action: #selector(showSettings), keyEquivalent: ",").target = self
-        appMenu.addItem(withTitle: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: "").target = self
+        appMenu.addItem(withTitle: "Check for updates…", action: #selector(checkForUpdates), keyEquivalent: "").target = self
         appMenu.addItem(.separator())
         appMenu.addItem(withTitle: "Hide OpenBeosound", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         appMenu.addItem(withTitle: "Quit OpenBeosound", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
@@ -498,7 +505,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.addItem(withTitle: "Full panel", action: #selector(showFullPanel), keyEquivalent: "2").target = self
         window.addItem(.separator())
         window.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
-        window.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        window.addItem(withTitle: "Minimise", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
         windowItem.submenu = window
         NSApp.mainMenu = main
         NSApp.windowsMenu = window

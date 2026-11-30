@@ -9,7 +9,7 @@ enum LocalNetwork {
     private static var everWorked = false
     private static var announced = false
 
-    static let explanation = "macOS is blocking local network access for OpenBeosound. Allow it in System Settings > Privacy & Security > Local Network, then try again."
+    static let explanation = "macOS is blocking local network access for OpenBeosound. Allow it in System Settings › Privacy & Security › Local Network, then try again."
 
     /// The System Settings pane that holds the switch.
     static let settingsURL = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork")

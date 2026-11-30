@@ -19,14 +19,14 @@ struct RemovalItem: Identifiable, Sendable {
 
     /// Home-relative, the way the user reads their own disk.
     var displayPath: String {
-        guard let path else { return "System registration — not a file" }
+        guard let path else { return "System registration, not a file" }
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         return path.path.hasPrefix(home) ? "~" + String(path.path.dropFirst(home.count)) : path.path
     }
 }
 
 /// Everything OpenBeosound puts on this Mac, in one list. Built from paths only — no I/O — so the
-/// list itself is the honest, auditable answer to "what would you delete?", and measuring or deleting
+/// list itself is the auditable answer to "what would you delete?", and measuring or deleting
 /// it is a separate step.
 enum RemovalPlan {
     static func candidates() -> [RemovalItem] {
@@ -55,24 +55,24 @@ enum RemovalPlan {
                         detail: "Where macOS remembered this app's windows for the next launch.",
                         path: lib("Saved Application State/\(id).savedState"), when: .onQuit),
             RemovalItem(id: "login", title: "Start at login",
-                        detail: "The registration in System Settings > General > Login Items.",
+                        detail: "The registration in \(Settings.loginItemsPane).",
                         path: nil, when: .now),
             RemovalItem(id: "prefs", title: "Settings",
-                        detail: "Saved speakers, ports, appearance — the whole preferences file.",
+                        detail: "The whole preferences file: saved speakers, ports, appearance.",
                         path: lib("Preferences/\(id).plist"), when: .onQuit),
             RemovalItem(id: "log", title: "Log file",
-                        detail: "~/Library/Logs/OpenBeosound.log, which the app is still writing to.",
+                        detail: "The app's log, which it is still writing to.",
                         path: AppLog.fileURL, when: .onQuit),
         ] + bundleItem()
     }
 
-    /// The app itself, only when this process really runs from an OpenBeosound .app bundle. A binary
+    /// The app itself, only when this process runs from an OpenBeosound .app bundle. A binary
     /// started from elsewhere (a build folder, a test runner) has no bundle of its own to remove, and
     /// its containing folder must never be mistaken for one.
     private static func bundleItem() -> [RemovalItem] {
         guard let bundle = try? UpdateInstaller.installedBundle() else { return [] }
-        return [RemovalItem(id: "bundle", title: "The application",
-                            detail: "The app bundle this process is running from.",
+        return [RemovalItem(id: "bundle", title: "App",
+                            detail: "The app that is running now.",
                             path: bundle, when: .onQuit)]
     }
 }
@@ -95,7 +95,7 @@ enum RemovalIO {
         }
     }
 
-    /// Allocated size, counting hidden files: an honest number, not the one that flatters the total.
+    /// Allocated size, counting hidden files.
     static func size(of url: URL) -> Int64 {
         let fm = FileManager.default
         var isDirectory: ObjCBool = false

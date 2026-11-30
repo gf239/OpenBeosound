@@ -18,7 +18,7 @@ enum MediaKit {
 
     static var speechAvailable: Bool { FileManager.default.isExecutableFile(atPath: sayPath) }
 
-    /// Only a plain "<name>.wav" inside our own directory is servable; anything else is a path trick.
+    /// Only a plain "<name>.wav" inside the media directory is servable; anything else is a path trick.
     static func fileURL(_ name: String) -> URL? {
         guard name.hasSuffix(".wav"), !name.contains("/"), !name.contains(".."),
               name.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" || $0 == "." }) else { return nil }
@@ -168,9 +168,9 @@ enum MediaKit {
         }
     }
 
-    /// Installed voices, English display names only, sorted. Cached for the process's lifetime: this
-    /// spawns `say -v ?`, and without a cache every /info and every /say request would spawn it again —
-    /// the installed voice list does not change while the app is running.
+    /// Installed voices of every language, by the name `say -v` accepts, sorted. Cached for the
+    /// process's lifetime: this spawns `say -v ?`, and without a cache every /info and every /say request
+    /// would spawn it again — the installed voice list does not change while the app is running.
     private static var cachedVoices: [String]?
     private static let voicesLock = NSLock()
     static func voices() -> [String] {
@@ -221,7 +221,7 @@ enum MediaKit {
 
         let p = Process()
         p.executableURL = URL(fileURLWithPath: sayPath)
-        // "--" ends option parsing: without it, text starting with "-" (e.g. "-5 dB", "--left") is
+        // "--" ends option parsing: without it, text starting with "-" (for example "-5 dB", "--left") is
         // parsed by say's getopt-style argument handling as an option instead of the text to speak.
         p.arguments = ["-v", voice, "--data-format=LEI16@44100", "-o", tmp.path, "--", text]
         p.standardOutput = FileHandle.nullDevice

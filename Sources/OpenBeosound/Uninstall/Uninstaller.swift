@@ -2,7 +2,7 @@ import AppKit
 import Combine
 import Foundation
 
-/// Removes the app and everything it has written, and says out loud what it is doing while it does it.
+/// Removes the app and everything it has written, and logs each step while it does it.
 /// Nothing is deleted until the user has seen the list, the sizes and the exact commands that run after
 /// the app quits.
 @MainActor
@@ -26,7 +26,7 @@ final class Uninstaller: ObservableObject {
     @Published private(set) var freed: Int64 = 0
     /// Removals that did not work in this run; the summary must not claim otherwise.
     @Published private(set) var failures = 0
-    /// Recoverable by default: the Trash is one keystroke from undo, `rm -rf` is not.
+    /// Recoverable by default: the app can be dragged back out of the Trash; `rm -rf` cannot be undone.
     @Published var moveToTrash = true
 
     var liveItems: [RemovalItem] { items.filter { $0.when == .now } }
@@ -38,6 +38,19 @@ final class Uninstaller: ObservableObject {
     var bundleBlocked: Bool {
         guard let bundle = items.first(where: { $0.id == "bundle" })?.path else { return false }
         return !FileManager.default.isWritableFile(atPath: bundle.deletingLastPathComponent().path)
+    }
+
+    /// True when the removal leaves the app itself in place: the list has no row for it, or its
+    /// folder cannot be written to. False until the first scan has filled the list.
+    var appStays: Bool {
+        !items.isEmpty && (!items.contains(where: { $0.id == "bundle" }) || bundleBlocked)
+    }
+
+    /// True when macOS runs the app from a temporary location, as it does with a downloaded app opened
+    /// before it was moved. The list then has no row for the app.
+    var translocated: Bool {
+        do { _ = try UpdateInstaller.installedBundle(); return false }
+        catch { return (error as? Updater.Failure) == .translocated }
     }
 
     /// Re-reads the disk. Cheap enough to run every time the sheet opens, so the numbers are never stale.
@@ -54,40 +67,40 @@ final class Uninstaller: ObservableObject {
     func removeEverything() async {
         guard phase == .review else { return }
         phase = .working
-        say(.note, "Removal started. \(foundCount) of \(items.count) locations are present on this Mac.")
+        log(.note, "Removal started. \(foundCount) of \(items.count) locations are present on this Mac.")
 
         for item in liveItems {
             guard item.exists else {
-                say(.skip, item.path == nil ? "the login item is not registered" : "not present — \(item.displayPath)")
+                log(.skip, item.path == nil ? "the login item is not registered" : "not present: \(item.displayPath)")
                 continue
             }
             if item.path == nil {                       // the login-item registration
-                say(.step, "unregistering the login item…")
+                log(.step, "unregistering the login item…")
                 if let problem = Settings.shared.setStartAtLogin(false) {
-                    say(.fail, problem)
+                    log(.fail, problem)
                 } else {
-                    say(.ok, "login item unregistered")
+                    log(.ok, "login item unregistered")
                 }
                 continue
             }
             guard let path = item.path else { continue }
-            say(.step, "removing \(item.title) — \(item.displayPath)")
+            log(.step, "removing \(item.title): \(item.displayPath)")
             do {
                 try await RemovalIO.remove(path)
                 freed += item.bytes
-                say(.ok, "removed \(item.displayPath) (\(Self.size(item.bytes)))")
+                log(.ok, "removed \(item.displayPath) (\(Self.size(item.bytes)))")
             } catch {
-                say(.fail, "could not remove \(item.displayPath): \(error.localizedDescription)")
+                log(.fail, "could not remove \(item.displayPath): \(error.localizedDescription)")
             }
         }
 
         let left = await RemovalIO.stillPresent(liveItems)
         if left.isEmpty {
-            say(.ok, "verified: nothing left of the \(liveItems.count) locations removable while running")
+            log(.ok, "verified: nothing left of the \(liveItems.count) locations removable while running")
         } else {
-            say(.fail, "still present after removal: \(left.joined(separator: ", "))")
+            log(.fail, "still present after removal: \(left.joined(separator: ", "))")
         }
-        say(.note, "Freed \(Self.size(freed)). The last \(onQuitItems.count) items are removed the moment this app quits.")
+        log(.note, "Freed \(Self.size(freed)). The last \(onQuitItems.count) items are removed the moment this app quits.")
         phase = .finished
     }
 
@@ -120,8 +133,8 @@ final class Uninstaller: ObservableObject {
     /// original location, so Finder cannot offer Put Back);
     /// only a name already taken in the Trash gets a UTC stamp in front of it.
     ///
-    /// The bundle is told apart by its position, not by its name: the data folders are named after
-    /// the bundle identifier, which also ends in ".app".
+    /// The bundle is told apart by its position, not by its name: a data folder's name can end in
+    /// ".app" too.
     static func helperScript(trash: Bool, waitFor pid: Int32 = ProcessInfo.processInfo.processIdentifier) -> String {
         let bundle = trash
             ? """
@@ -156,7 +169,7 @@ final class Uninstaller: ObservableObject {
         bytes <= 0 ? "0 bytes" : bytes.formatted(.byteCount(style: .file).locale(Locale(identifier: "en_US")))
     }
 
-    private func say(_ kind: Line.Kind, _ text: String) {
+    private func log(_ kind: Line.Kind, _ text: String) {
         if kind == .fail { failures += 1 }
         lines.append(Line(kind: kind, text: text))
     }

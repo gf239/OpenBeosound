@@ -1,9 +1,8 @@
 import Foundation
 import SwiftUI
 
-// The everyday view: what the speakers are doing and the handful of controls worth reaching for
-// while music is playing. The full panel exists for inspection; this view stays quiet on purpose.
-
+/// The everyday view: what the speakers are doing and the handful of controls worth reaching for
+/// while music is playing. The full panel exists for inspection; this view stays quiet on purpose.
 @MainActor
 struct ControlView: View {
     @ObservedObject var model: PairModel
@@ -76,7 +75,7 @@ struct ControlView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    // MARK: - Header
+    // — header ————————————————————————————————————————————————
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -131,7 +130,7 @@ struct ControlView: View {
         }
     }
 
-    // MARK: - The two speakers
+    // — the two speakers ————————————————————————————————————————
 
     // model.speakers is already ordered left → unknown → right; rendering it in order keeps the
     // left-channel speaker on the left of the screen, which is the whole point of the tiles.
@@ -206,7 +205,7 @@ struct ControlView: View {
         return "last seen " + TimeText.recent(at)
     }
 
-    // MARK: - Volume, bass, treble
+    // — volume, bass, treble ————————————————————————————————————
 
     private var soundCard: some View {
         CardBox {
@@ -254,7 +253,7 @@ struct ControlView: View {
         .accessibilityLabel(muted ? "Unmute" : "Mute")
     }
 
-    // MARK: - Beosonic, directivity, loudness
+    // — Beosonic, directivity, loudness ————————————————————————————————————
 
     private var toneCard: some View {
         CardBox {
@@ -319,7 +318,7 @@ struct ControlView: View {
 
     private func axisReading(_ axis: String, _ value: Double, _ meaning: String) -> some View {
         HStack(spacing: 6) {
-            Text(String(format: "\(axis) %.2f", value)).font(Theme.mono(10))
+            Text(String(format: "\(axis) % .2f", value)).font(Theme.mono(10))
             Text(meaning).font(Theme.body(10))
         }
         .foregroundColor(Theme.muted)
@@ -327,7 +326,7 @@ struct ControlView: View {
         .minimumScaleFactor(0.85)
     }
 
-    // MARK: - Listening modes
+    // — listening modes —————————————————————————————————————————
 
     private struct ModeChip: Identifiable {
         let id: Int
@@ -372,7 +371,7 @@ struct ControlView: View {
         }
     }
 
-    // MARK: - Playback, standby, test sounds
+    // — playback, standby, test sounds ————————————————————————————————————
 
     private var playbackCard: some View {
         CardBox {
@@ -395,9 +394,14 @@ struct ControlView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     label("Speaker test")
                     HStack(spacing: 6) {
-                        testButton("◀ Say “Left”", .left, "Plays “Left” on the speaker the pair calls LEFT — it must come from your left.")
-                        testButton("Say “Right” ▶", .right, "Plays “Right” on the speaker the pair calls RIGHT — it must come from your right.")
-                        testButton("Say “A” on both", .both, "Plays “This is speaker A” on both speakers at once.")
+                        // Only a stereo pair has a left and a right speaker.
+                        if model.pairName != nil {
+                            testButton("◀ Say “Left”", .left, "Plays “Left” on the speaker the pair calls LEFT. It must come from your left.")
+                            testButton("Say “Right” ▶", .right, "Plays “Right” on the speaker the pair calls RIGHT. It must come from your right.")
+                            testButton("Say “A” on both", .both, "Plays “This is speaker A” on both speakers at once.")
+                        } else {
+                            testButton("Say “A”", .both, "Plays “This is speaker A” on every speaker that is online.")
+                        }
                     }
                     ApplyBadge(state: applyState("test"))
                 }
@@ -429,17 +433,18 @@ struct ControlView: View {
         .buttonStyle(.bordered)
         .tint(Theme.oliveLight)
         .help(help)
-        .accessibilityLabel(help)
+        .accessibilityLabel(title.trimmingCharacters(in: CharacterSet(charactersIn: "◀▶ ")))
+        .accessibilityHint(help)
     }
 
-    // MARK: - Footer
+    // — footer ————————————————————————————————————————————————
 
     private var footer: some View {
         HStack(spacing: 8) {
             Button("Full panel") { onOpenFullPanel?() }
                 .buttonStyle(.bordered)
                 .tint(Theme.terra)
-                .help("Open the full web panel with every reading and control")
+                .help("Open the full panel")
             Spacer(minLength: 8)
             Button {
                 onOpenSettings?()
@@ -453,7 +458,7 @@ struct ControlView: View {
         }
     }
 
-    // MARK: - Small helpers
+    // — small helpers ———————————————————————————————————————————
 
     private func label(_ text: String) -> some View {
         Text(text.uppercased())

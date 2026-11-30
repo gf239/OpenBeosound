@@ -28,7 +28,7 @@ enum TimeText {
     private static let localTime = localFormatter(date: .none, time: .medium)
     private static let localStamp = localFormatter(date: .medium, time: .medium)
 
-    /// Time of day, e.g. "14:03:22" or "2:03:22 PM" (local) / "14:03:22 UTC".
+    /// Time of day, for example "14:03:22" or "2:03:22 PM" (local) / "14:03:22 UTC".
     static func time(_ d: Date = Date()) -> String { (useUTC ? utcTime : localTime).string(from: d) }
     /// Date and time.
     static func stamp(_ d: Date = Date()) -> String { (useUTC ? utcStamp : localStamp).string(from: d) }

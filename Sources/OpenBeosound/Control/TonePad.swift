@@ -2,7 +2,9 @@ import Foundation
 import SwiftUI
 
 /// x runs warm (−1, left) to bright (+1, right), y relaxed (−1, bottom) to energetic (+1, top),
-/// the same orientation the web panel draws. The dot follows the pointer; the write happens on release.
+/// the same orientation the full panel draws. The dot follows the pointer; the write happens on release.
+/// The arrow keys and the VoiceOver actions move the dot one step at a time; the write happens when they stop.
+@MainActor
 struct TonePad: View {
     let x: Double
     let y: Double
@@ -10,10 +12,26 @@ struct TonePad: View {
     let onCommit: (Double, Double) -> Void
 
     @State private var drag: CGPoint?
+    /// Where the arrow keys or the VoiceOver actions have moved the dot, until its write starts.
+    @State private var nudged: (x: Double, y: Double)?
+    @State private var pendingCommit: Task<Void, Never>?
+
+    /// One arrow press or one VoiceOver action.
+    private static let step = 0.05
 
     private var dot: CGPoint {
         if let drag = drag { return drag }
+        if let nudged = nudged { return point(x: nudged.x, y: nudged.y) }
         return point(x: x, y: y)
+    }
+
+    /// The values at the dot, as VoiceOver reads them.
+    private var shown: (x: Double, y: Double) {
+        if let drag = drag {
+            let (vx, vy) = values(drag)
+            return (x: vx, y: vy)
+        }
+        return nudged ?? (x: x, y: y)
     }
 
     private func point(x: Double, y: Double) -> CGPoint {
@@ -31,6 +49,26 @@ struct TonePad: View {
         let vx = Double(p.x / size) * 2 - 1
         let vy = 1 - Double(p.y / size) * 2
         return ((vx * 100).rounded() / 100, (vy * 100).rounded() / 100)
+    }
+
+    /// Moves the dot by one step, within the pad and rounded as a drag rounds, and writes it 300 ms
+    /// after the last step, as DraftSliderRow does. Without the wait, each step of a held arrow key
+    /// would start a verified write, with its read-back, on every speaker.
+    private func nudge(dx: Double, dy: Double) {
+        guard drag == nil else { return }            // the pointer has the dot until it lets go
+        let from = nudged ?? (x: min(1, max(-1, x)), y: min(1, max(-1, y)))
+        let nx = (min(1, max(-1, from.x + dx)) * 100).rounded() / 100
+        let ny = (min(1, max(-1, from.y + dy)) * 100).rounded() / 100
+        nudged = (x: nx, y: ny)
+        pendingCommit?.cancel()
+        pendingCommit = Task {
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            guard !Task.isCancelled else { return }
+            nudged = nil
+            // Steps that cancel out write nothing, like a click that leaves the dot where it was.
+            guard abs(nx - x) > 0.005 || abs(ny - y) > 0.005 else { return }
+            onCommit(nx, ny)
+        }
     }
 
     var body: some View {
@@ -55,9 +93,16 @@ struct TonePad: View {
         }
         .frame(width: size, height: size)
         .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)     // one control, not four loose axis labels
         .gesture(
             DragGesture(minimumDistance: 0)
-                .onChanged { drag = clamped($0.location) }
+                .onChanged {
+                    if drag == nil {                 // a drag replaces a nudge that is not written yet
+                        pendingCommit?.cancel()
+                        nudged = nil
+                    }
+                    drag = clamped($0.location)
+                }
                 .onEnded { gesture in
                     let p = clamped(gesture.location)
                     drag = nil
@@ -69,6 +114,24 @@ struct TonePad: View {
                 }
         )
         .help("Beosonic: x warm ↔ bright, y relaxed ↔ energetic. Written to every speaker on release.")
+        // Focusable as buttons are: Tab reaches the pad once Keyboard navigation is on in System Settings.
+        // A plain focusable() would also take focus, and show its focus ring, on every click.
+        .focusable(interactions: .activate)
+        .onMoveCommand { direction in
+            switch direction {
+            case .left:  nudge(dx: -Self.step, dy: 0)
+            case .right: nudge(dx: Self.step, dy: 0)
+            case .up:    nudge(dx: 0, dy: Self.step)
+            case .down:  nudge(dx: 0, dy: -Self.step)
+            @unknown default: break
+            }
+        }
+        .accessibilityLabel("Beosonic")
+        .accessibilityValue(String(format: "x %.2f, y %.2f", shown.x, shown.y))
+        .accessibilityAction(named: "Warmer") { nudge(dx: -Self.step, dy: 0) }
+        .accessibilityAction(named: "Brighter") { nudge(dx: Self.step, dy: 0) }
+        .accessibilityAction(named: "More relaxed") { nudge(dx: 0, dy: -Self.step) }
+        .accessibilityAction(named: "More energetic") { nudge(dx: 0, dy: Self.step) }
     }
 
     private func axisLabel(_ text: String) -> some View {

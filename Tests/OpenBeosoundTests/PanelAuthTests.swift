@@ -38,6 +38,14 @@ import Testing
                                                   "cookie": "obs_session=s3cret"])))
     }
 
+    @Test func refusesOtherPortsOnThisMac() {
+        // Another web server on this Mac is local too. Only the listener's own port is the panel.
+        let a = auth()
+        #expect(!a.isAuthorized(request(headers: ["host": "127.0.0.1:51235", "cookie": "obs_session=s3cret"])))
+        #expect(!a.isAuthorized(request(headers: ["host": "127.0.0.1:51234", "origin": "http://127.0.0.1:3000",
+                                                  "cookie": "obs_session=s3cret"])))
+    }
+
     @Test func refusesEverythingBeforeTheListenerIsBound() {
         let a = PanelAuth(secret: "s3cret")
         #expect(a.sessionURL == nil)

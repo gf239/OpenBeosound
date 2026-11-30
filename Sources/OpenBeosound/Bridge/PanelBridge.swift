@@ -19,11 +19,10 @@ final class PanelBridge: HTTPHandling, @unchecked Sendable {
         set { lock.withLock { _mediaListenerUp = newValue } }
     }
 
-    let auth: PanelAuth
+    let auth = PanelAuth()
 
-    init(webRoot: URL, auth: PanelAuth = PanelAuth()) {
+    init(webRoot: URL) {
         self.webRoot = webRoot
-        self.auth = auth
     }
 
     /// Safe to re-encode a single query value with: keeps "-_.~" (RFC 3986 unreserved) unescaped, but
@@ -48,7 +47,7 @@ final class PanelBridge: HTTPHandling, @unchecked Sendable {
             return
         }
         guard auth.isAuthorized(req) else {
-            res.text(403, "Open the panel from the OpenBeosound menu.")
+            res.text(403, "Open the full panel from OpenBeosound in the menu bar.")
             return
         }
         switch true {
@@ -108,7 +107,7 @@ final class PanelBridge: HTTPHandling, @unchecked Sendable {
 
     private static let assetTypes = [
         "css": "text/css; charset=utf-8", "js": "text/javascript; charset=utf-8",
-        "ttf": "font/ttf", "svg": "image/svg+xml", "png": "image/png",
+        "ttf": "font/ttf",
     ]
 
     /// Static files of the panel. Only known folders and file types, only plain names: no hidden
@@ -137,7 +136,7 @@ final class PanelBridge: HTTPHandling, @unchecked Sendable {
     private func handleSay(_ req: HTTPRequest, _ res: HTTPResponse) async {
         guard req.method == "POST" else { res.error(405, "use POST"); return }
         guard mediaListenerUp, let base = mediaBase else {
-            res.error(409, "the test-sound listener is off, so the speaker has nowhere to fetch the clip from")
+            res.error(409, "test sounds are unavailable: check the port and the LAN address in the app’s Settings › Sound tests")
             return
         }
         guard let object = try? JSONSerialization.jsonObject(with: req.body) as? [String: Any] else {
@@ -171,8 +170,7 @@ final class PanelBridge: HTTPHandling, @unchecked Sendable {
     /// One JSON line per scan event, as the sweep produces them.
     private func handleScan(_ req: HTTPRequest, _ res: HTTPResponse) async {
         let cidr = req.query["cidr"].flatMap { $0.isEmpty ? nil : $0 }
-        res.head(200, contentType: "application/x-ndjson; charset=utf-8", contentLength: nil,
-                 extraHeaders: ["X-Accel-Buffering": "no"])
+        res.head(200, contentType: "application/x-ndjson; charset=utf-8", contentLength: nil)
         do {
             try await Scanner.scan(cidr: cidr) { event in
                 guard !res.isCancelled else { return }

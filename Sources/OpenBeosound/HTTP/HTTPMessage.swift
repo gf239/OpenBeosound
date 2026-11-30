@@ -103,8 +103,8 @@ final class HTTPResponse: @unchecked Sendable {
         finish()
     }
 
-    func text(_ status: Int, _ body: String, contentType: String = "text/plain; charset=utf-8") {
-        data(status, Data(body.utf8), contentType: contentType)
+    func text(_ status: Int, _ body: String) {
+        data(status, Data(body.utf8), contentType: "text/plain; charset=utf-8")
     }
 
     func json(_ status: Int, _ object: Any) {

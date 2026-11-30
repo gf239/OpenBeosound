@@ -12,13 +12,14 @@ final class Settings: ObservableObject {
     private func get<T>(_ key: String, _ fallback: T) -> T { (d.object(forKey: key) as? T) ?? fallback }
     private func set<T>(_ key: String, _ value: T) { d.set(value, forKey: key); objectWillChange.send() }
 
-    // — Speakers ————————————————————————————————————————————————
+    // — speakers ————————————————————————————————————————————————
     /// Saved speaker bases: an IP ("192.168.1.20") or a proxied secondary ("192.168.1.20/proxy/12345678").
     var speakers: [String] {
         get { get("speakers", [String]()) }
         set { set("speakers", newValue) }
     }
-    /// ip → serial, so a secondary card can recognise its proxy twin after a rescan.
+    /// ip → serial, as a scan or Add recorded it. Settings shows it; a rescan uses it to recognise a
+    /// speaker whose address changed.
     var serials: [String: String] {
         get { get("serials", [String: String]()) }
         set { set("serials", newValue) }
@@ -28,7 +29,7 @@ final class Settings: ObservableObject {
         set { set("scanCIDR", newValue) }
     }
 
-    // — Launch and windows —————————————————————————————————————————
+    // — launch and windows —————————————————————————————————————————
     enum StartMode: String, CaseIterable, Identifiable {
         case menuBar, control, full
         var id: String { rawValue }
@@ -77,7 +78,7 @@ final class Settings: ObservableObject {
         set { set("showVolumeInMenuBar", newValue) }
     }
 
-    // — Polling ————————————————————————————————————————————————
+    // — polling ————————————————————————————————————————————————
     // Getters clamp too, not just setters: a value edited by hand in the plist must never reach
     // call sites that convert it to UInt64/UInt16 — those trap on negative or out-of-range input.
     var healthIntervalSeconds: Double {
@@ -97,7 +98,7 @@ final class Settings: ObservableObject {
         set { set("panelPort", max(0, min(65535, newValue))) }
     }
 
-    // — Test sounds ————————————————————————————————————————————
+    // — test sounds ————————————————————————————————————————————
     /// LAN port the speakers download test clips from. 0 = pick any free port at launch.
     var mediaPort: Int {
         get { max(0, min(65535, get("mediaPort", 8790))) }
@@ -117,7 +118,7 @@ final class Settings: ObservableObject {
         set { set("speechVoice", newValue) }
     }
 
-    // — Updates ————————————————————————————————————————————————
+    // — updates ————————————————————————————————————————————————
     enum UpdateCheck: String, CaseIterable, Identifiable {
         case never, daily, weekly
         var id: String { rawValue }
@@ -142,10 +143,16 @@ final class Settings: ObservableObject {
         }
     }
 
-    // — Start at login ————————————————————————————————————————————
+    // — start at login ————————————————————————————————————————————
     /// Reads the live state from the system rather than a stored flag, so the switch cannot drift
-    /// from reality when the user removes the app in System Settings > General > Login Items.
+    /// from reality when the user removes the app from the login items in System Settings.
     var startsAtLogin: Bool { SMAppService.mainApp.status == .enabled }
+
+    /// Where System Settings lists the login items. macOS 15 renamed the pane.
+    nonisolated static var loginItemsPane: String {
+        if #available(macOS 15, *) { return "System Settings › General › Login Items & Extensions" }
+        return "System Settings › General › Login Items"
+    }
 
     /// Registers or unregisters the login item. Returns nil on success, or a message to show the user.
     func setStartAtLogin(_ on: Bool) -> String? {
@@ -158,7 +165,7 @@ final class Settings: ObservableObject {
                 // or the toggle silently snaps back off with no explanation next time it re-reads status.
                 if SMAppService.mainApp.status == .requiresApproval {
                     objectWillChange.send()
-                    return "macOS needs your approval: open System Settings > General > Login Items and allow OpenBeosound."
+                    return "macOS needs your approval: open \(Self.loginItemsPane) and allow OpenBeosound."
                 }
             } else {
                 try SMAppService.mainApp.unregister()
@@ -169,7 +176,7 @@ final class Settings: ObservableObject {
             objectWillChange.send()
             let s = SMAppService.mainApp.status
             if s == .requiresApproval {
-                return "macOS needs your approval: open System Settings > General > Login Items and allow OpenBeosound."
+                return "macOS needs your approval: open \(Self.loginItemsPane) and allow OpenBeosound."
             }
             return "Could not \(on ? "enable" : "disable") start at login: \(error.localizedDescription)"
         }
