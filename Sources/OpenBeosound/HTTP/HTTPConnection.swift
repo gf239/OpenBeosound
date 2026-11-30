@@ -15,6 +15,10 @@ final class HTTPConnection: @unchecked Sendable {
     private var parsing = false          // only one thread may walk the buffer at a time
     private var pending = false          // a pumpHTTP() call arrived while parsing was already claimed
     private var upgraded = false
+    /// Bytes handed to the network whose sending has not finished. No further request is parsed while
+    /// any are left, so a client that sends requests and never reads the answers holds one answer, not
+    /// one for every request it sent.
+    private var unsentBytes = 0
     /// The in-flight handler Task, so a disconnect actually stops long-running work (a subnet sweep, a
     /// proxied speaker call) instead of letting it run to completion for a client that already left.
     private var activeTask: Task<Void, Never>?
@@ -25,25 +29,34 @@ final class HTTPConnection: @unchecked Sendable {
 
     private static let maxHeaderBytes = 64 * 1024
     private static let maxWebSocketBuffer = 4 * 1024 * 1024
-    /// A client gets this long to send each complete request; a connection that dribbles bytes
-    /// (or sends nothing) is closed instead of being held open forever.
-    private static let requestDeadline: TimeInterval = 20
+    /// A client gets this long to send each complete request, counted from the previous answer; a
+    /// connection that dribbles bytes, sends nothing or does not read its answer is closed instead of
+    /// being held open forever. 20 s unless the server says otherwise.
+    private let requestDeadline: TimeInterval
     private var requestsStarted = 0
 
     var isClosed: Bool { lock.withLock { closed } }
 
-    var remote: String {
-        if case let .hostPort(host, _) = connection.endpoint {
-            let s = "\(host)"
-            return s.split(separator: "%").first.map(String.init) ?? s      // strip the interface suffix on link-local
-        }
-        return "?"
+    /// The client's address, without the interface suffix of a link-local one.
+    let remote: String
+
+    /// Neither reading nor answering a request, nor sending an answer: a kept-alive connection that
+    /// can be closed without losing anything.
+    var isIdle: Bool {
+        lock.withLock { !closed && !upgraded && !awaitingResponse && unsentBytes == 0 && buffer.isEmpty }
     }
 
     init(connection: NWConnection, server: HTTPServer, queue: DispatchQueue) {
         self.connection = connection
         self.server = server
         self.queue = queue
+        self.requestDeadline = server.requestDeadline
+        if case let .hostPort(host, _) = connection.endpoint {
+            let s = "\(host)"
+            remote = s.split(separator: "%").first.map(String.init) ?? s
+        } else {
+            remote = "?"
+        }
     }
 
     func start() {
@@ -62,7 +75,7 @@ final class HTTPConnection: @unchecked Sendable {
     /// by the time the deadline passes. Re-armed after every response.
     private func armDeadline() {
         let generation = lock.withLock { requestsStarted }
-        queue.asyncAfter(deadline: .now() + Self.requestDeadline) { [weak self] in
+        queue.asyncAfter(deadline: .now() + requestDeadline) { [weak self] in
             guard let self else { return }
             let idle = self.lock.withLock { !self.upgraded && !self.awaitingResponse && self.requestsStarted == generation }
             if idle { self.shutdown() }
@@ -98,9 +111,12 @@ final class HTTPConnection: @unchecked Sendable {
         // complete request could sit unparsed until the client sent something else on the connection —
         // which, for a browser waiting on its own response, is never. Looping while `pending` was set
         // during the previous pass closes that gap.
+        // An answer still being sent blocks the next request as an answer still being made does: the
+        // send that finishes it calls this again (see sendRaw). After an upgrade the buffer holds
+        // WebSocket frames, which are never read as a request.
         while true {
             let claimed = lock.withLock { () -> Bool in
-                guard !closed, !awaitingResponse else { return false }
+                guard !closed, !upgraded, !awaitingResponse, unsentBytes == 0 else { return false }
                 if parsing { pending = true; return false }
                 parsing = true
                 pending = false
@@ -301,8 +317,17 @@ final class HTTPConnection: @unchecked Sendable {
 
     func sendRaw(_ data: Data) {
         guard !isClosed else { return }
+        let count = data.count
+        lock.withLock { unsentBytes += count }
         connection.send(content: data, completion: .contentProcessed { [weak self] error in
-            if error != nil { self?.shutdown() }
+            guard let self else { return }
+            if error != nil { self.shutdown(); return }
+            // The last of an answer reached the network: a request that arrived meanwhile is parsed now.
+            let resume = self.lock.withLock { () -> Bool in
+                self.unsentBytes -= count
+                return self.unsentBytes == 0 && !self.upgraded
+            }
+            if resume { self.pumpHTTP() }
         })
     }
 

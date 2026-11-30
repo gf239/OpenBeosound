@@ -80,6 +80,10 @@ final class PanelBridge: HTTPHandling, @unchecked Sendable {
 
     // — the page ————————————————————————————————————————————————
 
+    /// Script runs only from the panel's own files: not from markup, not from a string, not from any other
+    /// host. Every value a device sends is escaped before it reaches markup; this holds if one ever is not.
+    static let contentSecurityPolicy = "script-src 'self'; object-src 'none'; base-uri 'none'"
+
     /// Read fresh every time: the page is small, this is loopback, and a rebuilt page should appear on reload.
     private func serveIndex(_ res: HTTPResponse) {
         guard var html = try? String(contentsOf: webRoot.appendingPathComponent("index.html"), encoding: .utf8) else {
@@ -89,7 +93,8 @@ final class PanelBridge: HTTPHandling, @unchecked Sendable {
         html = html
             .replacingOccurrences(of: "__VERSION__", with: "v\(Version.short)")
             .replacingOccurrences(of: "__BUILD__", with: "\(Version.build) (\(Version.commit)) · \(Version.builtAt)")
-        res.data(200, Data(html.utf8), contentType: "text/html; charset=utf-8")
+        res.data(200, Data(html.utf8), contentType: "text/html; charset=utf-8",
+                 extraHeaders: ["Content-Security-Policy": Self.contentSecurityPolicy])
     }
 
     private func info() -> [String: Any] {
@@ -236,22 +241,22 @@ final class PanelBridge: HTTPHandling, @unchecked Sendable {
         }
 
         do {
-            let (data, response) = try await SpeakerAPI.session.data(for: request)
+            let (data, response) = try await SpeakerAPI.fetch(request, timeout: timeout)
             LocalNetwork.markWorking()
             answered(base)
             let http = response as? HTTPURLResponse
             let status = http?.statusCode ?? 502
-            // Whatever the device says, the answer is data, never a page: a device on the network
-            // must not be able to run script with the panel's privileges.
-            let upstream = http?.value(forHTTPHeaderField: "content-type")?.lowercased() ?? ""
-            let type = upstream.contains("json") ? "application/json" : "text/plain; charset=utf-8"
             if status >= 500 {
                 AppLog.shared.add("\(base) \(req.method) \(path) → \(status)", .warn)
             }
-            res.data(status, data, contentType: type)
+            res.data(status, data, contentType: Self.answerType(http?.value(forHTTPHeaderField: "content-type")))
         } catch let error as URLError where error.code == .timedOut {
             failed(base, "\(req.method) \(path): no answer within \(Int(timeout)) s")
             res.json(504, ["error": "speaker did not answer within \(Int(timeout)) s"])
+        } catch let error as URLError where error.code == .dataLengthExceedsMaximum {
+            let message = "the speaker’s answer is larger than \(SpeakerAPI.maxAnswerBytes / 1_048_576) MB"
+            failed(base, "\(req.method) \(path): \(message)")
+            res.json(502, ["error": message])
         } catch let error as URLError where error.code == .notConnectedToInternet {
             // With a LAN address this is macOS withholding local network access; without one the Mac
             // is simply offline (see SpeakerAPI.send).
@@ -268,6 +273,12 @@ final class PanelBridge: HTTPHandling, @unchecked Sendable {
             failed(base, "\(req.method) \(path): \(error.localizedDescription)")
             res.json(502, ["error": error.localizedDescription])
         }
+    }
+
+    /// Whatever the device says, its answer is data, never a page: JSON stays JSON and anything else is
+    /// plain text, so a device on the network cannot run script with the panel's privileges.
+    static func answerType(_ upstream: String?) -> String {
+        (upstream?.lowercased().contains("json") ?? false) ? "application/json" : "text/plain; charset=utf-8"
     }
 
     private func failed(_ base: String, _ text: String) {

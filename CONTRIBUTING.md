@@ -30,10 +30,11 @@ scripts/ui-check.sh
 ```
 
 `scripts/build-app.sh --debug` builds the app into `.build/app/OpenBeosound.app`. `scripts/test.sh` runs the
-unit tests, then checks the full panel's scripts: load order and what some functions compute. Use the scripts,
-not plain `swift build` or `swift test`. With the Command Line Tools alone, SwiftUI's `@State` does not compile
-against the macOS 27 SDK and `swift test` does not find Swift Testing's macros. The scripts work around both
-(see `scripts/sdk.sh`).
+unit tests, then checks the full panel's scripts: load order, what some functions compute and that the markup
+holds no inline script. The page's Content-Security-Policy ignores an `onclick="…"` in the markup, so set event
+handlers in `web/js`. Use the scripts, not plain `swift build` or `swift test`. With the Command Line Tools
+alone, SwiftUI's `@State` does not compile against the macOS 27 SDK and `swift test` does not find Swift
+Testing's macros. The scripts work around both (see `scripts/sdk.sh`).
 
 ### The UI check
 

@@ -5,7 +5,9 @@ import Security
 ///
 /// The listener can control every speaker, so a page open in some browser tab must not be able to use
 /// it. Three checks, all required:
-/// - `Host` is 127.0.0.1 or localhost on the listener's port. A DNS-rebinding page arrives with its own host name.
+/// - `Host` is 127.0.0.1 on the listener's port. A DNS-rebinding page arrives with its own host name.
+///   The app opens the panel by that address only, so "localhost", which can also name `[::1]` where
+///   another program may hold the same port, is refused.
 /// - `Origin`, when the browser sends one, is the panel itself. Cross-site fetches and WebSockets carry
 ///   the attacker's origin.
 /// - A session cookie set from a secret that only the app knows. The app opens the panel at
@@ -42,10 +44,9 @@ final class PanelAuth: @unchecked Sendable {
     /// Host and Origin belong to this listener.
     func isLocal(_ req: HTTPRequest) -> Bool {
         let p = port
-        guard p != 0, let host = req.headers["host"]?.lowercased(),
-              host == "127.0.0.1:\(p)" || host == "localhost:\(p)" else { return false }
+        guard p != 0, let host = req.headers["host"]?.lowercased(), host == "127.0.0.1:\(p)" else { return false }
         if let origin = req.headers["origin"]?.lowercased() {
-            return origin == "http://127.0.0.1:\(p)" || origin == "http://localhost:\(p)"
+            return origin == "http://127.0.0.1:\(p)"
         }
         return true
     }

@@ -24,7 +24,7 @@ function renderUnpairOffer(body, prim){
   const joined = !!serial && (prim.d['speakerlink/secondaries']||[]).some(x => String(x.serialNumber)===serial);
   body.innerHTML = `<p class="lead">${joined? `<b>${esc(prim.name)}</b> and <b>${esc(other)}</b> are already paired.` : `<b>${esc(prim.name)}</b> is set up as a pair, but <b>${esc(other)}</b> never joined it.`}</p>
     <p class="sub">Click Unpair. The wizard continues on its own when both speakers are back.</p>
-    <div class="row"><button class="big" id="wunpair">Unpair</button><button class="ghost" onclick="wizClose()">Cancel</button></div><div class="prog" id="wprog"></div>`;
+    <div class="row"><button class="big" id="wunpair">Unpair</button><button class="ghost" data-wiz-close>Cancel</button></div><div class="prog" id="wprog"></div>`;
   $('#wunpair').onclick = () => unpairThenContinue(prim, serial, other);
 }
 async function unpairThenContinue(prim, serial, other){
@@ -102,14 +102,14 @@ function renderWizStep(){
     if(cands.length < 2){
       const prim = [...speakers.values()].find(s => s.online && s.loaded && s.assoc && s.assoc.type!=='standalone' && !s.isSecondary());   // a pair is unpaired on its primary
       if(prim){ renderUnpairOffer(body, prim); return; }
-      body.innerHTML = `<p>Pairing needs two speakers that are switched on and not paired. Found: ${cands.length}.</p><div class="row"><button class="ghost" onclick="wizClose()">Close</button></div>`; return; }
+      body.innerHTML = `<p>Pairing needs two speakers that are switched on and not paired. Found: ${cands.length}.</p><div class="row"><button class="ghost" data-wiz-close>Close</button></div>`; return; }
     const opts = sel => cands.map(s => `<option value="${esc(s.base)}"${sel===s?' selected':''}>${esc(s.name)} · ${esc(s.ip)}</option>`).join('');
     body.innerHTML = `<p>Pick the two speakers. Then the wizard plays a voice test on each so you can say which one stands on the <b>left</b>.</p>
       <div class="row"><label for="wa">Speaker A</label><select id="wa">${opts(wiz.a)}</select></div>
       <div class="row"><label for="wb">Speaker B</label><select id="wb">${opts(wiz.b)}</select></div>
       <div class="row"><label for="wname">Pair name</label><input type="text" id="wname" value="${esc(wiz.base)}" style="width:200px"> <span class="sub" id="whint"></span></div>
       <div class="row"><label for="wvol">Test volume</label><input type="number" id="wvol" min="5" max="60" value="${wiz.vol}"></div>
-      <div class="row"><button class="big" id="wnext">Play test on A →</button><button class="ghost" onclick="wizClose()">Cancel</button></div>`;
+      <div class="row"><button class="big" id="wnext">Play test on A →</button><button class="ghost" data-wiz-close>Cancel</button></div>`;
     // the names the speakers will get follow the pair name as it is typed; an empty field falls back to the name the Next button uses
     const hint = () => { const b = $('#wname').value.trim() || 'Beolab 8'; $('#whint').textContent = `speakers become “${b} Left” and “${b} Right”`; scheduleAlign(); };
     $('#wname').oninput = hint; hint();
@@ -141,11 +141,11 @@ function renderWizStep(){
         <li>On ${esc(left.ip)}: POST <code>speakerlink/association</code> {type: stereo, name: “${esc(wiz.base)}”, primary: left, secondary: serial ${esc(right.serial||'?')} right}. The left speaker becomes the primary.</li>
         <li>The right speaker leaves your Wi-Fi and joins the primary’s own network (SpeakerLink-${esc(left.serial||'?')}); the panel then reaches it through the primary.</li>
         <li>Done when the right speaker answers through the primary as secondary with its clock in sync (up to 90 s).</li></ol></details>
-      <div class="row"><button class="big" id="wgo">Pair now</button><button class="ghost" id="wback">← Back</button><button class="ghost" onclick="wizClose()">Cancel</button></div><div class="prog" id="wprog"></div>`;
+      <div class="row"><button class="big" id="wgo">Pair now</button><button class="ghost" id="wback">← Back</button><button class="ghost" data-wiz-close>Cancel</button></div><div class="prog" id="wprog"></div>`;
     $('#wback').onclick = () => { wiz.step = 3; renderWiz(); };
     $('#wgo').onclick = () => runPairing(left, right);
   } else {
-    body.innerHTML = `<div class="prog" id="wprog"></div><p class="sub" style="margin-top:12px">Check it: <b>Say “Left”</b> and <b>Say “Right”</b> in the Stereo pair window must come from your left and your right.</p><div class="row"><button class="big" onclick="wizClose()">Done</button></div>`;
+    body.innerHTML = `<div class="prog" id="wprog"></div><p class="sub" style="margin-top:12px">Check it: <b>Say “Left”</b> and <b>Say “Right”</b> in the Stereo pair window must come from your left and your right.</p><div class="row"><button class="big" data-wiz-close>Done</button></div>`;
   }
 }
 async function runPairing(left, right){

@@ -118,6 +118,30 @@ var __checkWebFiles = typeof scriptArgs !== 'undefined' ? scriptArgs : arguments
   expect('the legend counts the points', curves.includes('measured (3 points)') && curves.includes('correction (3 points)') && !curves.includes('reference'), true);
   expect('no curves, no chart', rcChart({}), '');
 
+  // speaker.js: the remote menu draws each folder with the items in it that can be triggered, in the order the speaker links them.
+  const drawn = m => remoteMenu(m).map(g => `${g.label}${g.folder? ' (folder)' : ''}: ${g.leaves.map(l => l.text).join(', ')}`).join(' | ');
+  const menu = { M: { label:'MUSIC', firstChildMenuItemId:'m1' }, m1: { label:'Radio', parentMenuItemId:'M', nextSiblingMenuItemId:'m2', actionList:[{ type:'scene' }] },
+    m2: { label:'Deezer', parentMenuItemId:'M', actionList:[{ type:'source' }] }, L: { label:'LIST', firstChildMenuItemId:'l1' },
+    l1: { label:'Sub A', parentMenuItemId:'L', nextSiblingMenuItemId:'l2', firstChildMenuItemId:'a1' }, a1: { label:'A one', parentMenuItemId:'l1', actionList:[{ type:'scene' }] },
+    l2: { label:'Sub B', parentMenuItemId:'L', firstChildMenuItemId:'b1', actionList:[{ type:'open' }] }, b1: { label:'B one', parentMenuItemId:'l2', actionList:[{ type:'scene' }] },
+    T: { label:'TV', actionList:[{ type:'source' }] }, E: { label:'Empty' } };
+  expect('the remote menu as the speaker lists it', drawn(menu), 'Sub A (folder): A one | Sub B (folder): open Sub B, B one | MUSIC (folder): Radio, Deezer | TV: TV');
+  expect('no remote menu', drawn(undefined), '');
+  // A device can send items that share children, contain themselves or nest without end. Each item is drawn once, and the work
+  // grows with the size of the answer: here 1000 folders all list the same 200 subfolders, and those all list the same 200 items.
+  const shared = {};
+  for (let i = 0; i < 200; i++) shared['L' + i] = { label:'L' + i, parentMenuItemId:'S0', nextSiblingMenuItemId: i < 199? 'L' + (i + 1) : undefined, actionList:[{ type:'scene' }] };
+  for (let i = 0; i < 200; i++) shared['S' + i] = { label:'S' + i, parentMenuItemId:'F0', nextSiblingMenuItemId: i < 199? 'S' + (i + 1) : undefined, firstChildMenuItemId:'L0' };
+  for (let i = 0; i < 1000; i++) shared['F' + i] = { label:'F' + i, firstChildMenuItemId:'S0' };
+  let reads = 0;
+  for (const k of Object.keys(shared)) shared[k] = new Proxy(shared[k], { get: (o, p) => { reads++; return o[p]; } });
+  expect('an item that many folders list is drawn once', remoteMenu(shared).reduce((n, g) => n + g.leaves.length, 0), 200);
+  expect('the remote menu reads each item a few times at most', reads <= 10 * Object.keys(shared).length, true);
+  expect('a folder that contains itself', drawn({ R: { label:'R', firstChildMenuItemId:'R', actionList:[{ type:'scene' }] } }), 'R: R');
+  const deep = {};
+  for (let i = 0; i < 100000; i++) deep['d' + i] = { label:'d' + i, parentMenuItemId: i? 'd' + (i - 1) : undefined, firstChildMenuItemId: i < 99999? 'd' + (i + 1) : undefined, actionList: i < 99999? [] : [{ type:'scene' }] };
+  expect('a menu nested 100000 deep', drawn(deep), 'd99998 (folder): d99999');
+
   if (wrong.length) { for (const line of wrong) print('check-web: ' + line); throw new Error(wrong.length + ' of ' + checks + ' checks failed'); }
   print('web/js: ' + checks + ' checks passed (functions that need no browser)');
 })();

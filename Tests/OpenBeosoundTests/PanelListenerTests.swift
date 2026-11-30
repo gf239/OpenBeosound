@@ -4,94 +4,8 @@ import Testing
 
 /// The panel listener over a real loopback socket: the session handshake the app's window performs,
 /// the refusals a foreign page or a DNS-rebinding host gets, and every file `index.html` links to.
-/// Requests are written by hand because URLSession does not let a caller choose the Host header.
 @Suite(.serialized) struct PanelListenerTests {
-    struct Reply {
-        let status: Int
-        let headers: [String: String]
-        let body: Data
-        var text: String { String(decoding: body, as: UTF8.self) }
-    }
-
-    static let webRoot = URL(fileURLWithPath: #filePath)
-        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        .appendingPathComponent("web")
-
-    final class Listener {
-        let server: HTTPServer
-        let auth: PanelAuth
-        let port: UInt16
-        var host: String { "127.0.0.1:\(port)" }
-        var cookie: String { "\(PanelAuth.cookieName)=\(auth.secret)" }
-
-        init() async throws {
-            let bridge = PanelBridge(webRoot: PanelListenerTests.webRoot)
-            server = HTTPServer(port: 0, loopbackOnly: true, handler: bridge)
-            port = try await server.start()
-            bridge.auth.port = port
-            auth = bridge.auth
-        }
-
-        /// A loopback listener with another handler, for example the test-sound listener's.
-        init(serving handler: HTTPHandling) async throws {
-            server = HTTPServer(port: 0, loopbackOnly: true, handler: handler)
-            port = try await server.start()
-            auth = PanelAuth()
-        }
-
-        deinit { server.stop() }
-
-        /// One request on a fresh connection; reads the head and a Content-Length body. With `complete`
-        /// false, the head goes without the blank line that ends it.
-        func send(_ path: String, method: String = "GET", headers: [String: String] = [:], complete: Bool = true) throws -> Reply {
-            let fd = socket(AF_INET, SOCK_STREAM, 0)
-            guard fd >= 0 else { throw POSIXError(.EIO) }
-            defer { close(fd) }
-            var tv = timeval(tv_sec: 5, tv_usec: 0)
-            setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
-            var addr = sockaddr_in()
-            addr.sin_family = sa_family_t(AF_INET)
-            addr.sin_port = port.bigEndian
-            addr.sin_addr.s_addr = inet_addr("127.0.0.1")
-            let connected = withUnsafePointer(to: &addr) {
-                $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                    connect(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
-                }
-            }
-            guard connected == 0 else { throw POSIXError(.ECONNREFUSED) }
-
-            var head = "\(method) \(path) HTTP/1.1\r\n"
-            var all = ["Host": host]
-            all.merge(headers) { _, new in new }
-            for (k, v) in all where !v.isEmpty { head += "\(k): \(v)\r\n" }
-            if complete { head += "\r\n" }
-            let out = Array(head.utf8)
-            guard Darwin.send(fd, out, out.count, 0) == out.count else { throw POSIXError(.EIO) }
-
-            var buffer = Data()
-            var chunk = [UInt8](repeating: 0, count: 65536)
-            let separator = Data("\r\n\r\n".utf8)
-            func more() throws {
-                let n = recv(fd, &chunk, chunk.count, 0)
-                guard n > 0 else { throw POSIXError(.ETIMEDOUT) }
-                buffer.append(contentsOf: chunk[0..<n])
-            }
-            while buffer.range(of: separator) == nil { try more() }
-            let end = buffer.range(of: separator)!
-            let lines = String(decoding: buffer[..<end.lowerBound], as: UTF8.self).components(separatedBy: "\r\n")
-            let status = Int(lines[0].split(separator: " ")[1]) ?? 0
-            var fields: [String: String] = [:]
-            for line in lines.dropFirst() {
-                guard let colon = line.firstIndex(of: ":") else { continue }
-                fields[line[..<colon].lowercased()] = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
-            }
-            var body = Data(buffer[end.upperBound...])
-            if status != 101, method != "HEAD", let length = Int(fields["content-length"] ?? "") {
-                while body.count < length { try more(); body = Data(buffer[end.upperBound...]) }
-            }
-            return Reply(status: status, headers: fields, body: body)
-        }
-    }
+    typealias Listener = TestListener
 
     @Test func sessionHandshake() async throws {
         let l = try await Listener()
@@ -109,6 +23,7 @@ import Testing
         #expect(page.status == 200)
         #expect(page.headers["content-type"]?.hasPrefix("text/html") == true)
         #expect(page.headers["x-content-type-options"] == "nosniff")
+        #expect(page.headers["content-security-policy"] == "script-src 'self'; object-src 'none'; base-uri 'none'")
         #expect(!page.text.contains("__VERSION__") && !page.text.contains("__BUILD__"))
     }
 
@@ -169,6 +84,17 @@ import Testing
         }
     }
 
+    /// Whatever type a device gives its answer, the panel gets JSON or plain text: never a page, a script or an image.
+    @Test func proxyLabelsEveryAnswerAsData() {
+        for upstream in ["text/html", "text/html; charset=utf-8", "application/javascript", "text/javascript", "image/svg+xml",
+                         "application/xhtml+xml", "", nil] as [String?] {
+            #expect(PanelBridge.answerType(upstream) == "text/plain; charset=utf-8", "\(upstream ?? "none")")
+        }
+        for upstream in ["application/json", "application/json; charset=utf-8", "Application/JSON"] {
+            #expect(PanelBridge.answerType(upstream) == "application/json", "\(upstream)")
+        }
+    }
+
     @Test func proxyRefusesOtherMethods() async throws {
         let l = try await Listener()
         let patch = try l.send("/p/192.168.1.20/api/v1/state", method: "PATCH", headers: ["Cookie": l.cookie])
@@ -207,5 +133,21 @@ import Testing
         let l = try await Listener(serving: MediaBridge())
         #expect(try l.send("/static/beep-a.wav", method: "POST").status == 405)
         #expect(try l.send("/info").status == 404)
+    }
+
+    /// The only check between a request from any device on the network and the disk.
+    @Test func servesOnlyPlainClipNames() throws {
+        let fm = FileManager.default
+        let folder = fm.temporaryDirectory.appendingPathComponent("obs-clips-\(UUID().uuidString)", isDirectory: true)
+        let sub = folder.appendingPathComponent("sub", isDirectory: true)
+        try fm.createDirectory(at: sub, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: folder) }
+        for name in ["x.wav", "x.txt", "x y.wav"] { try Data("RIFF".utf8).write(to: folder.appendingPathComponent(name)) }
+        #expect(MediaKit.fileURL("x.wav", in: folder)?.lastPathComponent == "x.wav")
+        #expect(MediaKit.fileURL("../x.wav", in: sub) == nil)
+        #expect(MediaKit.fileURL("x.txt", in: folder) == nil)
+        #expect(MediaKit.fileURL("x y.wav", in: folder) == nil)
+        #expect(MediaKit.fileURL("sub/../x.wav", in: folder) == nil)
+        #expect(MediaKit.fileURL("missing.wav", in: folder) == nil)
     }
 }

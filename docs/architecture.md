@@ -45,13 +45,22 @@ The panel listener can control every speaker, so it must only ever serve the pan
 - It binds to `127.0.0.1` only.
 - `PanelAuth`: the app opens the panel at `/session?t=<per-launch secret>`, which sets an `HttpOnly`,
   `SameSite=Strict` cookie. Every request and WebSocket upgrade needs that cookie, a `Host` of
-  `127.0.0.1:<port>` or `localhost:<port>` (which defeats DNS rebinding) and, when present, a matching `Origin`.
+  `127.0.0.1:<port>` (which defeats DNS rebinding) and, when present, a matching `Origin`. `localhost` is
+  refused: it can also name `[::1]`, where another program can hold the same port.
+- The page's Content-Security-Policy, `script-src 'self'; object-src 'none'; base-uri 'none'`, runs script from
+  the panel's own files only. The page escapes what devices send; if it ever missed something, that would not
+  run. The scripts set every event handler, as the policy ignores handlers in the markup.
 - The proxy reaches private and link-local IPv4 addresses only, with GET, HEAD, PUT, POST or DELETE. It never
   follows redirects and refuses `..` segments. It labels every answer as JSON or plain text, so a device cannot
   serve script into the panel.
+- The proxy and the app's own speaker calls read at most 8 MB of an answer, and stop a call whose answer has
+  not arrived in full within its timeout, so a device that keeps sending cannot hold a call or fill memory.
 - The network scan sweeps private and link-local ranges only, at most a /20 at a time.
-- Both listeners cap open connections, give a client 20 s to send each request, and bound header and body
-  sizes. The test-sound listener accepts no request bodies.
+- Both listeners cap open connections at 64, give a client 20 s to send each request, and bound header and body
+  sizes. Neither reads a client's next request while its last answer is still being sent, so a client that
+  sends requests without reading holds one answer until its 20 s run out. The test-sound listener accepts no
+  request bodies, and one address may hold 8 of its connections: a new one replaces an idle one of the same
+  address, or is refused.
 
 Updates: a build made by `scripts/release.sh` carries the URL of the update feed and an Ed25519 public key in
 its `Info.plist`. A build without them has updates turned off. An update archive is installed only if its

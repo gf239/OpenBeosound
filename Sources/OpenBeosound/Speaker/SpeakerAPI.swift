@@ -28,6 +28,103 @@ enum SpeakerAPI {
                         newRequest request: URLRequest) async -> URLRequest? { nil }
     }
 
+    /// The largest answer read from a device. A speaker answers each route with one JSON document, lists
+    /// such as the remote menu or a measured response included; this leaves them ample room and bounds
+    /// what a device can make the app hold. The panel listener takes request bodies of the same size.
+    static let maxAnswerBytes = 8 * 1024 * 1024
+
+    /// Sends `request` and reads the whole answer: at most `maxAnswerBytes`, all of it within `timeout`
+    /// of the start. The request's own timeout only limits how long a device may stay silent, so a
+    /// device that sends a byte now and then, or sends without end, would otherwise hold the call and
+    /// a growing buffer for good. Too large throws `URLError(.dataLengthExceedsMaximum)`, too slow
+    /// `URLError(.timedOut)` and a cancelled task `URLError(.cancelled)`. Follows no redirect.
+    static func fetch(_ request: URLRequest, timeout: TimeInterval,
+                      session: URLSession = SpeakerAPI.session) async throws -> (Data, URLResponse) {
+        let reader = AnswerReader(limit: maxAnswerBytes)
+        let task = session.dataTask(with: request)
+        task.delegate = reader
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                reader.start(task, within: timeout, continuation)
+            }
+        } onCancel: {
+            reader.cancel(task)
+        }
+    }
+
+    /// Collects one answer for `fetch`, and stops the transfer once it is too large or too late.
+    private final class AnswerReader: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+        private let limit: Int
+        private let lock = NSLock()
+        private var body = Data()
+        private var failure: URLError?
+        private var cancelled = false
+        private var continuation: CheckedContinuation<(Data, URLResponse), Error>?
+
+        init(limit: Int) { self.limit = limit }
+
+        func start(_ task: URLSessionDataTask, within timeout: TimeInterval,
+                   _ continuation: CheckedContinuation<(Data, URLResponse), Error>) {
+            // A call cancelled before this point ends here: its transfer may report the cancellation
+            // before anything waits for it, which would leave the call waiting for good.
+            let begin = lock.withLock { () -> Bool in
+                guard !cancelled else { return false }
+                self.continuation = continuation
+                return true
+            }
+            guard begin else {
+                // Worded as URLSession words its own, for the log.
+                continuation.resume(throwing: URLError(.cancelled, userInfo: [NSLocalizedDescriptionKey: "cancelled"]))
+                return
+            }
+            DispatchQueue.global().asyncAfter(deadline: .now() + timeout) { [weak self, weak task] in
+                self?.stop(task, .timedOut)
+            }
+            task.resume()
+        }
+
+        /// The caller's task was cancelled: the transfer ends, or never begins.
+        func cancel(_ task: URLSessionTask) {
+            lock.withLock { cancelled = true }
+            task.cancel()
+        }
+
+        /// The first reason wins; the transfer ends with it once the task reports back.
+        private func stop(_ task: URLSessionTask?, _ code: URLError.Code) {
+            let first = lock.withLock { () -> Bool in
+                guard failure == nil, continuation != nil else { return false }
+                failure = URLError(code)
+                return true
+            }
+            if first { task?.cancel() }
+        }
+
+        func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+            let tooLarge = lock.withLock { () -> Bool in
+                guard failure == nil else { return false }
+                body.append(data)
+                return body.count > limit
+            }
+            if tooLarge { stop(dataTask, .dataLengthExceedsMaximum) }
+        }
+
+        func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+            let (continuation, result) = lock.withLock { () -> (CheckedContinuation<(Data, URLResponse), Error>?, Result<(Data, URLResponse), Error>) in
+                let waiting = self.continuation
+                self.continuation = nil
+                if let failure { return (waiting, .failure(failure)) }
+                if let error { return (waiting, .failure(error)) }
+                guard let response = task.response else { return (waiting, .failure(URLError(.badServerResponse))) }
+                return (waiting, .success((body, response)))
+            }
+            continuation?.resume(with: result)
+        }
+
+        // As in the session's own delegate, so this holds whichever of the two delegates is asked.
+        func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                        newRequest request: URLRequest) async -> URLRequest? { nil }
+    }
+
     /// Accepts "a.b.c.d" and "a.b.c.d/proxy/<serial>", where a.b.c.d is a private or link-local IPv4
     /// address: the only places a speaker can be. The panel listener relays requests to these addresses,
     /// so it must never reach loopback, the internet, or a name that DNS could point anywhere. The Mac's
@@ -97,13 +194,15 @@ enum SpeakerAPI {
         }
         let data: Data, resp: URLResponse
         do {
-            (data, resp) = try await session.data(for: r)
+            (data, resp) = try await fetch(r, timeout: timeout)
         } catch let e as URLError {
             let msg: String
             switch e.code {
             case .timedOut:
                 let shown = timeout == timeout.rounded() ? String(Int(timeout)) : String(format: "%.1f", timeout)
                 msg = "no answer within \(shown) s"
+            case .dataLengthExceedsMaximum:
+                msg = "the answer is larger than \(maxAnswerBytes / 1_048_576) MB"
             case .notConnectedToInternet where Scanner.lanIP() != nil:
                 // A speaker is on the LAN, so "offline" here is macOS refusing local network access to
                 // this app — unless a speaker has already answered, in which case it is just that call.

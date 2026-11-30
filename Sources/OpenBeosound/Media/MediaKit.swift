@@ -19,10 +19,11 @@ enum MediaKit {
     static var speechAvailable: Bool { FileManager.default.isExecutableFile(atPath: sayPath) }
 
     /// Only a plain "<name>.wav" inside the media directory is servable; anything else is a path trick.
-    static func fileURL(_ name: String) -> URL? {
+    /// It is the only check between a request from any device on the network and the disk.
+    static func fileURL(_ name: String, in folder: URL = directory) -> URL? {
         guard name.hasSuffix(".wav"), !name.contains("/"), !name.contains(".."),
               name.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" || $0 == "." }) else { return nil }
-        let url = directory.appendingPathComponent(name)
+        let url = folder.appendingPathComponent(name)
         return FileManager.default.fileExists(atPath: url.path) ? url : nil
     }
 

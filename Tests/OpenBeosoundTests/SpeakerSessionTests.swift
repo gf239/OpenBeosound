@@ -3,8 +3,8 @@ import Testing
 @testable import OpenBeosound
 
 /// The session that SpeakerAPI and the proxy share follows no redirect: a device could otherwise send the
-/// request on to any address, public ones included.
-@Suite struct SpeakerSessionTests {
+/// request on to any address, public ones included. Serialised: both tests read what the stub recorded.
+@Suite(.serialized) struct SpeakerSessionTests {
     /// Stands in for the network and records every URL it is asked for. The speaker's address answers with
     /// a redirect to a public address; any other address answers 200.
     final class Stub: URLProtocol {
@@ -42,6 +42,20 @@ import Testing
         defer { session.invalidateAndCancel() }
         Stub.lock.withLock { Stub.requested = [] }
         let (_, response) = try await session.data(for: URLRequest(url: URL(string: "http://192.168.1.20/api/v1/state")!))
+        #expect((response as? HTTPURLResponse)?.statusCode == 302)
+        #expect(Stub.lock.withLock { Stub.requested } == ["http://192.168.1.20/api/v1/state"])
+    }
+
+    /// SpeakerAPI.fetch, which SpeakerAPI.send and the proxy read every answer with, follows none either, even
+    /// in a session without that delegate.
+    @Test func fetchFollowsNoRedirect() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [Stub.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        Stub.lock.withLock { Stub.requested = [] }
+        let (_, response) = try await SpeakerAPI.fetch(URLRequest(url: URL(string: "http://192.168.1.20/api/v1/state")!),
+                                                       timeout: 5, session: session)
         #expect((response as? HTTPURLResponse)?.statusCode == 302)
         #expect(Stub.lock.withLock { Stub.requested } == ["http://192.168.1.20/api/v1/state"])
     }

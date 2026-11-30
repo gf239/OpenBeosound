@@ -5,6 +5,32 @@ function same(a, b, tol){ if(typeof a==='number' && typeof b==='number') return 
 function fmtv(v){ if(typeof v==='boolean') return v? 'on' : 'off'; if(v===undefined) return 'nothing'; if(typeof v==='object' && v!==null) return Object.entries(v).map(([k,x]) => `${k}=${typeof x==='object'&&x!==null? j(x): x}`).join(', '); return String(v); }
 function fmt(k, v){ if(v===undefined||v===null) return '–'; return k==='volume'? String(v) : (v>0?'+':'')+v; }
 
+// The remote menu (GET remote, the Beoremote One list) as the groups a card draws: folders (MUSIC, LIST, TV) hold items, and only an item
+// with an action can be triggered (a folder → 400 “without any contentUri or sceneSettings”). Each group is a folder with the items in it
+// that are not folders themselves, or an item at the top. Every item gets one place: the first list that reaches it, or the top when it
+// has no parent. A list ends at an item that already has a place, and after 200 items. So items that share children or contain themselves
+// are drawn once, and the work grows with the size of the answer, whatever a device sends.
+function remoteMenu(items){
+  const byId = new Map(items && typeof items==='object'? Object.entries(items) : []);
+  const get = id => { const it = id? byId.get(String(id)) : undefined; return it && typeof it==='object'? it : undefined; };
+  const acts = it => (it.actionList||[]).length, label = (id, it) => it.label || id.slice(0,8);
+  const placed = new Set(), lists = new Map();
+  const kids = id => { let out = lists.get(id); if(out) return out; out = []; lists.set(id, out);
+    for(let c = get(id).firstChildMenuItemId; get(c) && !placed.has(String(c)) && out.length < 200; c = get(c).nextSiblingMenuItemId){ placed.add(String(c)); out.push(String(c)); }
+    return out; };
+  const groups = [];
+  const roots = [...byId.keys()].filter(id => get(id) && !get(id).parentMenuItemId).map(id => [id, String(get(id).label||'')]).sort((a,b) => a[1].localeCompare(b[1])).map(([id]) => id);
+  for(const root of roots){ if(placed.has(root)) continue; placed.add(root);
+    const todo = [root];   // a folder's subfolders are drawn after it, in their order; a stack rather than recursion, as a menu can nest without end
+    while(todo.length){ const id = todo.pop(), it = get(id), ch = kids(id); if(!ch.length && !acts(it)) continue;
+      const leaves = [];
+      if(ch.length){ if(acts(it)) leaves.push({ id, item: it, text: `open ${it.label}` }); for(const c of ch) if(!kids(c).length && acts(get(c))) leaves.push({ id: c, item: get(c), text: label(c, get(c)) }); }
+      else leaves.push({ id, item: it, text: label(id, it) });
+      if(leaves.length) groups.push({ id, label: label(id, it), folder: ch.length > 0, leaves });
+      for(let i = ch.length; i--; ) if(kids(ch[i]).length) todo.push(ch[i]); } }
+  return groups;
+}
+
 // one-word status from the state object
 function statusWord(st){
   if(!st) return ['UNKNOWN','dim'];
@@ -584,18 +610,15 @@ class Speaker {
       b.onclick = () => this.apply({ key:'scene', label:`scene ${cap}`, method:'POST', path:`scene/${encodeURIComponent(id)}/trigger`, expected: pp? `playing ${pTitle(pp)}` : undefined, verifyMs:[2000,5000,9000,15000], read: pp? () => this.readState(st => presetPlaying(st, pp)? `playing ${pTitle(pp)}` : nowText(st)) : undefined }); scBox.appendChild(b); }
     if(!scBox.childElementCount) scBox.textContent = 'none';
     const rk = $('[data-rk]', el); rk.innerHTML = (d['remote/keys']?.items||[]).filter(k => !k.startsWith('T/')).map(k => `<option>${esc(k)}</option>`).join('');
-    // remote menu = the Beoremote One list: folders (MUSIC, LIST, TV) hold items; only an item with an action can be triggered (a folder → 400 “without any contentUri or sceneSettings”)
-    const rm = $('.rmenu', el); rm.innerHTML = ''; const items = d.remote||{};
-    const kids = id => { const out = []; let c = items[id]?.firstChildMenuItemId, guard = 0; while(c && items[c] && guard++ < 200){ out.push(c); c = items[c].nextSiblingMenuItemId; } return out; };
-    const leaf = (id, it, text) => { const b = document.createElement('button'); b.className = 'sm ghost'; b.textContent = text || it.label || id.slice(0,8); const act = (it.actionList||[])[0], src = it.content?.source?.value || act?.source?.value;
+    const rm = $('.rmenu', el); rm.innerHTML = '';
+    const leaf = (id, it, text) => { const b = document.createElement('button'); b.className = 'sm ghost'; b.textContent = text; const act = (it.actionList||[])[0], src = it.content?.source?.value || act?.source?.value;
       b.disabled = !!it.disabled || it.available===false; b.dataset.tip = it.available===false? `${it.label}: not available on this speaker (no account, or the source is not enabled)` : `${act?.type||'action'} ${it.content?.contentUri||src||''}`;
       b.onclick = () => this.apply({ key:'rmenu', label:`menu ${it.label||''}`, method:'POST', path:`remote/${encodeURIComponent(id)}/trigger`, expected: src||undefined, verifyMs:[1500,4000,8000,14000], read: src? () => this.readState(x => x.source?.id) : undefined }); return b; };
-    const shown = new Set(); const render = id => { if(shown.has(id)) return; shown.add(id); const it = items[id], ch = kids(id), acts = (it.actionList||[]).length; if(!ch.length && !acts) return;   // each item once: items can share children or contain themselves
-      const g = document.createElement('div'); g.className = 'rmgrp'; const l = document.createElement('span'); l.className = 'rml'; l.textContent = it.label || id.slice(0,8); g.appendChild(l);
-      if(ch.length){ l.dataset.tip = 'menu folder — not triggerable by itself; use the items'; if(acts) g.appendChild(leaf(id, it, `open ${it.label}`)); for(const c of ch) if(!kids(c).length && (items[c].actionList||[]).length) g.appendChild(leaf(c, items[c])); }
-      else g.appendChild(leaf(id, it));
-      if(g.querySelector('button')) rm.appendChild(g); for(const c of ch) if(kids(c).length) render(c); };
-    for(const r of Object.keys(items).filter(id => !items[id].parentMenuItemId).sort((a,b) => (items[a].label||'').localeCompare(items[b].label||''))) render(r);
+    for(const grp of remoteMenu(d.remote)){
+      const g = document.createElement('div'); g.className = 'rmgrp'; const l = document.createElement('span'); l.className = 'rml'; l.textContent = grp.label; g.appendChild(l);
+      if(grp.folder) l.dataset.tip = 'menu folder — not triggerable by itself; use the items';
+      for(const f of grp.leaves) g.appendChild(leaf(f.id, f.item, f.text));
+      rm.appendChild(g); }
     if(!rm.childElementCount) rm.textContent = 'no triggerable items';
     $('[data-v="remotes"]', el).textContent = (d['setup/remotes']?.items||[]).map(r => `${r.name} (${r.batteryLevel??'?'}%)`).join(', ') || 'none';
     $('[data-v="btdev"]', el).textContent = (d['setup/bluetooth/devices']?.items||[]).map(b => `${b.name}${b.connected?' ●':''}`).join(', ') || 'none';

@@ -16,7 +16,7 @@ import Testing
     @Test func acceptsThePanelItself() {
         let a = auth()
         #expect(a.isAuthorized(request(headers: ["host": "127.0.0.1:51234", "cookie": "obs_session=s3cret"])))
-        #expect(a.isAuthorized(request(headers: ["host": "localhost:51234", "origin": "http://localhost:51234",
+        #expect(a.isAuthorized(request(headers: ["host": "127.0.0.1:51234", "origin": "http://127.0.0.1:51234",
                                                  "cookie": "other=1; obs_session=s3cret"])))
     }
 
@@ -30,6 +30,11 @@ import Testing
         // The cookie would never be sent cross-site, but even with it a foreign Host is refused.
         let a = auth()
         #expect(!a.isAuthorized(request(headers: ["host": "evil.example:51234", "cookie": "obs_session=s3cret"])))
+        // The app opens the panel at 127.0.0.1 only. "localhost" can also name [::1], where another program can hold the same port.
+        #expect(!a.isAuthorized(request(headers: ["host": "localhost:51234", "cookie": "obs_session=s3cret"])))
+        #expect(!a.isAuthorized(request(headers: ["host": "127.0.0.1:51234", "origin": "http://localhost:51234",
+                                                  "cookie": "obs_session=s3cret"])))
+        #expect(!a.isAuthorized(request(headers: ["host": "[::1]:51234", "cookie": "obs_session=s3cret"])))
     }
 
     @Test func refusesCrossOriginRequests() {

@@ -2,7 +2,9 @@
 'use strict';
 
 $('#pairbtn').onclick = () => openWizard();
-$('#wiz').addEventListener('click', e => { if(e.target===$('#wiz')) wizClose(); }); $('#wizclose').onclick = wizClose;
+// The backdrop and every button marked data-wiz-close (Cancel, Close, Done) close the wizard. The page runs under a
+// Content-Security-Policy that ignores handlers written into the markup, so they are set here.
+$('#wiz').addEventListener('click', e => { if(e.target===$('#wiz') || e.target.closest('[data-wiz-close]')) wizClose(); }); $('#wizclose').onclick = wizClose;
 winInit();
 store.get().forEach(b => addSpeaker(b));
 // What the app reports about itself. Read again every 5 s: the test-sound address, the clips, the test volume and the

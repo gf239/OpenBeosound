@@ -12,8 +12,12 @@ or control of a server) and the steps to reproduce.
 In scope, for example:
 
 - Reaching the panel listener from a web page or another device.
+- Running script in the full panel, for example with text that a device on the network sends.
 - Making the panel listener's proxy reach an address outside the private and link-local IPv4 ranges, or a path
   that is not a speaker's `/api/v1/…`.
+- Making the app hold more than its limits: 64 connections on each listener, 8 for one address on the
+  test-sound listener, one unsent answer per connection and 8 MB of a device's answer, which must arrive within
+  the timeout of its request.
 - Reading files through the panel listener or the test-sound listener.
 - Installing an update that is not signed with the release key.
 - Making the uninstaller remove anything outside the app's own files.

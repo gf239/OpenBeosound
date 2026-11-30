@@ -1,7 +1,7 @@
 #!/bin/bash
 # Runs the unit tests (Swift Testing), then loads the full panel's scripts in page order to catch syntax
 # errors and names used before the script that declares them has loaded, and checks what a few of their
-# functions compute (scripts/check-web.js).
+# functions compute (scripts/check-web.js). Last, checks that the panel's markup holds no inline script.
 #
 #   scripts/test.sh                                all tests, then the panel checks
 #   scripts/test.sh --filter SpeakerAddressTests   arguments go to swift test; the panel checks still run
@@ -29,3 +29,14 @@ elif command -v node >/dev/null 2>&1; then
 else
   echo "warning: neither jsc nor node found; web/js not checked" >&2
 fi
+
+# The page's Content-Security-Policy (PanelBridge.contentSecurityPolicy) runs only the panel's own script files:
+# an event handler written into the markup, a <script> without src or a javascript: address would never run.
+inline="$(grep -nE '<[a-zA-Z][^<>]*[[:space:]]on[a-z]+[[:space:]]*=|javascript:' web/index.html web/js/*.js || true
+          grep -noE '<script[^>]*>' web/index.html | grep -v 'src=' || true)"
+if [ -n "$inline" ]; then
+  echo "$inline" >&2
+  echo "error: script in the full panel's markup does not run under its Content-Security-Policy; set handlers from a script" >&2
+  exit 1
+fi
+echo "web: no inline script in the markup"

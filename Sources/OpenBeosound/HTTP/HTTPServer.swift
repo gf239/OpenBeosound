@@ -36,8 +36,16 @@ final class HTTPServer: @unchecked Sendable {
     /// Open connections allowed at once. The panel needs a handful; anything past this is refused,
     /// so a client on the network cannot exhaust the app's file descriptors.
     static let maxConnections = 64
+    /// Open connections one address may hold at once on the listener the network reaches, so that one
+    /// device cannot take every slot and stop the speakers' downloads. The panel listener has no such
+    /// limit: all of its clients are this Mac.
+    static let maxConnectionsPerClient = 8
     /// Largest request body accepted. The LAN listener serves only GET and HEAD for test sounds, so it takes none.
     let maxBodyBytes: Int
+    /// `maxConnectionsPerClient` on the LAN listener, nil on the panel listener.
+    let connectionsPerClient: Int?
+    /// How long a client gets to send each complete request (see HTTPConnection).
+    let requestDeadline: TimeInterval
 
     /// Called after every completed response, with the status that was sent.
     var onRequest: ((HTTPRequest, Int) -> Void)?
@@ -45,11 +53,30 @@ final class HTTPServer: @unchecked Sendable {
     /// sleep and wake.
     var onFailure: ((String) -> Void)?
 
-    init(port: UInt16, loopbackOnly: Bool, handler: HTTPHandling) {
+    /// `connectionsPerClient` nil gives the listener's own limit (`maxConnectionsPerClient` on the LAN
+    /// listener, none on the panel listener). Tests set it, and a shorter `requestDeadline`.
+    init(port: UInt16, loopbackOnly: Bool, handler: HTTPHandling,
+         connectionsPerClient: Int? = nil, requestDeadline: TimeInterval = 20) {
         self.requestedPort = port
         self.loopbackOnly = loopbackOnly
         self.handler = handler
         self.maxBodyBytes = loopbackOnly ? 8 * 1024 * 1024 : 0
+        self.connectionsPerClient = connectionsPerClient ?? (loopbackOnly ? nil : Self.maxConnectionsPerClient)
+        self.requestDeadline = requestDeadline
+    }
+
+    /// TCP without delay, and on the panel listener bound to 127.0.0.1: the only thing that keeps the
+    /// listener that controls every speaker off the network.
+    static func parameters(port: UInt16, loopbackOnly: Bool) -> NWParameters {
+        let params = NWParameters.tcp
+        params.allowLocalEndpointReuse = true
+        if let tcp = params.defaultProtocolStack.transportProtocol as? NWProtocolTCP.Options {
+            tcp.noDelay = true
+        }
+        if loopbackOnly {
+            params.requiredLocalEndpoint = NWEndpoint.hostPort(host: .ipv4(.loopback), port: NWEndpoint.Port(rawValue: port) ?? .any)
+        }
+        return params
     }
 
     /// Binds and starts listening; returns the port actually bound, which matters when 0 was asked for.
@@ -57,15 +84,8 @@ final class HTTPServer: @unchecked Sendable {
     /// a network stack still coming up at login can take seconds, hence the 5 s limit.
     @discardableResult
     func start() async throws -> UInt16 {
-        let params = NWParameters.tcp
-        params.allowLocalEndpointReuse = true
-        if let tcp = params.defaultProtocolStack.transportProtocol as? NWProtocolTCP.Options {
-            tcp.noDelay = true
-        }
+        let params = Self.parameters(port: requestedPort, loopbackOnly: loopbackOnly)
         let port = NWEndpoint.Port(rawValue: requestedPort) ?? .any
-        if loopbackOnly {
-            params.requiredLocalEndpoint = NWEndpoint.hostPort(host: .ipv4(.loopback), port: port)
-        }
 
         let created: NWListener
         do {
@@ -91,11 +111,8 @@ final class HTTPServer: @unchecked Sendable {
             created.newConnectionHandler = { [weak self] nw in
                 guard let self else { nw.cancel(); return }
                 let c = HTTPConnection(connection: nw, server: self, queue: self.queue)
-                let admitted = self.lock.withLock { () -> Bool in
-                    guard self.live.count < Self.maxConnections else { return false }
-                    self.live[ObjectIdentifier(c)] = c
-                    return true
-                }
+                let (admitted, evicted) = self.admit(c)
+                evicted?.cancel()
                 guard admitted else { nw.cancel(); return }
                 c.start()
             }
@@ -129,5 +146,25 @@ final class HTTPServer: @unchecked Sendable {
 
     func remove(_ c: HTTPConnection) {
         lock.withLock { _ = live.removeValue(forKey: ObjectIdentifier(c)) }
+    }
+
+    /// Whether a new connection may stay, and which connection to close for it. A client at its own
+    /// limit gets room by losing one of its idle connections, as a client that keeps connections
+    /// alive after each download would otherwise lock itself out; with none idle, the new one is refused.
+    private func admit(_ c: HTTPConnection) -> (Bool, HTTPConnection?) {
+        lock.withLock {
+            guard live.count < Self.maxConnections else { return (false, nil) }
+            var evicted: HTTPConnection?
+            if let cap = connectionsPerClient {
+                let same = live.values.filter { $0.remote == c.remote }
+                if same.count >= cap {
+                    guard let idle = same.first(where: { $0.isIdle }) else { return (false, nil) }
+                    live.removeValue(forKey: ObjectIdentifier(idle))
+                    evicted = idle
+                }
+            }
+            live[ObjectIdentifier(c)] = c
+            return (true, evicted)
+        }
     }
 }
