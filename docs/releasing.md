@@ -12,28 +12,68 @@ The command prints the public key; the release script derives it from the privat
 needs to be copied by hand. Keep `release.key` out of the repository and back it up. Without it, installed
 copies cannot be updated any more.
 
+## Once: private vulnerability reporting
+
+When the repository is public, turn on **Private vulnerability reporting** under
+**Settings › Advanced Security**. `SECURITY.md` links to its report form. Then open that link from a second
+GitHub account and check that it shows the form.
+
 ## Each release
 
-1. Set the new version in `VERSION` and describe it in `CHANGELOG.md` under `## <version> — <date>`, with
-   `### Features` and `### Fixes`.
-2. If the interface changed, redraw the README's pictures with `scripts/ui-check.sh --pictures` (it needs
-   speakers on the network and only reads from them) and look at each one.
-3. Commit, and tag the commit `v<version>`.
+1. Set the new version in `VERSION`. In `CHANGELOG.md`, change the version's heading from
+   `## <version> — unreleased` to `## <version> — <date>`, with today's date in UTC as `YYYY-MM-DD`. The
+   entries sit under `### Features` or `### Fixes`, one line of plain text each, because the app shows them as
+   written. Commit.
+2. If the UI changed, redraw the README's pictures with `scripts/ui-check.sh --pictures`. It needs speakers on
+   the network and only reads from them. Run it on the committed tree: uncommitted changes add a `+` to the
+   build stamp the pictures show. Look at each picture and commit them. Then upload
+   `docs/images/social-preview.png` under the repository's **Settings › General › Social preview**.
+3. Tag the last commit: `git tag v<version>`.
 4. Build:
 
    ```bash
    RELEASE_KEY=~/.openbeosound/release.key scripts/release.sh
    ```
 
-   This builds the app with the update feed and public key built in, zips it, signs the zip and writes
-   `appcast.json` into `.build/dist/`, which it empties first. The feed defaults to
-   `https://github.com/<owner>/<repo>/releases/latest/download/appcast.json`, taken from the `origin` remote.
-5. Create the GitHub release for the tag and attach both files from `.build/dist/`.
+   The script stops unless the Mac has Apple silicon, the working tree is clean and `HEAD` is tagged
+   `v<version>`. It also stops when the version's section in `CHANGELOG.md` has no entries or its heading still
+   says `unreleased`. Then it runs `scripts/test.sh` and builds the app with the URL of the update feed and the
+   public key built in. The binary is stripped of its debug map, which names source and object paths on the
+   build Mac. Last, the script zips the app and signs the zip. It puts the zip and `appcast.json` into
+   `.build/dist/`, which it empties first. The release notes in `appcast.json` are the version's section of
+   `CHANGELOG.md`.
+
+   The update feed is `https://github.com/<owner>/<repo>/releases/latest/download/appcast.json`, with
+   `<owner>/<repo>` taken from the `origin` remote; `UPDATE_FEED` overrides it. The script prints the feed. For
+   this repository it is `https://github.com/gf239/OpenBeosound/releases/latest/download/appcast.json`.
+
+   The build number is the commit count of `HEAD`. Installed copies take an update only when its build number
+   is higher than their own. Build from a full clone of `main`, and do not rewrite its history once a release
+   is out.
+5. Push `main` and the tag: `git push origin main v<version>`. Then create the GitHub release for the tag.
+   - Title: `OpenBeosound <version>`.
+   - Description: the line below, then the version's section of `CHANGELOG.md`.
+     ```markdown
+     Download `OpenBeosound-<version>.zip` and follow [Install](https://github.com/gf239/OpenBeosound/#install). `appcast.json` is for the app's updater.
+     ```
+   - Files: `OpenBeosound-<version>.zip` and `appcast.json` from `.build/dist/`.
+   - Publish it as the latest release, not as a draft or a pre-release. The README's **Download** link and the
+     update feed use `releases/latest`, which skips drafts and pre-releases.
+6. Add `## <next version> — unreleased` above the released version in `CHANGELOG.md`, then commit and push.
+   Pull requests add their lines under it.
+7. Update a copy of the previous release from **Settings › Updates** and check that it still reaches the
+   speakers (see [Code signing](#code-signing)).
 
 ## Code signing
 
-By default the app is signed ad hoc, so macOS asks the user to allow it on first launch. With an Apple
-Developer ID, set `SIGN_IDENTITY="Developer ID Application: …"`, then notarize the zip with
+By default the app is signed ad hoc and is not notarised, so macOS blocks the first launch until the user
+clicks **Open Anyway** in **System Settings › Privacy & Security**. macOS ties the Local Network permission to
+the code signature
+([Apple's TN3179](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy)),
+and an ad hoc signature is different for every build.
+
+With an Apple Developer ID, set `SIGN_IDENTITY="Developer ID Application: …"`, then notarise the zip with
 `xcrun notarytool submit … --wait` before uploading. Do not staple: a zip cannot carry a ticket, and stapling
 the app inside would change the archive after `release.sh` signed it for the updater. macOS fetches the ticket
-online at first launch.
+online at first launch. A Developer ID signature carries the certificate holder's name and team ID;
+`codesign -dvv` shows them on every copy.
