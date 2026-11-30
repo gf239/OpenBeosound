@@ -14,17 +14,24 @@ const testVol = () => Number.isInteger(INFO.test_volume)? Math.min(100, Math.max
 const told = v => { const s = String(v ?? '').trim(); return /^not provided$/i.test(s)? '' : s; };
 // A canvas or a generated SVG keeps the colours of the appearance it was drawn in. Whoever caches such a drawing keys it by this.
 const darkScheme = () => matchMedia('(prefers-color-scheme: dark)').matches;
-const utc = (d=new Date()) => TIME_UTC? d.toISOString().replace('T',' ').slice(0,19)+' UTC' : d.toLocaleString();
+// "Reduce motion" in the system settings: windows jump into view instead of gliding there.
+const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const dateTime = (d=new Date()) => TIME_UTC? d.toISOString().replace('T',' ').slice(0,19)+' UTC' : d.toLocaleString();
 const hms = (d=new Date()) => TIME_UTC? d.toISOString().slice(11,19)+' UTC' : d.toLocaleTimeString();
-const tickClock = () => { $('#clock').textContent = 'now ' + utc(); }; setInterval(tickClock, 1000); tickClock();
+const tickClock = () => { $('#clock').textContent = 'now ' + dateTime(); }; setInterval(tickClock, 1000); tickClock();
 const logEl = $('#log'); let logN = 0, logE = 0, logW = 0, logNew = 0;   // counters for the Log window bar; logNew = errors logged while the window was not open
 function logSum(){ const parts = [`${logN} line${logN===1?'':'s'}`]; if(logE) parts.push(`${logE} error${logE===1?'':'s'}`); if(logW) parts.push(`${logW} warning${logW===1?'':'s'}`); if(logNew) parts.push(`+${logNew} new`);
   const b = $('[data-f="log.sum"]'); if(b){ b.textContent = parts.join(' · '); b.className = 'badge ' + (logE? 'err' : 'dim'); }
   const l = $('[data-f="log.last"]'); if(l) l.textContent = logEl.firstElementChild? logEl.firstElementChild.textContent : ''; }
 function logSeen(){ logNew = 0; logSum(); }
-function log(msg, cls=''){ if(cls==='ws' && !$('#logws').checked) return; const l = document.createElement('div'); if(cls && cls!=='ws') l.className = cls; l.textContent = utc()+'  '+msg; logEl.prepend(l); while(logEl.childElementCount>600) logEl.lastChild.remove();
+function log(msg, cls=''){ if(cls==='ws' && !$('#logws').checked) return; const l = document.createElement('div'); if(cls && cls!=='ws') l.className = cls; l.textContent = dateTime()+'  '+msg; logEl.prepend(l); while(logEl.childElementCount>600) logEl.lastChild.remove();
   logN = logEl.childElementCount; if(cls==='e') logE++; if(cls==='w') logW++; if(cls==='e' && $('#w-log').dataset.state!=='open') logNew++; logSum(); }
 $('#clearlog').onclick = () => { logEl.innerHTML = ''; logN = logE = logW = logNew = 0; logSum(); };
+// Outcomes for screen readers: the hidden status line #live (role=status) is read out. What arrives within 150 ms is written at once,
+// one line per message, so writes to several speakers are all heard; the line is emptied first, so the same message is read again.
+let liveQ = [], liveT = 0;
+function announce(text){ liveQ.push(text); if(liveT) return; $('#live').textContent = '';
+  liveT = setTimeout(() => { liveT = 0; $('#live').replaceChildren(...liveQ.splice(0).map(t => Object.assign(document.createElement('div'), { textContent: t }))); }, 150); }
 // ---- own tooltip layer: native title tooltips do not render in embedded browser panes
 (() => {
   const tip = $('#tip'); let cur = null, timer = null;
@@ -57,7 +64,7 @@ const phyRate = v => v==null? '–' : `${+(v / 10).toFixed(1)} Mbit/s`;
 
 // base = "192.168.1.20" or "192.168.1.20/proxy/12345678" (a paired secondary is reachable only through its primary)
 const INFLIGHT = new Set();           // every request in progress; Reset aborts them all
-let RESET_GEN = 0;                    // bumped by every Reset UI; a multi-step action captures it at the start and stops when it changed
+let RESET_GEN = 0;                    // bumped by every Reset; a multi-step action captures it at the start and stops when it changed
 const DEFAULT_TIMEOUT = 15000;
 async function api(base, method, path, body, timeoutMs = DEFAULT_TIMEOUT){
   const ctl = new AbortController(); INFLIGHT.add(ctl); const t0 = Date.now();
@@ -78,9 +85,9 @@ function resetAll(){
   RESET_GEN++;
   const n = INFLIGHT.size; for(const c of [...INFLIGHT]) c.abort('reset'); INFLIGHT.clear();
   const clearBadges = root => $$('.st', root).forEach(b => { b.className = 'st'; b.textContent = ''; delete b.dataset.tip; delete b.dataset.since; });
-  for(const sp of speakers.values()){ clearBadges(sp.el); sp.clean('[data-dirty]'); sp.lastChange(`reset ${hms()} — ${n} request(s) cancelled`); sp.dropWs(); sp.online = null; sp.loaded = false; sp.check(); }
+  for(const sp of speakers.values()){ clearBadges(sp.el); sp.clean('[data-dirty]'); sp.lastChange(`reset ${hms()} — ${n} request${n===1?'':'s'} cancelled`); sp.dropWs(); sp.online = null; sp.loaded = false; sp.check(); }
   clearBadges($('#w-pair')); $$('#w-pair [data-dirty]').forEach(i => i.removeAttribute('data-dirty')); scheduleAlign();
-  wiz.abort = true; log(`RESET: cancelled ${n} in-flight request(s), reloading all speakers`, 'w');
+  wiz.abort = true; log(`RESET: cancelled ${n} request${n===1?'':'s'} in flight, reloading all speakers`, 'w');
 }
 
 // Tooltips only where the meaning is not obvious
@@ -88,7 +95,7 @@ const TIP = {
   directivity: 'Beam width. Narrow = focused sweet spot, wide = fills the room.',
   loudness: 'Loudness compensation: boosts bass and treble at low volume.',
   fadein: 'Ramp the volume up gently when playback starts.',
-  beosonic: 'B&O Beosonic tone wheel: x = warm ↔ bright, y = relaxed ↔ energetic, both −1…+1. Drag the dot or type values.',
+  beosonic: 'Beosonic tone wheel: x = warm ↔ bright, y = relaxed ↔ energetic, both −1…+1. Drag the dot or type values.',
   ambience: 'Spaciousness processing amount. Range not documented — use small steps.',
   balance: 'Left/right balance. Negative = left, positive = right.',
   fader: 'Front/rear fader for multichannel setups.',
@@ -96,22 +103,22 @@ const TIP = {
   beamforming: 'Advanced beamforming, marketed as “stage width”.',
   rc: 'Active Room Compensation: the speaker plays test sweeps, measures the room with its microphone and corrects its response.',
   role: 'Which setup the mode applies to: standalone (single speaker), multichannel (stereo/surround member), all.',
-  plpreset: 'Powerlink preset number: how a primary speaker tells its secondary which directivity to use (1 Optimal, 2 Social, 3 Speech).',
-  speakerlink: 'Speakerlink = the Mozart stereo/surround link: one primary, one or more secondaries, each with a channel.',
+  plpreset: 'Powerlink preset number: how a primary tells its secondary which listening mode to activate (1 Optimal, 2 Social, 3 Speech).',
+  speakerlink: 'SpeakerLink = the Mozart stereo/surround link: one primary, one or more secondaries, each with a channel.',
   transport: 'Beolink audio transport: auto, v1 (legacy) or v2.',
   ptp: 'Precision Time Protocol mode that keeps multiroom speakers in sync. LeaderElection = automatic clock master.',
   joinpaused: 'Let other speakers join this one while it is paused.',
   retrans: 'Re-send lost multiroom packets: more robust on Wi-Fi, slightly more latency.',
   latency: 'Multiroom buffering for wired and wireless peers. Larger = more robust, more delay.',
   proximity: 'Proximity sensor: the touch controls light up when a hand approaches.',
-  powerlink: 'Powerlink = wired B&O speaker link (RJ45). Enabled: the speaker follows a TV/amplifier over that cable; channel = which channel it plays; latency = extra delay for that input.',
+  powerlink: 'Powerlink = wired Bang & Olufsen speaker link (RJ45). Enabled = the speaker follows a TV/amplifier over that cable. Channel = which channel it plays. Latency = extra delay for that input.',
   reboot: 'Restart the speaker software; playback stops for about a minute.',
   standby: 'Network standby: off, but still listening on the network.',
-  status: 'One-word state, re-checked every 5 s: PLAYING, MUTED, PAUSED, IDLE, STANDBY, BOOTING, UPDATING, CALIBRATING, DIAGNOSING, SHUTDOWN, ERROR, OFFLINE; “checking…” until the first answer.',
-  exp: 'Undocumented route, verified on this speaker model — see docs/mozart-api.md.',
-  bt: 'Bluetooth sink (A2DP). Status = whether a device is connected and streaming; Forget removes a device from the speaker’s pairing list (DELETE setup/bluetooth/devices/<address>); pairing mode can only be started on the speaker itself.',
-  rcmode: 'Room compensation per listening mode: “correction on” stores roomCompensation = [@internal] in the mode, “bypass” stores [] — the speaker then plays that mode uncorrected. The mode is re-activated after the write; the stored value is read back (the speaker reports no other applied-state for it).',
-  overlay: 'An overlay is a short clip the speaker downloads and plays over whatever is on (the music ducks, then resumes). Speech is rendered on this Mac with the built-in synthesiser and served by the app’s test-sound listener — nothing goes to the cloud. “fetched by speaker” = the speaker really downloaded the clip.',
+  status: 'One-word state, re-checked every 5 s: PLAYING, MUTED, PAUSED, IDLE, STANDBY, BOOTING, UPDATING, CALIBRATING, DIAGNOSING, SHUTDOWN, ERROR, OFFLINE; CHECKING until the first answer.',
+  exp: 'Undocumented route, verified on Beolab 8. See docs/mozart-api.md at https://github.com/gf239/OpenBeosound/.',
+  bt: 'Bluetooth sink (A2DP). Status = whether a device is connected and streaming. Forget removes a device from the speaker’s pairing list. Pairing mode can only be started on the speaker itself.',
+  rcmode: 'Room compensation per listening mode: “correction on” stores the speaker’s own correction in the mode, “bypass” stores none — the speaker then plays that mode uncorrected. The mode is activated again after the write and the stored value is read back.',
+  overlay: 'An overlay is a short clip the speaker fetches and plays over whatever is on (the music ducks, then resumes). Speech is rendered on this Mac with the built-in synthesiser and served by the app’s test-sound listener — nothing goes to the cloud. “fetched by speaker” = the app saw the speaker fetch the clip.',
 };
 
 // friendlier source names on scene chips (the speaker's own playback/sources names fill the gaps, then camelCase → words)

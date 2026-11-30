@@ -10,7 +10,7 @@ store.get().forEach(b => addSpeaker(b));
 function loadInfo(first){
   return fetch('/info').then(r => r.json()).then(i => { const was = INFO.media_base; INFO = i; TIME_UTC = !!i.utc; tickClock();
     for(const sp of speakers.values()) fillMediaSelects(sp.el);
-    if(first || (i.media_base||null)!==(was||null)) log(`${first? `app build ${i.build}; ` : ''}test sounds ${i.media_base? 'served from '+i.media_base : 'unavailable: the test-sound listener is off'}`, i.media_base? '' : 'w');
+    if(first || (i.media_base||null)!==(was||null)) log(`${first? `app build ${i.build}; ` : ''}test sounds ${i.media_base? 'served from '+i.media_base : 'unavailable: check the port and the LAN address in the app’s Settings › Sound tests'}`, i.media_base? '' : 'w');
     return i; }).catch(() => null);
 }
 loadInfo(true).then(i => { if(!i) return;

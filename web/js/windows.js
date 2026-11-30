@@ -21,6 +21,8 @@ const WIN_DEFAULT = { setup: () => store.get().length? 'min' : 'open', scan: () 
 const winDefault = id => (WIN_DEFAULT[id] || (() => 'open'))();
 const winEl = id => document.querySelector(`.win[data-win="${CSS.escape(id)}"]`);
 function winAria(el, open){ const v = String(!!open); el.querySelector('.wb[data-w="min"]')?.setAttribute('aria-expanded', v); el.querySelector('.win-title')?.setAttribute('aria-expanded', v); }   // the title button and the chevron both announce the state
+// A button that shows a choice or a switch as class on (segment, tab, chip, Mute) tells screen readers the same with aria-pressed.
+function setPressed(b, on){ b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }
 function setWin(id, s, { user=true, reveal=false } = {}){
   const el = winEl(id); if(!el) return;
   const cur = UI.get(id); if(!user && cur.s && !cur.auto) return;          // a user choice always wins over an automatic one
@@ -28,11 +30,11 @@ function setWin(id, s, { user=true, reveal=false } = {}){
   UI.set(id, { s, auto: !user }); dockRender();
   if(s==='open' && id==='log') logSeen();
   if(s==='open' && id==='pair'){ pair.forceSparks = true; pair.eventsDirty = true; }
-  if(reveal){ el.classList.remove('reveal'); void el.offsetWidth; el.classList.add('reveal'); el.scrollIntoView({ block:'start', behavior:'smooth' }); el.querySelector('.wb[data-w="min"]')?.focus({ preventScroll:true }); }
+  if(reveal){ el.classList.remove('reveal'); void el.offsetWidth; el.classList.add('reveal'); el.scrollIntoView({ block:'start', behavior: reducedMotion()? 'auto' : 'smooth' }); el.querySelector('.wb[data-w="min"]')?.focus({ preventScroll:true }); }
 }
 function toggleDetails(on){ const w = $('#w-pair'); const v = on ?? (w.dataset.details!=='1'); if(v && w.dataset.state==='min') setWin('pair', 'open');   // Details on a minimised window: expand first, then unfold
   w.dataset.details = v? '1':'0'; $('[data-w="details"]', w).setAttribute('aria-expanded', String(v)); UI.set('pair', { d:v });
-  if(v){ pair.forceSparks = true; pair.eventsDirty = true; $('#pp-details')?.scrollIntoView({ block:'nearest', behavior:'smooth' }); } }
+  if(v){ pair.forceSparks = true; pair.eventsDirty = true; $('#pp-details')?.scrollIntoView({ block:'nearest', behavior: reducedMotion()? 'auto' : 'smooth' }); } }
 document.addEventListener('click', e => {
   const wb = e.target.closest('.win .wb[data-w]');
   if(wb){ const w = wb.closest('.win'), id = w.dataset.win;
@@ -57,7 +59,7 @@ function winStatus(w){ const id = w.dataset.win;
 function dockRender(){
   const wins = $$('.win[data-win]').filter(w => w.dataset.state==='closed' && !w.classList.contains('twin') && w.dataset.present!=='0');
   const dock = $('#dock'); dock.hidden = !wins.length; $('#dockall').hidden = wins.length < 2; if(!wins.length){ $('#dockchips').innerHTML = ''; return; }
-  $('#dockchips').innerHTML = wins.map(w => `<button class="dchip" data-dock="${esc(w.dataset.win)}" title="Show this window again"><span class="dc-t">${esc(winTitle(w))}</span><span class="dc-s"></span></button>`).join(''); dockTick();
+  $('#dockchips').innerHTML = wins.map(w => `<button class="dchip" data-dock="${esc(w.dataset.win)}" title="Show this window again."><span class="dc-t">${esc(winTitle(w))}</span><span class="dc-s"></span></button>`).join(''); dockTick();
 }
 function dockTick(){ for(const c of $$('#dock .dchip')){ const w = winEl(c.dataset.dock); if(!w) continue; const [t, cls] = winStatus(w); const s = $('.dc-s', c); if(s.textContent!==t) s.textContent = t; const cn = 'dc-s ' + cls; if(s.className!==cn) s.className = cn; } }
 setInterval(dockTick, 2000);
@@ -75,7 +77,7 @@ function layoutAction(a){
 }
 let lastScanAt = null;
 function updateSetupSum(){ const el = $('[data-f="setup.sum"]'); if(!el) return; const online = [...speakers.values()].filter(s => s.online).length;
-  const t = `${store.get().length} saved · ${online} online · link ${$('#linked').checked? 'ON' : 'off'} · last scan ${lastScanAt || '—'}`; if(el.textContent!==t) el.textContent = t; }
+  const t = `${store.get().length} saved · ${online} online · mirror changes ${$('#linked').checked? 'ON' : 'off'} · last scan ${lastScanAt || '–'}`; if(el.textContent!==t) el.textContent = t; }
 function winInit(){
   for(const id of ['setup','pair','log']){ const w = winEl(id); w.dataset.state = UI.get(id).s || winDefault(id); winAria(w, w.dataset.state==='open'); }
   if(!store.get().length){ $('#w-setup').dataset.state = 'open'; winAria($('#w-setup'), true); $('#setuphint').hidden = false; }   // session only, not persisted
@@ -90,12 +92,12 @@ function winInit(){
   updateSetupSum(); logSum(); dockRender();
   const anim = () => document.body.classList.remove('noanim'); requestAnimationFrame(() => requestAnimationFrame(anim)); setTimeout(anim, 600);   // timeout: rAF does not run in a hidden tab
 }
-const L = (text, tip, extra='') => `<label${tip?` title="${esc(tip)}"`:''}${extra}>${text}</label>`;
+const L = (text, tip) => `<label${tip?` title="${esc(tip)}"`:''}>${text}</label>`;
+// badge text: "applied HH:MM:SS UTC" keeps its first word in a span (.stw) that the narrow-card container query hides — the ✓ glyph already says it; everything else is plain text
+function stText(b, text){ const m = /^(applied) (.+)$/.exec(text); b.textContent = ''; if(!m){ b.textContent = text; return; } const w = document.createElement('span'); w.className = 'stw'; w.textContent = m[1] + ' '; const t = document.createElement('span'); t.append(w, m[2]); b.append(t); }
 // ---- aligned control column. In a labelled .row (label or labelled group first) every later group, badge, label or note that begins a wrapped flex line gets class ls: a labelled group widens
 // its label to the 92 px column, anything else gets the 100 px margin (see the .ls rules). Measured from the tight state each time, so a widened label is dropped again once the row has room;
 // widening only pushes later siblings down, so the passes converge in one or two rounds. Hidden rows (other tab, closed wizard) are skipped and measured when they show.
-// badge text: "applied HH:MM:SS UTC" keeps its first word in a span (.stw) that the narrow-card container query hides — the ✓ glyph already says it; everything else is plain text
-function stText(b, text){ const m = /^(applied) (.+)$/.exec(text); b.textContent = ''; if(!m){ b.textContent = text; return; } const w = document.createElement('span'); w.className = 'stw'; w.textContent = m[1] + ' '; const t = document.createElement('span'); t.append(w, m[2]); b.append(t); }
 let alignReq = null;
 function scheduleAlign(){ if(alignReq) return; alignReq = setTimeout(() => { alignReq = null; alignRows(); }, 16); }   // a timer, not rAF: rAF never runs in a hidden tab, and the marks must be right when the tab comes back
 function alignRows(){

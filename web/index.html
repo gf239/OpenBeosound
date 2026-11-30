@@ -14,7 +14,7 @@
   <div class="hrow">
     <h1><span class="logo" aria-hidden="true"><svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg"><rect width="64" height="64" rx="16" fill="#c2593a"/><circle cx="24" cy="32" r="13" fill="#f5ead8"/><circle cx="24" cy="32" r="5" fill="#c2593a"/><path d="M42 20a17 17 0 0 1 0 24M48 13a26 26 0 0 1 0 38" fill="none" stroke="#f5ead8" stroke-width="4" stroke-linecap="round"/><path d="M36 26a8 8 0 0 1 0 12" fill="none" stroke="#6b7d3a" stroke-width="4" stroke-linecap="round"/></svg></span>OpenBeosound</h1>
     <span class="stamp">__VERSION__ · build __BUILD__</span>
-    <span class="stamp" id="clock" data-tip="Current time. Times use this computer’s time zone unless the app is set to show UTC."></span>
+    <span class="stamp" id="clock" data-tip="Current time. Times use this Mac’s time zone unless the app is set to show UTC."></span>
     <span class="htools"><details id="layout">
       <summary>Layout ▾</summary>
       <div class="menu-list">
@@ -24,7 +24,7 @@
         <button data-layout="reset" data-tip="Every window back to its default state. Speakers, log and pair history are kept.">Reset layout</button>
       </div>
     </details>
-    <button class="sm danger" id="reset" title="Cancel every request in flight, clear the pending badges, reconnect and reload all speakers. Use it whenever something looks stuck.">Reset UI</button></span>
+    <button class="sm danger" id="reset" title="Cancel every request in flight, clear the badges and the values typed but not applied, reconnect and reload all speakers. Use it whenever something looks stuck.">Reset</button></span>
   </div>
   <div class="hrow" id="dock" hidden>
     <span class="muted">Hidden:</span><span id="dockchips"></span>
@@ -34,30 +34,30 @@
 
 <section class="win" id="w-setup" data-win="setup" data-state="min">
   <div class="win-bar">
-    <button class="win-title" type="button" aria-expanded="true">Setup</button>
+    <h2 class="win-h"><button class="win-title" type="button" aria-expanded="true">Setup</button></h2>
     <span class="wsum" data-f="setup.sum"></span>
     <span class="win-tools"><button class="wb" data-w="min" aria-expanded="true" aria-label="Minimise" data-tip="Minimise / expand"><svg viewBox="0 0 14 14"><path d="M3 5l4 4 4-4"/></svg></button><button class="wb" data-w="close" aria-label="Hide" data-tip="Hide this window. Bring it back from the Hidden strip in the header."><svg viewBox="0 0 14 14"><path d="M3.5 3.5l7 7M10.5 3.5l-7 7"/></svg></button></span>
   </div>
   <div class="win-body"><div class="win-inner"><div class="win-pad">
     <div class="row">
-      <input type="text" id="ip" placeholder="speaker IP, e.g. 192.168.1.20" style="width:236px">
+      <input type="text" id="ip" placeholder="speaker address, such as 192.168.1.20" style="width:272px">
       <button id="add">Add</button>
       <button class="ghost" id="refresh">Reload all</button>
-      <label class="link" title="Send bass, treble, directivity, loudness, fade-in, Beosonic and volume changes to every speaker on this page."><input type="checkbox" id="linked"> Link speakers</label>
+      <label class="link" title="Send bass, treble, directivity, loudness, fade-in, Beosonic and volume changes to every speaker on this page."><input type="checkbox" id="linked"> Mirror changes</label>
     </div>
     <div class="row">
-      <button class="olive" id="scan" title="Sweeps the Mac's own subnet: TCP port 80 on every host, then asks each responder for its Mozart identity. 5–15 s.">Scan network</button>
-      <input type="text" id="cidr" placeholder="subnet (auto)" style="width:140px" title="Optional subnet to sweep instead of the Mac's own, e.g. 192.168.1.0/24">
+      <button class="olive" id="scan" title="Sweeps the Mac’s own subnet: TCP port 80 on every host, then asks each responder for its Mozart identity.">Scan network</button>
+      <input type="text" id="cidr" placeholder="subnet (auto)" style="width:140px" title="Optional subnet to sweep instead of the Mac’s own, for example 192.168.1.0/24.">
       <button id="pairbtn" title="Guided stereo pairing: plays a voice test on each speaker so you can tell left from right, renames them, then links them as a stereo pair.">Pair speakers…</button>
       <span id="scanstat" class="sub"></span>
     </div>
-    <div class="sub" id="setuphint" hidden>No speakers yet — add an IP or scan the network.</div>
+    <div class="sub" id="setuphint" hidden>No speakers yet. Add a speaker address or scan the network.</div>
   </div></div></div>
 </section>
 
 <section class="win" id="w-scan" data-win="scan" data-state="closed" data-present="0">
   <div class="win-bar">
-    <button class="win-title" type="button" aria-expanded="true">Scan results</button>
+    <h2 class="win-h"><button class="win-title" type="button" aria-expanded="true">Scan results</button></h2>
     <span class="win-meta"><span data-f="scan.sum"></span></span>
     <span class="win-tools"><button class="sm ghost" id="scanagain">Scan again</button><button class="wb" data-w="min" aria-expanded="true" aria-label="Minimise" data-tip="Minimise / expand"><svg viewBox="0 0 14 14"><path d="M3 5l4 4 4-4"/></svg></button><button class="wb" data-w="close" aria-label="Hide" data-tip="Hide this window. Bring it back from the Hidden strip in the header."><svg viewBox="0 0 14 14"><path d="M3.5 3.5l7 7M10.5 3.5l-7 7"/></svg></button></span>
   </div>
@@ -65,8 +65,8 @@
     <div id="scanprog" hidden>
       <div class="row" style="margin:0"><b data-f="scan.phase">–</b><span class="sub" data-f="scan.detail"></span></div>
       <div class="pbar"><i data-f="scan.bar"></i></div>
-      <div class="scangrid" id="scangrid" title="One cell per address of the subnet, in address order; hover a cell for its IP"></div>
-      <div class="scanleg"><span><i style="background:var(--k-e4d8c0)"></i>not probed yet</span><span><i style="background:var(--k-f7f0e2)"></i>no answer on port 80</span><span><i style="background:var(--olive)"></i>port 80 open — identifying</span><span><i style="background:var(--terra)"></i>B&amp;O speaker</span><span><i style="background:var(--k-e0a48c)"></i>B&amp;O, API not responding</span><span><i style="background:var(--k-b9b08c)"></i>other web server</span></div>
+      <div class="scangrid" id="scangrid" title="One cell per address of the subnet, in address order; hover a cell for its address."></div>
+      <div class="scanleg"><span><i style="background:var(--k-e4d8c0)"></i>not probed yet</span><span><i style="background:var(--k-f7f0e2)"></i>no answer on port 80</span><span><i style="background:var(--olive)"></i>port 80 open — identifying</span><span><i style="background:var(--terra)"></i>Bang &amp; Olufsen speaker</span><span><i style="background:var(--k-e0a48c)"></i>Bang &amp; Olufsen, API not responding</span><span><i style="background:var(--k-b9b08c)"></i>other web server</span></div>
     </div>
     <div class="chips" id="scanres"></div>
   </div></div></div>
@@ -74,7 +74,7 @@
 
 <section class="win" id="banner" data-win="banner" data-state="open" data-present="0" data-kind="">
   <div class="win-bar">
-    <button class="win-title" type="button" aria-expanded="true">Pairing</button>
+    <h2 class="win-h"><button class="win-title" type="button" aria-expanded="true">Pairing</button></h2>
     <span class="win-meta"><span class="stamp" data-f="banner.meta"></span></span>
     <span class="wsum" data-f="banner.sum"></span>
     <span class="win-tools"><button class="wb" data-w="min" aria-expanded="true" aria-label="Minimise" data-tip="Minimise / expand"><svg viewBox="0 0 14 14"><path d="M3 5l4 4 4-4"/></svg></button><button class="wb" data-w="close" aria-label="Hide" data-tip="Hide this window. Bring it back from the Hidden strip in the header."><svg viewBox="0 0 14 14"><path d="M3.5 3.5l7 7M10.5 3.5l-7 7"/></svg></button></span>
@@ -84,15 +84,15 @@
 
 <section class="win pair" id="w-pair" data-win="pair" data-state="open" data-present="0" data-details="0">
   <div class="win-bar">
-    <button class="win-title" type="button" aria-expanded="true">Stereo pair “<span data-f="name"></span>”</button>
+    <h2 class="win-h"><button class="win-title" type="button" aria-expanded="true">Stereo pair “<span data-f="name"></span>”</button></h2>
     <span class="win-meta">
       <span class="badge q" data-f="q" data-cls="badge q">–</span>
       <span class="stamp" data-f="hdr"></span>
-      <span class="stamp mono" data-f="upd" title="Fast tick every 500 ms: link status of both speakers and the secondary’s Wi-Fi counters. Every 5 s: state, settings, association, latency, network of the primary."></span>
+      <span class="stamp mono" data-f="upd" title="Every 500 ms: link status of both speakers and the secondary’s Wi-Fi counters. Every 5 s: state, settings, association, latency, network of the primary."></span>
     </span>
     <span class="wsum" data-f="bar.sum"></span>
     <span class="win-tools">
-      <button class="wb wb-text" data-w="details" aria-expanded="false" aria-controls="pp-details" data-tip="Full technical tables for both speakers and the link, plus the pair events">Details <svg viewBox="0 0 14 14"><path d="M3 5l4 4 4-4"/></svg></button>
+      <button class="wb wb-text" data-w="details" aria-expanded="false" aria-controls="pp-details" data-tip="Full technical tables for both speakers and the link, plus the pair events.">Details <svg viewBox="0 0 14 14"><path d="M3 5l4 4 4-4"/></svg></button>
       <button class="wb" data-w="min" aria-expanded="true" aria-label="Minimise" data-tip="Minimise / expand"><svg viewBox="0 0 14 14"><path d="M3 5l4 4 4-4"/></svg></button><button class="wb" data-w="close" aria-label="Hide" data-tip="Hide this window. Bring it back from the Hidden strip in the header."><svg viewBox="0 0 14 14"><path d="M3.5 3.5l7 7M10.5 3.5l-7 7"/></svg></button>
     </span>
   </div>
@@ -103,15 +103,16 @@
 
 <section class="win" id="w-log" data-win="log" data-state="min">
   <div class="win-bar">
-    <button class="win-title" type="button" aria-expanded="true" title="Newest first. Drag the bottom edge of the log to resize it.">Log</button>
+    <h2 class="win-h"><button class="win-title" type="button" aria-expanded="true" title="Newest first. Drag the bottom edge of the log to resize it.">Log</button></h2>
     <span class="win-meta"><span class="badge dim" data-f="log.sum">0 lines</span><span class="mono ell" data-f="log.last"></span></span>
     <span class="win-tools"><button class="sm ghost" id="clearlog">Clear</button><label class="link"><input type="checkbox" id="logws" checked> WebSocket events</label><button class="wb" data-w="min" aria-expanded="true" aria-label="Minimise" data-tip="Minimise / expand"><svg viewBox="0 0 14 14"><path d="M3 5l4 4 4-4"/></svg></button><button class="wb" data-w="close" aria-label="Hide" data-tip="Hide this window. Bring it back from the Hidden strip in the header."><svg viewBox="0 0 14 14"><path d="M3.5 3.5l7 7M10.5 3.5l-7 7"/></svg></button></span>
   </div>
-  <div class="win-body"><div class="win-inner"><div class="win-pad"><pre id="log"></pre></div></div></div>
+  <div class="win-body"><div class="win-inner"><div class="win-pad"><pre id="log" tabindex="0" role="region" aria-label="Log"></pre></div></div></div>
 </section>
 
 <div id="tip"></div>
-<div class="modal" id="wiz" role="dialog" aria-modal="true" aria-labelledby="wiztitle"><div class="wiz">
+<div id="live" class="vh" role="status"></div>
+<div class="modal" id="wiz" role="dialog" aria-labelledby="wiztitle"><div class="wiz">
   <div class="win-bar">
     <h2 id="wiztitle">Stereo pairing</h2>
     <span class="win-meta steps"><span data-step="1">1 · Speakers</span><span data-step="2">2 · Identify A</span><span data-step="3">3 · Identify B</span><span data-step="4">4 · Apply</span><span data-step="5">5 · Done</span></span>

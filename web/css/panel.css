@@ -1,6 +1,7 @@
 /* Layout and components of the panel. Colours come from css/tokens.css. */
 *{box-sizing:border-box}
 [hidden]{display:none!important}
+.vh{position:fixed;top:0;left:0;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}   /* visually hidden: assistive technology reads it (the #live status line), nothing is drawn */
 body{margin:0;background:var(--bg);color:var(--ink);font-family:Figtree,system-ui,sans-serif;font-size:14.5px;line-height:1.4}
 h1,h2,h3,h4{font-family:Caprasimo,Georgia,serif;font-weight:400;margin:0}
 .noanim *{transition:none!important;animation:none!important}
@@ -8,7 +9,7 @@ h1,h2,h3,h4{font-family:Caprasimo,Georgia,serif;font-weight:400;margin:0}
 header#top{position:sticky;top:0;z-index:30;background:var(--bg);padding:12px 24px 6px;border-bottom:1px solid transparent}
 header#top.scrolled{border-bottom-color:var(--line);box-shadow:0 4px 14px rgba(43,35,32,.08)}
 .hrow{display:flex;align-items:center;gap:12px;flex-wrap:wrap} .hrow h1{font-size:30px;color:var(--terra);display:inline-flex;align-items:center;gap:10px} .hrow h1 .logo{display:inline-block;width:34px;height:34px;flex:none} .hrow h1 .logo svg{display:block;width:100%;height:100%}
-.htools{margin-left:auto;display:flex;align-items:center;gap:12px}   /* Layout and Reset UI stay together when the header wraps */
+.htools{margin-left:auto;display:flex;align-items:center;gap:12px}   /* Layout and Reset stay together when the header wraps */
 #layout{position:relative} #layout summary{list-style:none;cursor:pointer;font-weight:600;font-size:12.5px;padding:4px 9px;border-radius:9px;color:var(--terra);border:1.5px solid var(--terra);user-select:none}
 #layout summary::-webkit-details-marker{display:none} #layout summary:hover,#layout[open] summary{background:var(--k-f7e2d8)}
 .menu-list{position:absolute;right:0;top:calc(100% + 6px);width:220px;background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 30px rgba(43,35,32,.18);padding:6px;z-index:40;display:grid;gap:2px}
@@ -30,7 +31,7 @@ select{-webkit-appearance:none;appearance:none;max-width:100%;padding-right:28px
 input[type=number]{width:86px}
 /* The system's accent colour, blue unless the user chose another, does not belong to this palette; the app's own windows tint the same way. */
 input[type=checkbox],input[type=radio]{accent-color:var(--terra)}
-/* a field the user has edited and not applied yet: the repaint leaves it alone until its write succeeds, ⟳ or Reset UI */
+/* a field the user has edited and not applied yet: the repaint leaves it alone until its write succeeds, ⟳ or Reset */
 input[data-dirty],select[data-dirty]{border-color:var(--terra)} input[type=checkbox][data-dirty]{outline:1.5px solid var(--terra);outline-offset:1px}
 #wizbody:focus{outline:none}   /* takes the focus between wizard steps; it is not a control */
 textarea{width:100%;min-height:90px;font:12.5px ui-monospace,Menlo,monospace}
@@ -44,9 +45,10 @@ button.on{background:var(--olive);color:var(--k-fff);border-color:var(--olive)}
 button.danger{background:var(--k-fff);color:var(--err);border:1.5px solid var(--err)} button.danger:hover{background:var(--k-f9e3df)}
 button:disabled{opacity:.45;cursor:default}
 button.on:hover{background:var(--k-56652e)}   /* an active chip stays olive under the pointer (the ghost hover would paint it pink with white text) */
-/* one focus ring everywhere: 2 px olive. Inside clipped containers (segments, tab strip) the ring is drawn inset so it stays visible. */
+/* one focus ring everywhere: 2 px olive. Inside clipped containers (segments, tab strip, the pair events at the edges of the Details fold) the ring is drawn inset so it stays visible. */
 :focus-visible{outline:2px solid var(--olive);outline-offset:2px} input[type=range]:focus-visible{outline-offset:4px}
 .seg button:focus-visible,.tabs button:focus-visible{outline-offset:-2px}
+.seg button.on:focus-visible{outline-color:var(--card)} .pp-events:focus-visible{outline-color:var(--card);outline-offset:-4px} input[type=checkbox][data-dirty]:focus-visible{outline:2px solid var(--olive);outline-offset:2px}   /* a selected segment is olive itself and the pair events box is ink: there the ring takes the card colour (olive on the dark-mode box is 2.2:1), in the box 2 px in from its edge. On an edited checkbox the ring replaces the terracotta mark while it has the focus */
 /* ---- windows: one chrome for Setup, Scan results, Stereo pair, every speaker card and the Log */
 .win{background:var(--card);border:1px solid var(--line);border-radius:var(--r-win);box-shadow:0 2px 0 var(--k-e9dcc6);margin:0 24px 16px;min-width:0;scroll-margin-top:calc(var(--hdr-h) + 10px)}
 .win.pair{border:1.5px solid var(--terra)} .grid .win{margin:0} .win[data-state=closed],.win.twin,.win[data-present="0"]{display:none}
@@ -56,6 +58,7 @@ button.on:hover{background:var(--k-56652e)}   /* an active chip stays olive unde
 /* the title never truncates: it keeps its full width and the meta / summary next to it shrink with an ellipsis instead */
 .win-title{font:400 20px/1.2 Caprasimo,Georgia,serif;color:var(--ink);background:none;border:0;padding:0;cursor:pointer;text-align:left;display:inline-block;flex:none;min-width:max-content;white-space:nowrap} .win-title:hover{background:none;color:var(--terra-d)}
 .win.pair .win-title{font-size:24px;color:var(--terra)} .win.card .win-title{font-size:21px}
+.win-h{display:flex;flex:none}   /* the heading around a title button: a flex box exactly the button's size, so the bar lays out as without it */
 .win-meta{display:flex;align-items:center;gap:8px;flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px;color:var(--muted)} .win-meta>*{min-width:0;overflow:hidden;text-overflow:ellipsis} .win-meta>.badge{flex:none} .win[data-state=min] .win-meta{flex:0 1 auto}
 .wsum{display:none;flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums}
 .win[data-state=min] .wsum{display:block}
@@ -113,7 +116,7 @@ button.on:hover{background:var(--k-56652e)}   /* an active chip stays olive unde
 .row.right{justify-content:flex-end}
 [title],[data-tip]{cursor:help}
 button[title],button[data-tip],.health[title],.health[data-tip]{cursor:pointer}
-#tip{position:fixed;z-index:60;max-width:340px;background:var(--k-2b2320);color:var(--k-f5ead8);padding:8px 11px;border-radius:10px;font-size:12.5px;line-height:1.45;box-shadow:0 6px 24px rgba(0,0,0,.28);pointer-events:none;opacity:0;transition:opacity .12s;white-space:pre-line}
+#tip{position:fixed;z-index:60;max-width:340px;background:var(--ink);color:var(--bg);padding:8px 11px;border-radius:10px;font-size:12.5px;line-height:1.45;box-shadow:0 6px 24px rgba(0,0,0,.28);pointer-events:none;opacity:0;transition:opacity .12s;white-space:pre-line}
 #tip.on{opacity:1}
 .row .val{min-width:36px;text-align:right;font-variant-numeric:tabular-nums}   /* "100" is 27 px; the spare width goes to the slider in a narrow card */
 input[type=range]{flex:1;accent-color:var(--terra);min-width:100px;height:20px}   /* the same 20 px box as .val and the apply badge, so a slider row's items share one top edge; 100 px keeps the badge on the line in a 430 px row */
@@ -129,12 +132,12 @@ input[type=range]{flex:1;accent-color:var(--terra);min-width:100px;height:20px} 
 .row > label:first-child + .chips{flex:1 1 0;min-width:0}
 .row:has(> label:first-child + .chips){align-items:flex-start} .row > label:first-child:has(+ .chips){display:inline-flex;align-items:center;min-height:calc(12.5px * 1.4 + 11px)}
 .row:has(> label:first-child + .chips) > .st{margin-top:4px}
-h4{font-size:15px;color:var(--terra);margin:12px 0 4px}
+.win.card h3{font-size:15px;color:var(--terra);margin:12px 0 4px}
 .pad{width:170px;height:170px;border:1.5px solid var(--olive);border-radius:12px;background:var(--k-fff);position:relative;cursor:crosshair;touch-action:none;flex:none}
 .pad canvas{width:100%;height:100%;border-radius:12px}
 .ttbox{flex:1 1 0;min-width:148px} .ttbox .kv{grid-template-columns:1fr;gap:0;margin:0 0 6px} .ttbox .kv b{margin-bottom:3px} .ttbox .st{white-space:normal;text-align:left} .ttbox input[type=number]{padding:6px 4px}   /* 64 px fields: "-0.05" plus the spin button need the width */   /* Beosonic readouts (stacked) and inputs: 148 px shares the line with the 170 px pad inside a 430 px card */
-pre.out{background:var(--k-2b2320);color:var(--k-f5ead8);border-radius:10px;padding:10px;font:12px ui-monospace,Menlo,monospace;max-height:260px;overflow:auto;white-space:pre-wrap;margin:6px 0} pre.out:empty{display:none}
-#log{margin:0;background:var(--k-2b2320);color:var(--k-f5ead8);border-radius:14px;padding:12px 16px;font:12.5px ui-monospace,Menlo,monospace;height:480px;min-height:160px;max-height:80vh;overflow:auto;white-space:pre-wrap;resize:vertical}
+pre.out{background:var(--ink);color:var(--bg);border-radius:10px;padding:10px;font:12px ui-monospace,Menlo,monospace;max-height:260px;overflow:auto;white-space:pre-wrap;margin:6px 0} pre.out:empty{display:none}
+#log{margin:0;background:var(--ink);color:var(--bg);border-radius:14px;padding:12px 16px;font:12.5px ui-monospace,Menlo,monospace;height:480px;min-height:160px;max-height:80vh;overflow:auto;white-space:pre-wrap;resize:vertical}
 #log .e{color:var(--k-f3a08a)}#log .w{color:var(--k-e7c77a)}#log .g{color:var(--k-b7d48a)} #log:empty::before{content:'Nothing logged yet.';opacity:.6}
 .link{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted)}
 table.t{border-collapse:collapse;font-size:12.5px;width:100%}table.t td{padding:2px 6px;border-bottom:1px solid var(--line);vertical-align:top}table.t td:first-child{color:var(--muted);white-space:nowrap}
@@ -157,7 +160,7 @@ table.t{border-collapse:collapse;font-size:12.5px;width:100%}table.t td{padding:
 .pp-card > div:not(.gl){align-self:end}   /* the name and three lines take their height; "Open card" sits at the bottom of both cards, whichever has a line more */
 .pp-card h4{margin:0 0 2px;font-size:17px;color:var(--ink);display:flex;gap:8px;align-items:center;flex-wrap:nowrap}
 .pp-card h4 .nm{flex:1 1 0;min-width:0;contain:inline-size;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}   /* the status badge stays on the title line; a long name shrinks with an ellipsis (full name in the tooltip). contain: the nowrap name must not widen the card */
-@container ppcard (max-width:360px){.pp-card h4{gap:6px;font-size:16px} .pp-card h4 .role-mark{display:none}}   /* narrow glance card (1000 px viewport): PRI / SEC and a tighter title leave the name its room, like the card bar */
+@container ppcard (max-width:360px){.pp-card h4{gap:6px;font-size:16px} .pp-card h4 .role-mark{display:none}}   /* narrow glance card (1000 px viewport): no role mark and a tighter title leave the name its room */
 .pp-link{display:grid;gap:6px;align-content:start;min-width:0;font-size:12.5px;color:var(--muted);text-align:center} .pp-link .q{font-family:Caprasimo,Georgia,serif;font-size:24px}
 .q.excellent{color:var(--k-3f6f1a)}.q.good{color:var(--olive)}.q.fair{color:var(--warn)}.q.poor{color:var(--err)}.q.down{color:var(--err)}
 .sync{display:inline-block;justify-self:center;font-size:11.5px;font-weight:600;padding:2px 9px;border-radius:12px;cursor:help;max-width:100%;white-space:normal;line-height:1.35}   /* never truncated: a long "differs" list wraps inside the chip */
@@ -188,7 +191,7 @@ table.t{border-collapse:collapse;font-size:12.5px;width:100%}table.t td{padding:
 .pp-spk h4{font-size:17px;color:var(--ink);display:flex;gap:8px;align-items:center;margin:0 0 6px;flex-wrap:wrap}
 .pp-kv{display:grid;grid-template-columns:auto 1fr;gap:1px 10px;font-size:12px;color:var(--muted)}.pp-kv b{color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums;word-break:normal;overflow-wrap:anywhere}
 .pp-kv .kv-h{grid-column:1/-1;font:600 11px/1 Figtree,sans-serif;letter-spacing:.06em;text-transform:uppercase;color:var(--olive);padding:10px 0 3px;border-bottom:1px solid var(--line)} .pp-kv .kv-h:first-child{padding-top:0}
-.pp-events{background:var(--k-2b2320);color:var(--k-f5ead8);border-radius:10px;padding:8px 12px;font:12px ui-monospace,Menlo,monospace;max-height:150px;overflow:auto;white-space:pre-wrap}
+.pp-events{background:var(--ink);color:var(--bg);border-radius:10px;padding:8px 12px;font:12px ui-monospace,Menlo,monospace;max-height:150px;overflow:auto;white-space:pre-wrap}
 .pp-events .w{color:var(--k-e7c77a)}.pp-events .e{color:var(--k-f3a08a)}.pp-events .g{color:var(--k-b7d48a)}
 @media (max-width:1428px){.pp-details{grid-template-columns:1fr 1fr}.pp-details .pp-linkkv{grid-column:1/-1;order:2}}
 @media (max-width:950px){.pp-details{grid-template-columns:1fr}}
@@ -212,4 +215,4 @@ table.t{border-collapse:collapse;font-size:12.5px;width:100%}table.t td{padding:
 .prog .run::before{content:'';width:9px;height:9px;border-radius:50%;border:1.5px solid currentColor;border-right-color:transparent;animation:spin .8s linear infinite}
 .side{display:inline-block;min-width:150px;padding:14px;border-radius:14px;background:var(--k-fff);color:var(--ink);border:1.5px solid var(--line);text-align:center} .side:hover{background:var(--hover)}
 .side b{display:block;font-size:18px;color:var(--terra)}
-@media (prefers-reduced-motion:reduce){.win-body,.win-inner,.fold,.fold-inner,.wb svg{transition:none!important}.win.reveal,.st.pending::before,.prog .run::before{animation:none!important}}
+@media (prefers-reduced-motion:reduce){.win-body,.win-inner,.fold,.fold-inner,.wb svg,.pbar i{transition:none!important}.win.reveal,.st.pending::before,.prog .run::before,.pbar.busy i{animation:none!important}}
