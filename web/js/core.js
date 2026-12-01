@@ -5,8 +5,9 @@ const $ = (s, r=document) => r.querySelector(s);
 const $$ = (s, r=document) => [...r.querySelectorAll(s)];
 // Local time unless the app's "Show times in UTC" setting is on (TIME_UTC comes from /info).
 let TIME_UTC = false;
-// What the app reports at /info: its build, the test-sound listener and its clips, the voices, the saved speakers,
-// the test volume. main.js reads it at start-up and again every few seconds, so a change in the app's Settings arrives here.
+// What the app reports at /info: its build, the test-sound listener and its clips, the voices, the saved speakers in use
+// (none set aside), the test volume. main.js reads it at start-up and again every few seconds, so a change in the app's
+// Settings arrives here.
 let INFO = {};
 // Overlay volume for test sounds (0–100), from Settings › Sound tests; the clips are peak-normalised.
 const testVol = () => Number.isInteger(INFO.test_volume)? Math.min(100, Math.max(0, INFO.test_volume)) : 50;

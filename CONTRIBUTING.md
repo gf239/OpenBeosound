@@ -45,7 +45,8 @@ would change one. The room compensation chart is drawn from made-up curves that 
 not every speaker reports any.
 
 `scripts/ui-check.sh --fresh` starts as a first launch: it erases the settings and panel data of OpenBeosound
-on this Mac, including those of an installed copy.
+on this Mac, including those of an installed copy. A first launch saves a speaker only when the network has
+exactly one speaker or one stereo pair.
 
 The pictures and the report show addresses on your network, your speakers' names and serial numbers, your
 Wi-Fi name, paired Bluetooth devices and what is playing, so look before you share them.

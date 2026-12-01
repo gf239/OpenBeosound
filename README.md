@@ -155,9 +155,9 @@ login-item registration.
 
 **The app finds no speakers.** On macOS 15 or later, first check that OpenBeosound is allowed under
 **System Settings › Privacy & Security › Local Network**. Then open **Settings › Speakers** and click
-**Scan network**; if it lists several speakers, click **Add** next to yours. If your speakers are on a different
-subnet from the Mac, enter that subnet under **Network scan** (a /20 or smaller) before you scan, or add a
-speaker by its address under **Add by address**.
+**Scan network**; if it does not save a speaker on its own, click **Add** next to yours. If your speakers are on
+a different subnet from the Mac, enter that subnet under **Network scan** (a /20 or smaller) before you scan, or
+add a speaker by its address under **Add by address**.
 
 **The menu bar icon is missing.** macOS hides menu bar icons that do not fit, for example next to the camera
 housing of a MacBook. On macOS 26 or later, also check that OpenBeosound is turned on under
@@ -166,15 +166,18 @@ no window open, this shows the **Control window**, or the full panel if that ope
 turn off **Hide the Dock icon** in **Settings › General**.
 
 **Only one speaker of a stereo pair has an address.** That is how a pair works: the secondary speaker leaves
-the Wi-Fi and is reached through its primary. The app finds it from the primary.
+the Wi-Fi and is reached through its primary. The app finds it from the primary. An address saved for the
+secondary before it paired is kept and used again once the pair is undone.
 
 **A speaker test says the speaker did not fetch the clip.** The speakers fetch test sounds from the Mac, on
 port 8790 unless you changed it in **Settings › Sound tests**. If the macOS firewall is on, allow incoming
 connections for OpenBeosound under **System Settings › Network › Firewall › Options**.
 
 **A speaker shows OFFLINE.** Check that it is switched on. A single speaker or the primary of a pair may have
-a new address: open **Settings › Speakers** and click **Scan network**, which moves a saved speaker it finds at
-a new address. If the old address is still listed, click **Forget** next to it.
+a new address: open **Settings › Speakers** and click **Scan network**, which moves a saved speaker it
+recognises at a new address. If the old address is still listed, click **Add** next to the new one, then
+**Forget** next to the old one. The full panel keeps its own list: add the new address there and click
+**Forget** on the old card.
 
 **Something else looks wrong.** The log is at `~/Library/Logs/OpenBeosound.log` (in Finder, choose
 **Go › Go to Folder…** and paste the path). Please
@@ -185,12 +188,13 @@ removing addresses, serial numbers and names.
 
 - The app talks only to devices on your local network, and to GitHub when it checks for or downloads an
   update. Automatic checks are off by default.
-- Until a speaker is saved or forgotten, the app scans the Mac's subnet at each launch, and once more when you
-  first open the popover or the Control window if that scan found no speaker. It tries port 80 on every address,
-  up to 4,094 of them, and asks each device that answers whether it is a Bang & Olufsen speaker. It saves what
-  it finds on its own only when that is one speaker or one stereo pair, which on a shared network can be someone
-  else's. Remove it with **Forget** in **Settings › Speakers**, and in the full panel with **Forget** on its
-  card; a later **Scan network** only lists it.
+- Until a speaker is saved or forgotten, the app scans the Mac's subnet, or the one entered under
+  **Network scan**, at each launch. If that scan ends without finding a speaker, the app scans once more the next
+  time you open the popover or the Control window. It tries port 80 on every address, up to 4,094 of them, and
+  asks each device that answers whether it is a Bang & Olufsen speaker. It saves what it finds on its own only
+  when that is one speaker or one stereo pair, which on a shared network can be someone else's. Remove it with
+  **Forget** in **Settings › Speakers**, and in the full panel with **Forget** on its card; a later
+  **Scan network** only lists it.
 - The app changes a speaker setting only when you use a control. In the full panel, restarting, renaming and
   unpairing a speaker ask first, and so does every write from the raw API console.
 - Test sounds are generated on your Mac; the spoken ones use the voices built into macOS. So that the

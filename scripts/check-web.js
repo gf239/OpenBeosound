@@ -1,8 +1,9 @@
 // Run by scripts/test.sh under JavaScriptCore's `jsc`: loads the full panel's scripts in the order
 // web/index.html lists them, against an inert stand-in for the browser. The scripts share one global
 // scope, so a top-level statement that uses a name declared only in a later script fails here, as
-// does any syntax error. Event handlers and network replies never run. After loading, a few
-// functions that need no browser are checked for what they compute.
+// does any syntax error. While they load, event handlers and network replies never run. After
+// loading, a few functions that need no browser are checked for what they compute, and /info is
+// answered to check what the page takes from the app.
 var __checkWebFiles = typeof scriptArgs !== 'undefined' ? scriptArgs : arguments;
 (function () {
   // Anything: callable, constructible, every property is another one, never a settled promise.
@@ -141,6 +142,23 @@ var __checkWebFiles = typeof scriptArgs !== 'undefined' ? scriptArgs : arguments
   const deep = {};
   for (let i = 0; i < 100000; i++) deep['d' + i] = { label:'d' + i, parentMenuItemId: i? 'd' + (i - 1) : undefined, firstChildMenuItemId: i < 99999? 'd' + (i + 1) : undefined, actionList: i < 99999? [] : [{ type:'scene' }] };
   expect('a menu nested 100000 deep', drawn(deep), 'd99998 (folder): d99999');
+
+  // cards.js and main.js: a panel with no speakers of its own takes on the ones the app has saved, until a card leaves its list.
+  expect('the app\'s speakers, without its secondaries', fromApp(['192.168.1.20', '192.168.1.20/proxy/12345678', 7], 0, false).join(), '192.168.1.20');
+  expect('none while the panel has speakers of its own', fromApp(['192.168.1.20'], 1, false).length, 0);
+  expect('none once a card has left the list', fromApp(['192.168.1.20'], 0, true).length, 0);
+  expect('none without a list', fromApp(undefined, 0, false).length, 0);
+  // The app's first sweep can save a speaker after the page has loaded. Each /info read here is answered at once.
+  let info = { speakers: [] };
+  g.fetch = url => url === '/info' ? Promise.resolve({ json: () => Promise.resolve(info) }) : new Promise(() => {});
+  const read = () => { loadInfo(); drainMicrotasks(); return [...speakers.keys()].join(); };
+  expect('an empty list in the app adds nothing', read(), '');
+  info = { speakers: ['192.168.1.20'] };
+  expect('a later read adds what the app saved since', read(), '192.168.1.20');
+  info = { speakers: ['192.168.1.20', '192.168.1.30'] };
+  expect('a panel with speakers of its own takes no more', read(), '192.168.1.20');
+  removeSpeaker('192.168.1.20');
+  expect('a list emptied with Forget stays empty', read(), '');
 
   if (wrong.length) { for (const line of wrong) print('check-web: ' + line); throw new Error(wrong.length + ' of ' + checks + ' checks failed'); }
   print('web/js: ' + checks + ' checks passed (functions that need no browser)');

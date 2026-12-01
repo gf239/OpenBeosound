@@ -95,16 +95,16 @@ enum UICheck {
             note("panel port kept from the last launch", Int(port) == previousPanelPort, "was \(previousPanelPort), now \(port)")
         }
         let scan = ScanModel.shared
+        var launch: LaunchScan?
         if Settings.shared.speakers.isEmpty || scan.phase == .sweeping || scan.phase == .identifying {
-            let finished = await wait(60) { scan.phase != .sweeping && scan.phase != .identifying && scan.phase != .idle }
-            note("first-launch scan", finished && !scan.added.isEmpty,
-                 "\(scan.cidr): \(scan.found.count) found, added \(scan.added.joined(separator: ", "))")
-        } else {
-            note("saved speakers", true, Settings.shared.speakers.joined(separator: ", "))
+            _ = await wait(60) { scan.phase != .sweeping && scan.phase != .identifying && scan.phase != .idle }
+            launch = (scan.phase, scan.cidr, scan.found, scan.added)
         }
         let model = PairModel.shared
-        let online = await wait(30) { !model.speakers.isEmpty && model.speakers.allSatisfy(\.online) }
-        note("speakers online", online, model.speakers.map { "\($0.name.isEmpty ? $0.base : $0.name) [\($0.base)] \($0.online ? "online" : $0.status)" }.joined(separator: "; "))
+        await checkSpeakers(launch, saved: Settings.shared.speakers, record: note) {
+            let online = await wait(30) { !model.speakers.isEmpty && model.speakers.allSatisfy(\.online) }
+            return (online, model.speakers.map { "\($0.name.isEmpty ? $0.base : $0.name) [\($0.base)] \($0.online ? "online" : $0.status)" }.joined(separator: "; "))
+        }
         await sleep(2)
 
         for appearance in [NSAppearance.Name.aqua, .darkAqua] {
@@ -162,6 +162,43 @@ enum UICheck {
         finish(app)
     }
 
+    /// The first-launch sweep, as `checkSpeakers` reports it.
+    typealias LaunchScan = (phase: ScanModel.Phase, cidr: String, found: [Found], added: [String])
+
+    /// Notes the first-launch scan, or the saved speakers when `launch` is nil, then "speakers online", which `online`
+    /// waits for. That step is skipped when the scan says why no speaker can come online. `record` is `note` in a run;
+    /// a test passes its own.
+    static func checkSpeakers(_ launch: LaunchScan?, saved: [String], record: (String, Bool, String) -> Void,
+                              online: () async -> (ok: Bool, detail: String)) async {
+        var unsaved: String?
+        if let launch {
+            let outcome = firstLaunchScan(phase: launch.phase, found: launch.found, added: launch.added)
+            record("first-launch scan", outcome.ok, launch.cidr.isEmpty ? outcome.detail : "\(launch.cidr): \(outcome.detail)")
+            unsaved = outcome.unsaved
+        } else {
+            record("saved speakers", true, saved.joined(separator: ", "))
+        }
+        if let unsaved {
+            record("speakers online", true, "skipped: \(unsaved)")
+            return
+        }
+        let answer = await online()
+        record("speakers online", answer.ok, answer.detail)
+    }
+
+    /// The "first-launch scan" step passes when the sweep finished. A first launch saves a speaker only when it finds one
+    /// speaker or one stereo pair (Selection.swift), so finding several and saving none is no failure; `unsaved` then
+    /// says why no speaker can come online.
+    nonisolated static func firstLaunchScan(phase: ScanModel.Phase, found: [Found], added: [String]) -> (ok: Bool, detail: String, unsaved: String?) {
+        guard case .finished = phase else { return (false, "did not finish (\(phase))", nil) }
+        let devices = found.isEmpty ? "no speaker" : found.map { $0.api == "ok" ? $0.ip : "\($0.ip) (API not answering)" }.joined(separator: ", ")
+        if !added.isEmpty { return (true, "found \(devices); saved \(added.joined(separator: ", "))", nil) }
+        let speakers = found.filter { $0.api == "ok" }.count
+        guard speakers > 1 else { return (true, "found \(devices); saved nothing", nil) }
+        let why = "saved nothing, because it found \(speakers) speakers"
+        return (true, "found \(devices); \(why)", "the first-launch scan \(why)")
+    }
+
     // — the full panel ———————————————————————————————————————————————
 
     private static func checkPanel(_ app: AppDelegate, suffix: String, scan: Bool) async {
@@ -176,7 +213,7 @@ enum UICheck {
         guard loaded else { return }
         await sleep(6)
         let saved = await panelSummary(web, "panel-\(suffix)")
-        let appSpeakers = Settings.shared.speakers.filter { !$0.contains("/proxy/") }
+        let appSpeakers = Settings.shared.speakersInUse.filter { !$0.contains("/proxy/") }
         note("panel has the app's speakers (\(suffix))", Set(appSpeakers).isSubset(of: Set(saved)),
              "app \(appSpeakers.joined(separator: ", ")), panel \(saved.joined(separator: ", "))")
         await shootWeb(web, "panel-\(suffix)")

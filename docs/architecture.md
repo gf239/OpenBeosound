@@ -59,8 +59,8 @@ The panel listener can control every speaker, so it must only ever serve the pan
 - Both listeners cap open connections at 64, give a client 20 s to send each request, and bound header and body
   sizes. Neither reads a client's next request while its last answer is still being sent, so a client that
   sends requests without reading holds one answer until its 20 s run out. The test-sound listener accepts no
-  request bodies, and one address may hold 8 of its connections: a new one replaces an idle one of the same
-  address, or is refused.
+  request bodies, and one address may hold 8 of its connections: a new one replaces the one of that address that
+  has been idle longest since its last answer, or is refused if none is idle.
 
 Updates: a build made by `scripts/release.sh` carries the URL of the update feed and an Ed25519 public key in
 its `Info.plist`. A build without them has updates turned off. An update archive is installed only if its
@@ -73,7 +73,7 @@ new enough. See [releasing.md](releasing.md).
 |---|---|
 | `Sources/OpenBeosound/App` | Entry point, `AppDelegate` (menu bar, windows, listeners), `Settings`, `Version` and `UICheck` (debug builds only, see `scripts/ui-check.sh`). |
 | `Sources/OpenBeosound/Speaker` | `SpeakerAPI`: one HTTP call to a speaker, address validation. |
-| `Sources/OpenBeosound/Models` | `PairModel` (the Control view's model), `ScanModel`, `Selection` (which speakers the controls act on, and what a scan saves). |
+| `Sources/OpenBeosound/Models` | `PairModel` (the Control view's model), `ScanModel`, `Selection` (which speakers the controls act on, which saved addresses are set aside, and what a scan saves). |
 | `Sources/OpenBeosound/Discovery` | Subnet sweep, interface and subnet detection, ARP lookups. |
 | `Sources/OpenBeosound/HTTP` | A small HTTP/1.1 server on `Network.framework`. |
 | `Sources/OpenBeosound/WebSocket` | RFC 6455 framing, and the bridge from the panel to a speaker's WebSocket. |

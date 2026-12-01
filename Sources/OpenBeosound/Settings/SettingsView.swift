@@ -217,7 +217,7 @@ struct SettingsView: View {
                             .disabled(onRescan == nil)
                     }
                 }
-                note("Subnet to scan. Leave empty to use this Mac's own. Anything larger than /20 is refused. While no speaker is saved and none was forgotten, a scan that finds just one speaker saves it. Otherwise click Add to save one. A saved speaker found at a new address is moved there.")
+                note("Subnet to scan. Leave empty to use this Mac's own. Anything larger than /20 is refused. While no speaker is saved and none was forgotten, a scan that finds one speaker or one stereo pair saves it. Otherwise click Add to save one. A saved speaker it recognises at a new address is moved there.")
                 scanStatus
             }
         }

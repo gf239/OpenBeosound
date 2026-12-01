@@ -90,12 +90,18 @@ const BASE_RE = /^((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(25[0-5]|2[0-4]\d|1\d\
 // opts.reveal: only the Add button and a scan chip scroll the new card into view; startup and discoverSecondaries() add silently
 function addSpeaker(base, opts={}){ base = String(base).trim().replace(/^https?:\/\//i,'').replace(/\/+$/,''); if(!base || speakers.has(base)) return speakers.get(base);
   if(!BASE_RE.test(base) || !PRIVATE_RE.test(base)){ log(`not a speaker address: ${base}`, 'e'); return undefined; } const s = new Speaker(base); speakers.set(base, s); persist(); dockRender(); s.check(); if(opts.reveal) setWin('spk:'+base, 'open', { user:false, reveal:true }); return s; }
+// Set once a card has left the list (fromApp).
+let cardRemoved = false;
 function removeSpeaker(base){
   // A paired secondary is reached through its primary, so forgetting the primary forgets it too.
   const doomed = [base, ...[...speakers.values()].filter(s => s.via && s.via===speakers.get(base)?.ip && s.base!==base).map(s => s.base)];
   for(const b of doomed){ speakers.get(b)?.close(); speakers.delete(b); UI.del('spk:'+b); }
-  persist(); dockRender(); suggestPairing();
+  cardRemoved = true; persist(); dockRender(); suggestPairing();
 }
+// What the page takes on, at each /info read, from the speakers saved in the app: all of them while it has no speakers of its
+// own and no card has left its list since it loaded. The app's first sweep can save them after the page opened, and a list
+// emptied with Forget stays empty. Secondaries are found through their primary.
+const fromApp = (saved, own, removed) => own || removed || !Array.isArray(saved)? [] : saved.filter(b => typeof b==='string' && !b.includes('/proxy/'));
 // A card that was forgotten while one of its requests was in flight must not write anything back.
 const isCurrent = sp => speakers.get(sp.base)===sp;
 setInterval(() => speakers.forEach(s => s.check()), 5000);

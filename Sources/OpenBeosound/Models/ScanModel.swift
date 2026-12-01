@@ -3,9 +3,10 @@ import Foundation
 
 /// The subnet sweep as the Settings window sees it: progress while it runs, then everything it met.
 /// What a sweep saves on its own is in Selection.swift: the only speaker that a first sweep finds. Every
-/// sweep also moves a saved speaker that it finds at a new address. Everything else stays listed here, each
-/// with Add, silent Bang & Olufsen hardware included, because "found nothing" and "found a speaker whose
-/// API is hung" call for different next steps. One sweep at a time: a second press is ignored, not doubled.
+/// sweep also moves a saved speaker that it recognises at a new address by its serial number. Everything
+/// else stays listed here, each with Add, silent Bang & Olufsen hardware included, because "found nothing"
+/// and "found a speaker whose API is hung" call for different next steps. One sweep at a time: a second
+/// press is ignored, not doubled.
 @MainActor
 final class ScanModel: ObservableObject {
     static let shared = ScanModel()
