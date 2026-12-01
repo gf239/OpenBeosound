@@ -115,7 +115,7 @@ struct SettingsView: View {
                     ForEach(settings.speakersInUse, id: \.self) { base in speakerRow(base, removable: true) }
                     ForEach(discovered, id: \.base) { s in speakerRow(s.base, removable: false) }
                     if !discovered.isEmpty {
-                        note("The secondary of a stereo pair leaves the Wi-Fi and is reached through its primary. An address saved for it before it paired is kept and used again once the pair is undone or its primary is forgotten.")
+                        note("The secondary of a stereo pair leaves the Wi-Fi and is reached through its primary. An address saved for it before it paired is kept until a scan finds another speaker there, and used again once the pair is undone or its primary is forgotten.")
                     }
                 }
             }

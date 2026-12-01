@@ -102,7 +102,7 @@ final class PairModel: ObservableObject {
     var group: [Speaker] { Selection.group(of: lead, in: speakers) }
     /// Every other saved speaker: listed under the tiles, never written by these controls.
     var others: [Speaker] { Selection.others(of: lead, in: speakers) }
-    /// The first line of the menu bar icon's menu: before the first pass, what the popover says then.
+    /// The first line of the menu bar icon's menu, from the saved speakers in use (Selection.menuHeader).
     var menuHeader: String { Selection.menuHeader(pairName: pairName, lead: lead, saved: settings.speakersInUse) }
 
     private var loop: Task<Void, Never>?

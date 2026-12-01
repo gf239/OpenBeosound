@@ -348,8 +348,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem?.menu = nil            // and hands the button back to the popover for the next left click
     }
 
-    /// The pair's name or the lead's, with "(offline)" while the lead does not answer; before the first pass,
-    /// what the popover says (PairModel.menuHeader).
+    /// The pair's name or the lead's, with "(offline)" while the lead does not answer, and before the first
+    /// pass that the app is asking the saved speakers (PairModel.menuHeader).
     private var statusMenuHeader: String { model.menuHeader }
 
     /// The status item can carry the pair's volume, so the user can see it without opening anything.

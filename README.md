@@ -167,7 +167,8 @@ turn off **Hide the Dock icon** in **Settings › General**.
 
 **Only one speaker of a stereo pair has an address.** That is how a pair works: the secondary speaker leaves
 the Wi-Fi and is reached through its primary. The app finds it from the primary. An address saved for the
-secondary before it paired is kept and used again once the pair is undone or its primary is forgotten.
+secondary before it paired is kept until a scan finds another speaker there, and used again once the pair is
+undone or its primary is forgotten.
 
 **A speaker test says the speaker did not fetch the clip.** The speakers fetch test sounds from the Mac, on
 port 8790 unless you changed it in **Settings › Sound tests**. If the macOS firewall is on, allow incoming
@@ -189,12 +190,13 @@ removing addresses, serial numbers and names.
 - The app talks only to devices on your local network, and to GitHub when it checks for or downloads an
   update. Automatic checks are off by default.
 - Until a speaker is saved or forgotten, the app scans the Mac's subnet, or the one entered under
-  **Network scan**, at each launch. If that scan ends without finding a speaker and you did not stop it, the app
-  scans once more the next time you open the popover or the Control window. It tries port 80 on every address,
-  up to 4,094 of them, and asks each device that answers whether it is a Bang & Olufsen speaker. It saves what
-  it finds on its own only when that is one speaker or one stereo pair, which on a shared network can be someone
-  else's. Remove it with **Forget** in **Settings › Speakers**, and in the full panel with **Forget** on its
-  card; a later **Scan network** only lists it.
+  **Network scan**, at each launch. If that scan ends without finding a speaker, the app scans once more the
+  next time you open the popover or the Control window, unless you stopped that scan or clicked
+  **Scan network** in **Settings › Speakers** since. It tries port 80 on every address, up to 4,094 of them, and
+  asks each device that answers whether it is a Bang & Olufsen speaker. It saves what it finds on its own only
+  when that is one speaker or one stereo pair, which on a shared network can be someone else's. Remove it with
+  **Forget** in **Settings › Speakers**, and in the full panel with **Forget** on its card; a later
+  **Scan network** only lists it.
 - The app changes a speaker setting only when you use a control. In the full panel, restarting, renaming and
   unpairing a speaker ask first, and so does every write from the raw API console.
 - Test sounds are generated on your Mac; the spoken ones use the voices built into macOS. So that the

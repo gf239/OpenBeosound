@@ -148,8 +148,8 @@ enum Selection {
         return Badge(text: quality, help: detail.isEmpty ? "Quality of the wireless link between the two speakers" : detail)
     }
 
-    /// The first line of the menu bar icon's menu. Without a lead it says what the popover says, from the
-    /// saved speakers in use: with some, the first pass has not reported them yet.
+    /// The first line of the menu bar icon's menu. Without a lead it says "No speakers", or, with saved
+    /// speakers in use, what the popover says: the first pass has not reported them yet.
     static func menuHeader(pairName: String?, lead: Speaker?, saved: [String]) -> String {
         guard let lead else { return saved.isEmpty ? "No speakers" : ScanPolicy.emptyTitle(saved: saved) }
         let name = pairName.flatMap { $0.isEmpty ? nil : $0 } ?? (lead.name.isEmpty ? lead.base : lead.name)
