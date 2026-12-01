@@ -94,16 +94,10 @@ enum UICheck {
             // The panel's saved data belongs to its origin, port included.
             note("panel port kept from the last launch", Int(port) == previousPanelPort, "was \(previousPanelPort), now \(port)")
         }
-        let scan = ScanModel.shared
-        var launch: LaunchScan?
-        if Settings.shared.speakers.isEmpty || scan.phase == .sweeping || scan.phase == .identifying {
-            _ = await wait(60) { scan.phase != .sweeping && scan.phase != .identifying && scan.phase != .idle }
-            launch = (scan.phase, scan.cidr, scan.found, scan.added)
-        }
         let model = PairModel.shared
-        await checkSpeakers(launch, saved: Settings.shared.speakers, record: note) {
-            let online = await wait(30) { !model.speakers.isEmpty && model.speakers.allSatisfy(\.online) }
-            return (online, model.speakers.map { "\($0.name.isEmpty ? $0.base : $0.name) [\($0.base)] \($0.online ? "online" : $0.status)" }.joined(separator: "; "))
+        await checkSpeakers(ScanModel.shared, saved: Settings.shared.speakers, record: note) {
+            _ = await wait(30) { speakersOnline(model.speakers).ok }
+            return speakersOnline(model.speakers)
         }
         await sleep(2)
 
@@ -114,12 +108,7 @@ enum UICheck {
 
             let popover = await shootPopover(app, "popover-\(suffix)", in: appearance)
             if wantsPictures, let popover {
-                // The popover is the app's own view: the panel's mask does not reach it. A speaker whose name
-                // is not known yet is shown by its address, a secondary by address and serial number.
-                let bare = PairModel.shared.speakers.filter { $0.name.isEmpty || $0.name == $0.base }
-                note("popover picture shows no address (\(suffix))", bare.isEmpty,
-                     bare.isEmpty ? "every speaker is shown by its name" : "\(bare.count) speaker(s) shown by address | take the pictures again")
-                if bare.isEmpty {
+                popoverPicture(PairModel.shared.speakers, suffix, record: note) {
                     savePicture(rounded(popover, radius: 14, line: NSColor(Theme.line), appearance: appearance), "popover-\(suffix)")
                     rememberState("popover, \(suffix)")
                 }
@@ -162,21 +151,33 @@ enum UICheck {
         finish(app)
     }
 
-    /// The first-launch sweep, as `checkSpeakers` reports it.
-    typealias LaunchScan = (phase: ScanModel.Phase, cidr: String, found: [Found], added: [String])
+    /// The first-launch sweep, as `checkSpeakers` reads it: ScanModel in the app. The tests make their own.
+    @MainActor protocol LaunchScan {
+        var phase: ScanModel.Phase { get }
+        var isRunning: Bool { get }
+        var cidr: String { get }
+        var found: [Found] { get }
+        var added: [String] { get }
+    }
 
-    /// Notes the first-launch scan, or the saved speakers when `launch` is nil, then "speakers online", which `online`
-    /// waits for. That step is skipped when the scan says why no speaker can come online. `record` is `note` in a run;
-    /// a test passes its own.
-    static func checkSpeakers(_ launch: LaunchScan?, saved: [String], record: (String, Bool, String) -> Void,
+    /// Notes the first-launch scan once it has ended or 60 s have passed, or the saved speakers when the app started
+    /// no sweep at launch, then "speakers online", which `online` waits for. That step is skipped when the scan says
+    /// why no speaker can come online. In a run `scan` is ScanModel.shared and `record` is `note`; a test passes its own.
+    static func checkSpeakers(_ scan: some LaunchScan, saved: [String], record: (String, Bool, String) -> Void,
                               online: () async -> (ok: Bool, detail: String)) async {
         var unsaved: String?
-        if let launch {
-            let outcome = firstLaunchScan(phase: launch.phase, found: launch.found, added: launch.added)
-            record("first-launch scan", outcome.ok, launch.cidr.isEmpty ? outcome.detail : "\(launch.cidr): \(outcome.detail)")
+        // Nothing else starts a sweep before this step, and a sweep never goes back to idle: one that is not idle is the
+        // launch sweep, which may have ended already.
+        if scan.phase != .idle {
+            _ = await wait(60) { !scan.isRunning }
+            let outcome = firstLaunchScan(phase: scan.phase, found: scan.found, added: scan.added)
+            record("first-launch scan", outcome.ok, scan.cidr.isEmpty ? outcome.detail : "\(scan.cidr): \(outcome.detail)")
             unsaved = outcome.unsaved
         } else {
-            record("saved speakers", true, saved.joined(separator: ", "))
+            // No sweep at launch: a speaker is saved, or one was forgotten (ScanPolicy.firstRun).
+            record("saved speakers", !saved.isEmpty, saved.isEmpty
+                   ? "none; a speaker was forgotten, so the app does not scan at launch | add yours in Settings › Speakers, or run with --fresh"
+                   : saved.joined(separator: ", "))
         }
         if let unsaved {
             record("speakers online", true, "skipped: \(unsaved)")
@@ -184,6 +185,14 @@ enum UICheck {
         }
         let answer = await online()
         record("speakers online", answer.ok, answer.detail)
+    }
+
+    /// "speakers online": whether every speaker the popover shows answers, with the state of each. Once a pass has run,
+    /// the list holds every saved speaker in use, answering or not, so an empty one means none is saved.
+    nonisolated static func speakersOnline(_ speakers: [PairModel.Speaker]) -> (ok: Bool, detail: String) {
+        guard !speakers.isEmpty else { return (false, "no speaker saved") }
+        return (speakers.allSatisfy(\.online),
+                speakers.map { "\($0.name.isEmpty ? $0.base : $0.name) [\($0.base)] \($0.online ? "online" : $0.status)" }.joined(separator: "; "))
     }
 
     /// The "first-launch scan" step passes when the sweep finished. A first launch saves a speaker only when it finds one
@@ -630,6 +639,22 @@ enum UICheck {
 
     // — pictures for the README ————————————————————————————————————————————
 
+    /// Notes whether the popover's picture can go into the README, and only then saves it with `save`: it needs a
+    /// speaker, each shown by its name. The popover is the app's own view, so the panel's mask does not reach it: a
+    /// speaker whose name is not known yet is shown by its address, a secondary by address and serial number.
+    /// `record` is `note` in a run; a test passes its own.
+    static func popoverPicture(_ speakers: [PairModel.Speaker], _ suffix: String, record: (String, Bool, String) -> Void,
+                               save: () -> Void) {
+        let step = "popover picture shows no address (\(suffix))"
+        guard !speakers.isEmpty else {
+            record(step, false, "no speaker saved in the app | add yours in Settings › Speakers, then take the pictures again without --fresh")
+            return
+        }
+        let bare = speakers.filter { $0.name.isEmpty || $0.name == $0.base }
+        record(step, bare.isEmpty, bare.isEmpty ? "every speaker is shown by its name" : "\(bare.count) speaker(s) shown by address | take the pictures again")
+        if bare.isEmpty { save() }
+    }
+
     /// What the speakers were doing each time a picture for the README was taken. The pictures are
     /// minutes apart and shown together, so they have to agree.
     private static var pictured: [(moment: String, state: String)] = []
@@ -881,4 +906,6 @@ enum UICheck {
         return false
     }
 }
+
+extension ScanModel: UICheck.LaunchScan {}
 #endif

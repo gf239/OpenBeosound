@@ -183,5 +183,5 @@ var __checkWebFiles = typeof scriptArgs !== 'undefined' ? scriptArgs : arguments
   expect('a list emptied with Forget stays empty', read(), '');
 
   if (wrong.length) { for (const line of wrong) print('check-web: ' + line); throw new Error(wrong.length + ' of ' + checks + ' checks failed'); }
-  print('web/js: ' + checks + ' checks passed (functions that need no browser)');
+  print('web/js: ' + checks + ' checks passed');
 })();

@@ -45,8 +45,9 @@ would change one. The room compensation chart is drawn from made-up curves that 
 not every speaker reports any.
 
 `scripts/ui-check.sh --fresh` starts as a first launch: it erases the settings and panel data of OpenBeosound
-on this Mac, including those of an installed copy. A first launch saves a speaker only when the network has
-exactly one speaker or one stereo pair.
+on this Mac, including those of an installed copy. A first launch saves a speaker only when the scan of this
+Mac's subnet finds one speaker that answers, or one stereo pair. With more it saves none: the check then skips
+"speakers online" and the popover shows no speaker.
 
 The pictures and the report show addresses on your network, your speakers' names and serial numbers, your
 Wi-Fi name, paired Bluetooth devices and what is playing, so look before you share them.
@@ -61,9 +62,9 @@ pictures the check:
 - keeps speaker and pair names as they are
 
 It fails if the full panel still shows an address outside `192.168.x.x`, a MAC address, a serial number or a
-track. It also fails if the popover shows a speaker by its address because its name is not known yet, or if the
-speakers change what they do while the pictures are taken. Leave the speakers alone until the check ends. Look
-at every picture before you commit it.
+track. It also fails if the popover shows no speaker or shows one by its address because its name is not known
+yet, or if the speakers change what they do while the pictures are taken. Leave the speakers alone until the
+check ends. Look at every picture before you commit it.
 
 ## Pull requests
 
