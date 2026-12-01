@@ -28,6 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private(set) var settingsWindow: NSWindowController?
     private var volumeObserver: Task<Void, Never>?
     private var settingsObserver: AnyCancellable?
+    private var contentObserver: AnyCancellable?
     private var lastPopoverHeight: Int?
     private var rejectedMediaHost: String?
     /// The one extra sweep after the launch sweep is still to come (see retryLaunchSweepIfDue).
@@ -49,6 +50,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         buildMenu()
         installStatusItem()
+        // @Published sends before it sets, so the popover is measured on the next turn of the run loop.
+        contentObserver = Self.popoverGrows(speakers: model.$speakers, modes: model.$modes).sink { [weak self] in
+            DispatchQueue.main.async { self?.remeasurePopover() }
+        }
 
         // The listeners bind in the background so a network still coming up at login cannot hold back
         // the menu bar icon. Only what needs their ports (the media base, and a window to open at launch)
@@ -294,6 +299,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return NSSize(width: width, height: height)
     }
 
+    /// Sends each time the speakers, or the listening modes, go from none to some. A popover measured with
+    /// the empty state, while it asks the saved speakers or a sweep runs, is far shorter than the controls
+    /// that replace it, and the pass that brings the speakers reads their modes after it has shown them.
+    nonisolated static func popoverGrows<S: Publisher, M: Publisher>(speakers: S, modes: M) -> AnyPublisher<Void, Never>
+    where S.Output == [PairModel.Speaker], S.Failure == Never, M.Output == [(id: Int, name: String)], M.Failure == Never {
+        func arrive<P: Publisher>(_ list: P) -> AnyPublisher<Void, Never> where P.Output: Collection, P.Failure == Never {
+            list.map(\.isEmpty).removeDuplicates().filter { !$0 }.map { _ in () }.eraseToAnyPublisher()
+        }
+        return arrive(speakers).merge(with: arrive(modes)).eraseToAnyPublisher()
+    }
+
+    /// Only while it is shown: the next opening measures it anyway.
+    private func remeasurePopover() {
+        guard popover.isShown, let button = statusItem?.button else { return }
+        popover.contentSize = popoverSize(anchoredTo: button)
+    }
+
     private func showStatusMenu(_ sender: NSStatusBarButton) {
         let menu = NSMenu()
         let header = NSMenuItem(title: statusMenuHeader, action: nil, keyEquivalent: "")
@@ -428,15 +450,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let clean = base.trimmingCharacters(in: .whitespaces)
         guard SpeakerAPI.validate(base: clean), !settings.speakers.contains(clean) else { return }
         settings.speakers.append(clean)
+        // Add on a scan's row has recorded the serial number already; a speaker added by its address is
+        // asked for it when it first answers (PairModel), so a later scan can move it to a new address.
         model.refreshNow()
-        // A scan recognises a saved speaker at a new address by its serial number. Add on a scan's row
-        // records it; a speaker added by its address is asked, with the requests a scan sends.
-        guard !clean.contains("/"), settings.serials[clean] == nil else { return }
-        Task { @MainActor [weak self] in
-            guard let serial = await Scanner.serialNumber(of: clean), let self,
-                  self.settings.speakers.contains(clean), self.settings.serials[clean] == nil else { return }
-            self.settings.serials[clean] = serial
-        }
     }
 
     private func removeSpeaker(_ base: String) {

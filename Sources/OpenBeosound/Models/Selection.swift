@@ -6,21 +6,31 @@ import Foundation
 // - The lead is the one saved speaker the controls act on. A secondary reached through another listed
 //   speaker belongs to that speaker and never leads. Among the rest, one that answers comes first, then a
 //   pair's primary before a single speaker, then the lowest address. Probe order and sides play no part.
+//   A speaker that answered before still counts as answering after one missed probe: one late answer does
+//   not move the lead, and the lead keeps its pair, its secondary and its listening modes. On the second
+//   miss in a row, another speaker that answers takes the lead.
 // - The lead's group is the lead and the speakers reached through its proxy: its secondary.
 // - Volume, mute, listening mode, playback and Standby go to the lead. Bass, treble, Beosonic, directivity,
 //   loudness and Say “A” go to the lead's group, Say “Left” and “Right” to that side's speaker in it.
 //   No control reaches another saved speaker.
-// - While the lead does not answer, every control fails at once: "no speaker is reachable". While its
-//   secondary does not answer, the tone controls write the primary and say "primary only: the secondary
-//   is not reachable", and Say “A” is refused: "the secondary speaker is not reachable".
+// - While the lead does not answer, every control fails at once: Say “Left” and “Right” with "that speaker
+//   is not reachable", the others with "no speaker is reachable". While its secondary does not answer, the
+//   tone controls write the primary and say "primary only: the secondary is not reachable", and Say “A” is
+//   refused: "the secondary speaker is not reachable".
 // - The tiles show the lead's group; the other speakers are listed under them with their state. The title,
 //   the link badge, the listening modes, the right-click header and the menu bar volume follow the lead:
 //   another lead has its pair and its modes read on the pass it takes over.
+// - The address a pair's secondary had on the Wi-Fi stays saved, with its serial number. While the primary
+//   lists that secondary, the address is set aside, across launches too: it is not shown or listed, and it
+//   is asked only while that primary does not answer. Once the pair is undone, or a speaker answers at that
+//   address, it is used again.
 // - A sweep saves a speaker on its own only when it began with no speaker saved and none ever forgotten,
 //   and exactly one speaker answered: one speaker, or the primary of one stereo pair. Otherwise it lists
-//   what it found, each with Add. Every sweep moves a saved speaker that it finds at a new address.
+//   what it found, each with Add. Every sweep moves a saved speaker that it finds at a new address, by the
+//   serial number recorded for it; a saved speaker that answers without one is asked for it.
 // - The app sweeps at launch on the same condition, and once more the first time the popover or the
-//   Control window opens, if that sweep found no speaker. Forget is final: only Add brings a speaker back.
+//   Control window opens after that sweep has ended without finding a speaker. Forget is final: only Add
+//   brings a speaker back.
 
 /// The speakers the controls act on. Pure functions of the list PairModel publishes, in display order.
 enum Selection {
@@ -49,7 +59,13 @@ enum Selection {
         case .standalone: role = 1
         case .secondary: role = 2
         }
-        return (s.online ? 0 : 3) + role
+        return (countsAsAnswering(s) ? 0 : 3) + role
+    }
+
+    /// Whether a speaker ranks as one that answers: it answered on this pass, or it answered before and has
+    /// missed only this one probe. One late answer must not hand every control to another saved speaker.
+    static func countsAsAnswering(_ s: Speaker) -> Bool {
+        s.online || (s.lastOnline != nil && s.failures < 2)
     }
 
     /// By address as a number, so 192.168.1.9 comes before 192.168.1.10; the rest of a base breaks a tie.
@@ -137,11 +153,32 @@ enum Selection {
         return lead.online ? name : name + " (offline)"
     }
 
-    /// Whether a polling pass reads the stereo pairs and the listening modes: every fourth pass, and while a
-    /// speaker answers also when the last read is out of date (`fresh` is false: at a cold start, after no
-    /// speaker answered or after a new secondary turned up) or another speaker leads.
-    static func readsTopology(tick: Int, anyOnline: Bool, fresh: Bool, lead: String?, lastLead: String?) -> Bool {
-        tick % 4 == 1 || (anyOnline && (!fresh || lead != lastLead))
+    /// Whether a polling pass reads the stereo pairs and the listening modes: every fourth pass, on a pass where
+    /// a saved speaker answers that did not answer on the last one (`cameUp`), and while a speaker answers also
+    /// when the last read is out of date (`fresh` is false: at a cold start, after no speaker answered or after
+    /// a new secondary turned up) or another speaker leads.
+    static func readsTopology(tick: Int, anyOnline: Bool, fresh: Bool, cameUp: Bool, lead: String?, lastLead: String?) -> Bool {
+        tick % 4 == 1 || cameUp || (anyOnline && (!fresh || lead != lastLead))
+    }
+
+    /// Whether a saved speaker answers on this pass that did not answer on the last one. A pair that comes up
+    /// while a single speaker leads is a standalone speaker until its association is read, so it is read then.
+    static func cameUp(_ found: [Speaker], previous: [Speaker], saved: [String]) -> Bool {
+        found.contains { s in
+            s.online && saved.contains(s.base) && !previous.contains { $0.base == s.base && $0.online }
+        }
+    }
+
+    /// Whether the pair and the listening modes shown go at once, without waiting for a topology read: the
+    /// pair's primary or the lead of the last read is no longer saved.
+    static func dropsTopology(pairBase: String?, topologyLead: String?, saved: [String]) -> Bool {
+        [pairBase, topologyLead].contains { base in base.map { !saved.contains($0) } ?? false }
+    }
+
+    /// Whether a listening mode that `base` reported back after a write is shown as the active one: only while
+    /// that speaker still leads, as the mode chips are the lead's.
+    static func confirmsMode(from base: String, lead: Speaker?) -> Bool {
+        lead?.base == base
     }
 
     /// One polling pass in two steps. A base reached through a speaker that is polled too goes second, and
@@ -151,11 +188,65 @@ enum Selection {
         return (bases.filter { !behind.contains($0) }, behind)
     }
 
-    /// Saved addresses that a pair's secondary had on the Wi-Fi before it paired: a scan recorded the
-    /// secondary's serial number for them. Never the primary's own address, never a proxied one.
+    /// Saved addresses that a pair's secondary had on the Wi-Fi before it paired: the serial number recorded
+    /// for them is the secondary's. Never the primary's own address, never a proxied one.
     static func staleAddresses(secondarySerial: String, primary host: String, saved: [String], serials: [String: String]) -> [String] {
         guard !secondarySerial.isEmpty else { return [] }
         return saved.filter { $0 != host && !$0.contains("/") && serials[$0] == secondarySerial }
+    }
+
+    /// The saved addresses set aside, each with the primary that set it aside (see staleAddresses). `reads`
+    /// holds every association that answered on this topology read, by speaker, with the serial number of
+    /// the secondary it lists ("" for none); a pass without a read passes none. `answered` holds the plain
+    /// addresses that answered on this pass. An address is set aside once an association that answered lists
+    /// the serial number recorded for it, whether or not that secondary answers through its primary. It stays
+    /// set aside while that primary's association is not read, and is released once it answers without that
+    /// serial number, or once the primary or the address is no longer saved. A secondary is not on the
+    /// Wi-Fi: an address where a speaker answers is released, and not set aside while it answers.
+    static func setAside(_ current: [String: String], reads: [String: String], answered: Set<String>,
+                         saved: [String], serials: [String: String]) -> [String: String] {
+        var next = current.filter { address, primary in
+            saved.contains(address) && saved.contains(primary) && !answered.contains(address)
+                && (reads[primary].map { $0 == serials[address] } ?? true)
+        }
+        for (primary, serial) in reads {
+            for address in staleAddresses(secondarySerial: serial, primary: primary, saved: saved, serials: serials)
+            where !answered.contains(address) {
+                next[address] = primary
+            }
+        }
+        return next
+    }
+
+    /// The set-aside addresses a pass asks: those whose primary no longer counts as answering, or is set
+    /// aside itself. While the primary answers, its association says whether the pair still stands. Once it
+    /// stops, the pair may have been set up again the other way round, and a speaker that answers at the
+    /// address is back on the Wi-Fi. At launch none is asked before its primary has been.
+    static func asksAside(_ setAside: [String: String], previous: [Speaker]) -> [String] {
+        setAside.filter { _, primary in
+            setAside[primary] != nil || previous.contains { $0.base == primary && !countsAsAnswering($0) }
+        }.keys.sorted()
+    }
+
+    /// The saved addresses in use: all but those set aside, and a secondary saved by its proxy path behind
+    /// one. The popover shows these, Settings › Speakers lists them and the full panel starts from them.
+    static func inUse(_ saved: [String], setAside: [String: String]) -> [String] {
+        saved.filter { setAside[SpeakerAPI.host(of: $0)] == nil }
+    }
+
+    /// A scan recognises a saved speaker at a new address by its serial number. These are the saved plain
+    /// addresses that answered with none recorded, to be asked for it, and the addresses asked so far: each
+    /// once per launch, or again after it was forgotten and added again.
+    static func serialRequests(answered: [String], saved: [String], serials: [String: String],
+                               asked: Set<String>) -> (ask: [String], asked: Set<String>) {
+        let ask = answered.filter { !$0.contains("/") && saved.contains($0) && (serials[$0] ?? "").isEmpty && !asked.contains($0) }
+        return (ask, asked.filter { saved.contains($0) }.union(ask))
+    }
+
+    /// Whether the serial number a saved speaker gave is recorded: only while its address is still saved and
+    /// still has none, as a scan or Add may have recorded one meanwhile.
+    static func recordsSerial(_ serial: String, for base: String, saved: [String], serials: [String: String]) -> Bool {
+        !serial.isEmpty && saved.contains(base) && (serials[base] ?? "").isEmpty
     }
 }
 
@@ -206,14 +297,23 @@ enum ScanPolicy {
         }
     }
 
-    /// What the popover says under "No speakers yet.", from the last sweep. A speaker it found that is saved
-    /// gets its tile once the next poll has asked it.
+    /// The first line the popover shows while it has no speaker to show. With speakers saved, the first pass
+    /// has not reported them yet: it is still asking them.
+    static func emptyTitle(saved: [String]) -> String {
+        switch saved.count {
+        case 0: return "No speakers yet."
+        case 1: return "Asking the saved speaker…"
+        default: return "Asking the saved speakers…"
+        }
+    }
+
+    /// What the popover says under that line, from the last sweep; nothing while it asks the saved speakers.
     static func emptyNote(phase: ScanModel.Phase, found: [Found], saved: [String]) -> String {
+        guard saved.isEmpty else { return "" }
         switch phase {
         case .sweeping, .identifying:
             return "Looking for speakers on this network…"
         case .finished:
-            if found.contains(where: { saved.contains($0.ip) }) { return "A speaker the network scan found is saved." }
             let n = found.filter { $0.api == "ok" }.count
             if n == 0 { return "The network scan found no speaker. Add one by its address in Settings, or scan again there." }
             return n == 1 ? "The network scan found a speaker. Click Add next to it in Settings."

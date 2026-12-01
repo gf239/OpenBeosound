@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import Testing
 @testable import OpenBeosound
@@ -218,6 +219,41 @@ import Testing
         #expect(Selection.menuHeader(pairName: nil, lead: Self.speaker("192.168.1.20", "", online: false)) == "192.168.1.20 (offline)")
     }
 
+    // — one missed probe ——————————————————————————————————————————————
+
+    /// A pair and another room. One missed probe of the primary keeps the pair the lead: its controls fail at
+    /// once for that pass instead of acting on the other room. The second miss in a row hands the lead over.
+    @Test func theLeadKeepsItsPlaceThroughOneMissedProbe() {
+        let kitchen = Self.speaker("192.168.1.11", "Kitchen")
+        var primary = Self.speaker("192.168.1.30", "Beolab 8 Left", side: .left, role: .primary)
+        var secondary = Self.speaker("192.168.1.30/proxy/12345678", "Beolab 8 Right", side: .right, role: .secondary)
+        primary.lastOnline = Date()
+        secondary.lastOnline = Date()
+        let once = [PairModel.missed(primary), kitchen, PairModel.missed(secondary)]
+        let lead = Selection.lead(of: once)
+        #expect(lead?.base == primary.base)
+        let group = Selection.group(of: lead, in: once)
+        #expect(Self.bases(group) == [primary.base, secondary.base])
+        #expect(Self.bases(Selection.others(of: lead, in: once)) == [kitchen.base])
+        #expect(Selection.reach(lead: lead, group: group) == nil)
+        #expect(Selection.testPlan(.both, lead: lead, group: group, paired: true) == .refuse("no speaker is reachable"))
+        #expect(Selection.testPlan(.left, lead: lead, group: group, paired: true) == .refuse("that speaker is not reachable"))
+        #expect(Selection.menuHeader(pairName: "Beolab 8", lead: lead) == "Beolab 8 (offline)")
+
+        // The second miss in a row: the kitchen, which answers, leads.
+        let twice = [PairModel.missed(once[0]), kitchen, PairModel.missed(once[2])]
+        #expect(Selection.lead(of: twice)?.base == kitchen.base)
+
+        // A speaker that has not answered since launch has no place to keep, even at a lower address.
+        let cold = PairModel.missed(Self.speaker("192.168.1.10", "192.168.1.10", online: false))
+        #expect(Selection.lead(of: [cold, kitchen])?.base == kitchen.base)
+
+        // The pair is off and the kitchen leads: one missed probe of the kitchen does not hand the lead to the pair.
+        var seen = kitchen
+        seen.lastOnline = Date()
+        #expect(Selection.lead(of: [twice[0], PairModel.missed(seen), twice[2]])?.base == kitchen.base)
+    }
+
     /// A speaker that misses a probe: CHECKING the first time after launch, OFFLINE once it is the
     /// second miss or the speaker had answered before.
     @Test func missedProbes() {
@@ -262,6 +298,32 @@ import Testing
         #expect(ScanPolicy.move(Self.found("192.168.1.23", serial: "87654321"), saved: ["192.168.1.30"], serials: serials) == nil)
     }
 
+    /// A speaker added by its address while it did not answer has no serial number recorded, so a scan could
+    /// not move it. A saved speaker that answers without one is asked for it, once per launch.
+    @Test func aSavedSpeakerThatAnswersIsAskedForItsSerialNumber() {
+        let added = "192.168.1.20", scanned = "192.168.1.30", secondary = "192.168.1.30/proxy/12345678"
+        let saved = [added, scanned, secondary]
+        let serials = [scanned: "87654321"]
+        // Not one with a serial number, a proxied one or one that is not saved.
+        let first = Selection.serialRequests(answered: [added, scanned, secondary, "192.168.1.40"],
+                                             saved: saved, serials: serials, asked: [])
+        #expect(first.ask == [added])
+        #expect(first.asked == [added])
+        // Asked once: not again on the next pass, even when it gave none.
+        #expect(Selection.serialRequests(answered: [added], saved: saved, serials: serials, asked: first.asked).ask.isEmpty)
+        // Forgotten and added again: asked again.
+        let forgotten = Selection.serialRequests(answered: [], saved: [scanned], serials: serials, asked: first.asked)
+        #expect(forgotten.asked.isEmpty)
+        #expect(Selection.serialRequests(answered: [added], saved: saved, serials: serials, asked: forgotten.asked).ask == [added])
+        // An empty serial number is none.
+        #expect(Selection.serialRequests(answered: [added], saved: saved, serials: [added: ""], asked: []).ask == [added])
+        // Recorded only while the address is still saved and still has none.
+        #expect(Selection.recordsSerial("12345678", for: added, saved: saved, serials: serials))
+        #expect(!Selection.recordsSerial("12345678", for: added, saved: [scanned], serials: serials))
+        #expect(!Selection.recordsSerial("12345678", for: added, saved: saved, serials: [added: "11111111"]))
+        #expect(!Selection.recordsSerial("", for: added, saved: saved, serials: serials))
+    }
+
     /// Add by address records the serial number the way a scan does, so a later scan can move the speaker.
     @Test func serialNumbers() {
         let jid = "3150.1200298.12345678@products.bang-olufsen.com"
@@ -285,24 +347,117 @@ import Testing
     /// mode chips are the lead's. With one pair the lead does not change, so its schedule is the one it had.
     @Test func topologyIsReadWhenAnotherSpeakerLeads() {
         let pair = "192.168.1.20", kitchen = "192.168.1.11"
-        #expect((1...8).filter { Selection.readsTopology(tick: $0, anyOnline: true, fresh: true, lead: pair, lastLead: pair) } == [1, 5])
-        #expect(Selection.readsTopology(tick: 2, anyOnline: true, fresh: false, lead: pair, lastLead: pair))
+        #expect((1...8).filter { Selection.readsTopology(tick: $0, anyOnline: true, fresh: true, cameUp: false, lead: pair, lastLead: pair) } == [1, 5])
+        #expect(Selection.readsTopology(tick: 2, anyOnline: true, fresh: false, cameUp: false, lead: pair, lastLead: pair))
         // The pair stops answering and the kitchen, which answers, leads: read at once, and again when the pair is back.
-        #expect(Selection.readsTopology(tick: 2, anyOnline: true, fresh: true, lead: kitchen, lastLead: pair))
-        #expect(Selection.readsTopology(tick: 3, anyOnline: true, fresh: true, lead: pair, lastLead: kitchen))
+        #expect(Selection.readsTopology(tick: 2, anyOnline: true, fresh: true, cameUp: false, lead: kitchen, lastLead: pair))
+        #expect(Selection.readsTopology(tick: 3, anyOnline: true, fresh: true, cameUp: false, lead: pair, lastLead: kitchen))
         // Nothing answers: every fourth pass only.
-        #expect(!Selection.readsTopology(tick: 2, anyOnline: false, fresh: false, lead: kitchen, lastLead: pair))
-        #expect(Selection.readsTopology(tick: 5, anyOnline: false, fresh: false, lead: pair, lastLead: pair))
+        #expect(!Selection.readsTopology(tick: 2, anyOnline: false, fresh: false, cameUp: false, lead: kitchen, lastLead: pair))
+        #expect(Selection.readsTopology(tick: 5, anyOnline: false, fresh: false, cameUp: false, lead: pair, lastLead: pair))
     }
 
-    /// Once a pair's secondary answers through its primary, the address a scan saved for it before it
-    /// paired is dropped: it would show as a third, offline tile.
+    /// Saved: a single speaker at a lower address, and a pair that is switched on after it. Until its
+    /// association is read the primary is a standalone speaker and the single speaker leads, so it is read on
+    /// the pass the primary first answers.
+    @Test func aSpeakerThatComesUpHasItsPairReadAtOnce() {
+        let saved = ["192.168.1.11", "192.168.1.30"]
+        let kitchen = Self.speaker("192.168.1.11", "Kitchen")
+        let off = PairModel.missed(PairModel.missed(Self.speaker("192.168.1.30", "192.168.1.30", online: false)))
+        let back = Self.speaker("192.168.1.30", "Beolab 8 Left")
+        #expect(Selection.lead(of: [kitchen, back])?.base == kitchen.base)
+        #expect(Selection.cameUp([kitchen, back], previous: [kitchen, off], saved: saved))
+        #expect(Selection.readsTopology(tick: 2, anyOnline: true, fresh: true, cameUp: true, lead: kitchen.base, lastLead: kitchen.base))
+        // On the next pass nothing came up, and the usual schedule applies.
+        #expect(!Selection.cameUp([kitchen, back], previous: [kitchen, back], saved: saved))
+        #expect(!Selection.readsTopology(tick: 3, anyOnline: true, fresh: true, cameUp: false, lead: kitchen.base, lastLead: kitchen.base))
+        // A speaker asked for the first time has not answered before.
+        #expect(Selection.cameUp([kitchen], previous: [], saved: saved))
+        // A secondary found through its primary is not a saved speaker, and one that does not answer has not come up.
+        let secondary = Self.speaker("192.168.1.30/proxy/12345678", "Beolab 8 Right", role: .secondary)
+        #expect(!Selection.cameUp([kitchen, back, secondary], previous: [kitchen, back], saved: saved))
+        #expect(!Selection.cameUp([kitchen, off], previous: [kitchen, off], saved: saved))
+    }
+
+    /// Forget on the pair while no other speaker answers, so no topology read follows: its name, link grade
+    /// and modes go on that pass all the same.
+    @Test func aForgottenPairGoesAtOnce() {
+        let pair = "192.168.1.20", kitchen = "192.168.1.30"
+        #expect(Selection.dropsTopology(pairBase: pair, topologyLead: pair, saved: [kitchen]))
+        #expect(Selection.dropsTopology(pairBase: nil, topologyLead: pair, saved: [kitchen]))
+        #expect(Selection.dropsTopology(pairBase: pair, topologyLead: kitchen, saved: [kitchen]))
+        #expect(!Selection.dropsTopology(pairBase: pair, topologyLead: pair, saved: [pair, kitchen]))
+        #expect(!Selection.dropsTopology(pairBase: nil, topologyLead: kitchen, saved: [kitchen]))
+        #expect(!Selection.dropsTopology(pairBase: nil, topologyLead: nil, saved: []))
+    }
+
+    /// A listening mode read back from a speaker that no longer leads is not shown on the new lead's chips.
+    @Test func aModeConfirmedByAnotherSpeakerIsNotShown() {
+        let kitchen = Self.speaker("192.168.1.30", "Kitchen")
+        #expect(Selection.confirmsMode(from: Self.left.base, lead: Self.left))
+        #expect(!Selection.confirmsMode(from: Self.left.base, lead: kitchen))
+        #expect(!Selection.confirmsMode(from: Self.left.base, lead: nil))
+    }
+
+    /// The saved addresses whose recorded serial number is a pair's secondary's: never the primary's own
+    /// address, never a proxied one, never one without a serial number.
     @Test func secondarysOldAddress() {
         let saved = ["192.168.1.20", "192.168.1.21", "192.168.1.20/proxy/12345678"]
         let serials = ["192.168.1.20": "87654321", "192.168.1.21": "12345678"]
         #expect(Selection.staleAddresses(secondarySerial: "12345678", primary: "192.168.1.20", saved: saved, serials: serials) == ["192.168.1.21"])
         #expect(Selection.staleAddresses(secondarySerial: "87654321", primary: "192.168.1.20", saved: saved, serials: serials).isEmpty)
         #expect(Selection.staleAddresses(secondarySerial: "", primary: "192.168.1.20", saved: saved, serials: ["192.168.1.21": ""]).isEmpty)
+    }
+
+    /// The address a speaker had on the Wi-Fi before it became a pair's secondary stays saved. It is set aside
+    /// while the primary lists that secondary, whether or not the secondary answers, and used again after Unpair.
+    @Test func aSecondarysOldAddressIsSetAsideWhileItIsPaired() {
+        let primary = "192.168.1.20", old = "192.168.1.21", kitchen = "192.168.1.30"
+        let saved = [primary, old, kitchen]
+        let serials = [primary: "87654321", old: "12345678", kitchen: "11111111"]
+        let aside = Selection.setAside([:], reads: [primary: "12345678", kitchen: ""], answered: [primary, kitchen],
+                                       saved: saved, serials: serials)
+        #expect(aside == [old: primary])
+        #expect(Selection.inUse(saved, setAside: aside) == [primary, kitchen])
+        #expect(Selection.inUse(saved, setAside: [:]) == saved)
+        // A secondary saved by its proxy path behind a set-aside address is set aside with it.
+        #expect(Selection.inUse(saved + [old + "/proxy/87654321"], setAside: aside) == [primary, kitchen])
+        // Kept on passes without a read, on reads that do not reach that primary's association, and while it
+        // still lists the secondary.
+        #expect(Selection.setAside(aside, reads: [:], answered: [], saved: saved, serials: serials) == aside)
+        #expect(Selection.setAside(aside, reads: [kitchen: ""], answered: [kitchen], saved: saved, serials: serials) == aside)
+        #expect(Selection.setAside(aside, reads: [primary: "12345678"], answered: [primary], saved: saved, serials: serials) == aside)
+        // Released after Unpair, when the primary pairs with another speaker, or once either address is forgotten.
+        #expect(Selection.setAside(aside, reads: [primary: ""], answered: [primary], saved: saved, serials: serials).isEmpty)
+        #expect(Selection.setAside(aside, reads: [primary: "99999999"], answered: [primary], saved: saved, serials: serials).isEmpty)
+        #expect(Selection.setAside(aside, reads: [:], answered: [], saved: [old, kitchen], serials: serials).isEmpty)
+        #expect(Selection.setAside(aside, reads: [:], answered: [], saved: [primary, kitchen], serials: serials).isEmpty)
+        // A secondary is not on the Wi-Fi: a speaker that answers at the address releases it, even while the
+        // primary's association still lists that serial number, and an address that answers is not set aside.
+        #expect(Selection.setAside(aside, reads: [:], answered: [old], saved: saved, serials: serials).isEmpty)
+        #expect(Selection.setAside(aside, reads: [primary: "12345678"], answered: [primary, old], saved: saved, serials: serials).isEmpty)
+        #expect(Selection.setAside([:], reads: [primary: "12345678"], answered: [primary, old], saved: saved, serials: serials).isEmpty)
+        // Paired again the other way round, once the old address is used again: the first primary's is set aside.
+        #expect(Selection.setAside([:], reads: [old: "87654321"], answered: [old], saved: saved, serials: serials) == [primary: old])
+    }
+
+    /// A set-aside address is asked only once its primary stops answering: the pair may have been set up again
+    /// the other way round, with the speaker at that address as the primary, back on the Wi-Fi.
+    @Test func aSetAsideAddressIsAskedOnlyWhileItsPrimaryIsSilent() {
+        let primary = "192.168.1.20", old = "192.168.1.21"
+        let aside = [old: primary]
+        var seen = Self.speaker(primary, "Beolab 8 Left", side: .left, role: .primary)
+        seen.lastOnline = Date()
+        #expect(Selection.asksAside(aside, previous: [seen]).isEmpty)
+        // One missed probe is not enough, as for the lead (Selection.countsAsAnswering); the second is.
+        let once = PairModel.missed(seen)
+        #expect(Selection.asksAside(aside, previous: [once]).isEmpty)
+        #expect(Selection.asksAside(aside, previous: [PairModel.missed(once)]) == [old])
+        // At launch the primary is asked first; off since launch, it has missed once and counts as silent.
+        #expect(Selection.asksAside(aside, previous: []).isEmpty)
+        #expect(Selection.asksAside(aside, previous: [PairModel.missed(Speaker(base: primary))]) == [old])
+        // A primary that is set aside itself does not answer on the Wi-Fi either.
+        #expect(Selection.asksAside([old: primary, primary: "192.168.1.30"], previous: []) == [old])
     }
 
     // — when a scan saves speakers ————————————————————————————————————————
@@ -347,9 +502,42 @@ import Testing
                 == "The network scan found a speaker. Click Add next to it in Settings.")
         #expect(ScanPolicy.emptyNote(phase: .finished, found: [Self.found("192.168.1.20"), Self.found("192.168.1.30"), Self.found("192.168.1.40")], saved: [])
                 == "The network scan found 3 speakers. Click Add next to yours in Settings.")
-        // The sweep has just saved it, and the first poll has not asked it yet: no Add to click.
-        #expect(ScanPolicy.emptyNote(phase: .finished, found: [Self.found("192.168.1.20")], saved: ["192.168.1.20"])
-                == "A speaker the network scan found is saved.")
         #expect(ScanPolicy.emptyNote(phase: .idle, found: [], saved: []) == "Add a speaker address in Settings, or scan the network there.")
+        #expect(ScanPolicy.emptyTitle(saved: []) == "No speakers yet.")
+        // Speakers are saved and the first pass has not reported them yet, at launch or just after a sweep
+        // saved one: the popover says it is asking them, and has no step to suggest.
+        #expect(ScanPolicy.emptyTitle(saved: ["192.168.1.20"]) == "Asking the saved speaker…")
+        #expect(ScanPolicy.emptyTitle(saved: ["192.168.1.20", "192.168.1.30"]) == "Asking the saved speakers…")
+        #expect(ScanPolicy.emptyNote(phase: .idle, found: [], saved: ["192.168.1.20"]) == "")
+        #expect(ScanPolicy.emptyNote(phase: .finished, found: [Self.found("192.168.1.20")], saved: ["192.168.1.20"]) == "")
+    }
+
+    /// The popover is sized when it opens. When the first speakers arrive while it is shown, the controls
+    /// replace the much shorter empty state, and the mode card follows once the modes are read: it is
+    /// measured again at each, and only then.
+    @Test func thePopoverIsMeasuredAgainWhenTheFirstSpeakersArrive() {
+        let speakers = PassthroughSubject<[Speaker], Never>()
+        let modes = PassthroughSubject<[(id: Int, name: String)], Never>()
+        var sent = 0
+        let watch = AppDelegate.popoverGrows(speakers: speakers, modes: modes).sink { sent += 1 }
+        defer { watch.cancel() }
+        speakers.send([])
+        modes.send([])
+        #expect(sent == 0)
+        speakers.send([Self.left])
+        #expect(sent == 1)
+        speakers.send([Self.left, Self.right])
+        #expect(sent == 1)
+        modes.send([(id: 1, name: "Music"), (id: 2, name: "Movie")])
+        #expect(sent == 2)
+        modes.send([(id: 1, name: "Music")])
+        #expect(sent == 2)
+        // Another lead: no modes until its own are read, then its card.
+        modes.send([])
+        modes.send([(id: 100, name: "Optimised")])
+        #expect(sent == 3)
+        speakers.send([])
+        speakers.send([Self.left])
+        #expect(sent == 4)
     }
 }

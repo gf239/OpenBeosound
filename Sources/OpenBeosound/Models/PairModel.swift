@@ -8,6 +8,30 @@ import Foundation
 final class PairModel: ObservableObject {
     static let shared = PairModel()
 
+    /// How the model reaches the speakers: SpeakerAPI and Scanner in the app, a table in the tests.
+    struct Link: Sendable {
+        var json: @Sendable (_ base: String, _ path: String, _ timeout: TimeInterval) async throws -> Any?
+        var send: @Sendable (_ base: String, _ method: String, _ path: String, _ body: Data?, _ timeout: TimeInterval) async throws -> Void
+        var serialNumber: @Sendable (_ base: String) async -> String?
+
+        static let live = Link(
+            json: { try await SpeakerAPI.json(base: $0, path: $1, timeout: $2) },
+            send: { _ = try await SpeakerAPI.send(base: $0, method: $1, path: $2, body: $3, timeout: $4) },
+            serialNumber: { await Scanner.serialNumber(of: $0) })
+    }
+
+    private let link: Link
+    private let settings: Settings
+    private let log: (String, AppLog.Kind) -> Void
+
+    /// The app has one model, `shared`; a test gives its own the speakers, settings and log it needs.
+    init(link: Link = .live, settings: Settings? = nil,
+         log: @escaping (String, AppLog.Kind) -> Void = { AppLog.shared.add($0, $1) }) {
+        self.link = link
+        self.settings = settings ?? .shared
+        self.log = log
+    }
+
     enum Side { case left, right, unknown }
     enum Role { case primary, secondary, standalone }
 
@@ -100,6 +124,8 @@ final class PairModel: ObservableObject {
     /// The lead after the last topology read. Another lead has its pair and listening modes read on the
     /// pass it takes over, so the title, the link badge and the mode chips are never another speaker's.
     private var topologyLead: String?
+    /// Saved addresses asked for their serial number this launch (Selection.serialRequests).
+    private var serialsAsked: Set<String> = []
 
     // — lifecycle ————————————————————————————————————————————————
 
@@ -113,9 +139,9 @@ final class PairModel: ObservableObject {
                 attempt += 1
                 let seconds: Double
                 if settled {
-                    seconds = await MainActor.run { Settings.shared.healthIntervalSeconds }
+                    seconds = await MainActor.run { self?.settings.healthIntervalSeconds ?? 5 }
                 } else {
-                    seconds = attempt < 6 ? 1.5 : await MainActor.run { Settings.shared.healthIntervalSeconds }
+                    seconds = attempt < 6 ? 1.5 : await MainActor.run { self?.settings.healthIntervalSeconds ?? 5 }
                 }
                 try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
             }
@@ -138,8 +164,8 @@ final class PairModel: ObservableObject {
     ///
     /// Each pass runs in a task of its own: a caller that is cancelled while it waits (a write that a
     /// newer one or Reset replaced, the polling loop at quit) must not cancel the probes with it,
-    /// or every speaker would be marked offline until the next poll.
-    private func refresh() async {
+    /// or every speaker would be marked offline until the next poll. The tests run their passes here.
+    func refresh() async {
         if refreshing { refreshAgain = true; return }
         refreshing = true
         repeat {
@@ -151,10 +177,19 @@ final class PairModel: ObservableObject {
 
     private func performRefresh() async {
         let started = Date()
-        let saved = Settings.shared.speakers
-        // A proxied secondary exists only through its primary: when the primary is removed, so is it.
-        proxyBases.removeAll { !saved.contains(SpeakerAPI.host(of: $0)) }
-        let bases = saved + proxyBases.filter { !saved.contains($0) }
+        let saved = settings.speakers
+        // A forgotten primary or lead takes its pair and modes with it on this pass, even if nothing answers.
+        if Selection.dropsTopology(pairBase: pairBase, topologyLead: topologyLead, saved: saved) {
+            pairName = nil; pairBase = nil; topologyLead = nil; linkQuality = ""; linkDetail = ""
+            dropModes()
+        }
+        updateSetAside(reads: [:], answered: [])     // an address whose primary, or itself, is no longer saved is released
+        let inUse = settings.speakersInUse
+        // A proxied secondary exists only through its primary: when the primary is removed or set aside, so is it.
+        proxyBases.removeAll { !inUse.contains(SpeakerAPI.host(of: $0)) }
+        let bases = inUse + proxyBases.filter { !saved.contains($0) }
+        // A set-aside address is asked only once its primary stops answering (Selection.asksAside).
+        let aside = Selection.asksAside(settings.setAside, previous: speakers)
         guard !bases.isEmpty else {
             speakers = []; pairName = nil; pairBase = nil; topologyLead = nil; linkQuality = ""; linkDetail = ""
             topologyFresh = false
@@ -167,8 +202,12 @@ final class PairModel: ObservableObject {
 
         // A secondary's address carries its serial number. It is asked for only through a primary that
         // has just answered, so a Mac on another network does not send it to whoever has that address there.
-        let steps = Selection.probeOrder(bases)
+        let steps = Selection.probeOrder(bases + aside)
         var found = await probeAll(steps.first, rename: rename)
+        // A speaker that answers at a set-aside address is on the Wi-Fi, so no secondary: the address is in use
+        // again from this pass. One that does not answer is not shown.
+        updateSetAside(reads: [:], answered: Set(found.filter { $0.online && aside.contains($0.base) }.map(\.base)))
+        found.removeAll { settings.setAside[SpeakerAPI.host(of: $0.base)] != nil }
         let answered = Set(found.filter(\.online).map(\.base))
         let reachable = steps.behind.filter { answered.contains(SpeakerAPI.host(of: $0)) }
         found += await probeAll(reachable, rename: rename)
@@ -176,12 +215,14 @@ final class PairModel: ObservableObject {
             found.append(Self.unasked(base: base, previous: speakers.first { $0.base == base }))
         }
 
-        // Topology and the mode list change rarely, so they are read every fourth tick — but always on
-        // the tick a speaker becomes reachable, or a cold start shows no pair for up to 20 s, and on the
-        // tick another speaker leads. Each probe kept its speaker's last role, so the lead is known here.
+        // Topology and the mode list change rarely, so they are read every fourth tick. They are also read on
+        // the tick a saved speaker answers that did not answer on the last one, so a pair that comes up, at a
+        // cold start or after a single speaker, leads at once rather than up to 20 s later, and on the tick
+        // another speaker leads. Each probe kept its speaker's last role, so the lead is known here.
         let anyOnline = found.contains { $0.online }
         let lastLead = topologyLead
         let slow = Selection.readsTopology(tick: tick, anyOnline: anyOnline, fresh: topologyFresh,
+                                           cameUp: Selection.cameUp(found, previous: speakers, saved: saved),
                                            lead: Selection.lead(of: found)?.base, lastLead: lastLead)
         if slow {
             topologyFresh = anyOnline
@@ -192,15 +233,16 @@ final class PairModel: ObservableObject {
         }
         if !anyOnline { topologyFresh = false }
         // The mode chips belong to the lead: another lead's are read below, and none are offered until then.
-        if topologyLead != lastLead { modes = []; activeModeID = nil }
+        if topologyLead != lastLead { dropModes() }
+        askSerials(found)
         // Log the transitions only: a line every five seconds would bury anything worth reading.
         for speaker in found {
             let previous = speakers.first { $0.base == speaker.base }
             if previous?.online != speaker.online, speaker.online || speaker.status == "OFFLINE" {
-                AppLog.shared.add("\(speaker.name) [\(speaker.base)]: \(speaker.online ? "online" : "offline")",
-                                  speaker.online ? .good : .warn)
+                log("\(speaker.name) [\(speaker.base)]: \(speaker.online ? "online" : "offline")",
+                    speaker.online ? .good : .warn)
             } else if let previous, previous.status != speaker.status, speaker.online {
-                AppLog.shared.add("\(speaker.name): \(previous.status) → \(speaker.status)")
+                log("\(speaker.name): \(previous.status) → \(speaker.status)", .info)
             }
         }
         // Whatever was confirmed before this pass began is in its readings; what came later is newer.
@@ -212,14 +254,52 @@ final class PairModel: ObservableObject {
         if slow { await readModes(started: started) }
     }
 
+    /// The mode chips, the active mode, its confirmation and a write's pending chip are the lead's: another
+    /// lead shows none of them until its own modes are read.
+    private func dropModes() {
+        modes = []; activeModeID = nil; modeVerifiedAt = nil; pending.mode = nil
+    }
+
+    /// Selection.setAside, kept in Settings, with one log line for each address set aside or released, never
+    /// one per pass.
+    private func updateSetAside(reads: [String: String], answered: Set<String>) {
+        let current = settings.setAside
+        let next = Selection.setAside(current, reads: reads, answered: answered, saved: settings.speakers, serials: settings.serials)
+        guard next != current else { return }
+        for (address, primary) in next.sorted(by: { $0.key < $1.key }) where current[address] == nil {
+            log("\(address) is set aside: the speaker saved there is now the secondary of \(primary)", .info)
+        }
+        for address in current.keys.sorted() where next[address] == nil {
+            log("\(address) is no longer set aside", .info)
+        }
+        settings.setAside = next
+    }
+
+    /// Asks a saved speaker that answered without a serial number recorded for it, once per launch, so a
+    /// later scan can move it to a new address. Add by address relies on this too.
+    private func askSerials(_ found: [Speaker]) {
+        let requests = Selection.serialRequests(answered: found.filter(\.online).map(\.base), saved: settings.speakers,
+                                                serials: settings.serials, asked: serialsAsked)
+        serialsAsked = requests.asked
+        for base in requests.ask {
+            Task {
+                guard let serial = await link.serialNumber(base),
+                      Selection.recordsSerial(serial, for: base, saved: settings.speakers,
+                                              serials: settings.serials) else { return }
+                settings.serials[base] = serial
+            }
+        }
+    }
+
     /// Probes `bases` at the same time.
     private func probeAll(_ bases: [String], rename: Bool) async -> [Speaker] {
         guard !bases.isEmpty else { return [] }
         var found: [Speaker] = []
+        let link = link
         await withTaskGroup(of: Speaker.self) { group in
             for base in bases {
                 let previous = speakers.first { $0.base == base }
-                group.addTask { await Self.probe(base: base, previous: previous, rename: rename) }
+                group.addTask { await Self.probe(base: base, previous: previous, rename: rename, link: link) }
             }
             for await s in group { found.append(s) }
         }
@@ -246,11 +326,11 @@ final class PairModel: ObservableObject {
     }
 
     /// One speaker's live state. Runs off the main actor: it is pure networking plus parsing.
-    private nonisolated static func probe(base: String, previous: Speaker?, rename: Bool) async -> Speaker {
+    private nonisolated static func probe(base: String, previous: Speaker?, rename: Bool, link: Link) async -> Speaker {
         var s = previous ?? Speaker(base: base)
         if s.name.isEmpty { s.name = base }          // an unreachable speaker still shows its address
         s.lastCheck = Date()
-        guard let raw = try? await SpeakerAPI.json(base: base, path: "state", timeout: 3),
+        guard let raw = try? await link.json(base, "state", 3),
               let st = raw as? [String: Any] else {
             return missed(s)
         }
@@ -280,7 +360,7 @@ final class PairModel: ObservableObject {
         s.status = statusWord(st)
 
         if rename || s.name.isEmpty || s.name == base {
-            if let me = try? await SpeakerAPI.json(base: base, path: "beolink/self", timeout: 3) as? [String: Any],
+            if let me = try? await link.json(base, "beolink/self", 3) as? [String: Any],
                let n = me["friendlyName"] as? String, !n.isEmpty {
                 s.name = n
             } else if s.name.isEmpty {
@@ -320,8 +400,8 @@ final class PairModel: ObservableObject {
     private func readTopology(into list: inout [Speaker]) async {
         var names: [String: String] = [:]     // a primary's base → its pair's name
         var primaries: Set<String> = []       // the speakers that answered as a primary this pass
-        var unread: Set<String> = []          // the speakers that answer but whose association did not
-        var stale: [String] = []              // saved addresses that a secondary had before it paired
+        var unread: Set<String> = []          // the speakers that keep what the last read found for them
+        var reads: [String: String] = [:]     // the associations that answered → their secondary's serial, "" for none
         var discovered: [String] = []
         // Whether any association call actually completed this pass — every speaker being briefly
         // offline (a Wi-Fi hiccup, sleep/wake) must not be read as "the pair was dissolved": that would
@@ -331,11 +411,12 @@ final class PairModel: ObservableObject {
 
         for i in list.indices where list[i].online && !list[i].base.contains("/proxy/") {
             let base = list[i].base
-            guard let assoc = try? await SpeakerAPI.json(base: base, path: "speakerlink/association", timeout: 4) as? [String: Any] else {
+            guard let assoc = try? await link.json(base, "speakerlink/association", 4) as? [String: Any] else {
                 unread.insert(base)
                 continue
             }
             answered = true
+            reads[base] = ""
             let type = assoc["type"] as? String ?? "standalone"
             guard type != "standalone" else { list[i].role = .standalone; list[i].side = .unknown; continue }
 
@@ -346,22 +427,23 @@ final class PairModel: ObservableObject {
                 primaries.insert(base)
                 names[base] = assoc["name"] as? String
                 if let sec = assoc["secondary"] as? [String: Any], let serial = sec["serialNumber"] as? String {
+                    reads[base] = serial
                     let proxy = "\(SpeakerAPI.host(of: base))/proxy/\(serial)"
                     discovered.append(proxy)
                     if let j = list.firstIndex(where: { $0.base == proxy }) {
                         list[j].role = .secondary
                         list[j].side = side(of: sec["channel"] as? String)
-                        // Once the secondary answers through its primary, the address it had on the Wi-Fi is not its own any more.
-                        if list[j].online {
-                            stale += Selection.staleAddresses(secondarySerial: serial, primary: base,
-                                                              saved: Settings.shared.speakers, serials: Settings.shared.serials)
-                        }
                     }
                 }
             } else {
                 list[i].role = .secondary
                 list[i].side = .unknown
             }
+        }
+        // A speaker that missed only this one probe keeps its place as the lead (Selection.countsAsAnswering),
+        // and with it what the last read found: its pair, its link grade and its secondary.
+        for s in list where !s.online && Selection.countsAsAnswering(s) && !s.base.contains("/proxy/") {
+            unread.insert(s.base)
         }
 
         guard answered else { return }   // nobody answered this pass — leave the last known topology alone
@@ -371,20 +453,18 @@ final class PairModel: ObservableObject {
         // schedule) so it does not sit mislabelled as standalone/unknown-side for up to three ticks.
         let newlyDiscovered = discovered.contains { base in !list.contains { $0.base == base } }
         for b in discovered where !proxyBases.contains(b) { proxyBases.append(b) }
-        // A primary that answers but whose association did not keeps its secondary until it says otherwise.
+        // A primary in unread keeps its secondary until its association says otherwise.
         proxyBases.removeAll { b in
             !discovered.contains(b) && !(list.first { $0.base == b }?.online ?? false) && !unread.contains(SpeakerAPI.host(of: b))
         }
         if newlyDiscovered { topologyFresh = false }
-        for address in Set(stale) {
-            Settings.shared.speakers.removeAll { $0 == address }
-            Settings.shared.serials[address] = nil
-            AppLog.shared.add("\(address) is no longer saved: that speaker is now a secondary, reached through its primary")
-        }
-        list.removeAll { stale.contains($0.base) }
+        // The address a secondary had on the Wi-Fi is not its own while it is paired. It stays saved, so the
+        // speaker is back once the pair is undone, and leaves this pass's list before anything shows it.
+        updateSetAside(reads: reads, answered: Set(list.filter { $0.online && !$0.base.contains("/") }.map(\.base)))
+        list.removeAll { settings.setAside[SpeakerAPI.host(of: $0.base)] != nil }
 
-        // The title and the link badge are the lead's pair's. A lead whose association did not answer
-        // this pass, while another speaker's did, keeps what the last pass read for it.
+        // The title and the link badge are the lead's pair's. A lead that keeps what the last read found for
+        // it (see unread), while another speaker's association answered, keeps them too.
         let lead = Selection.lead(of: list)
         if let lead, lead.base == pairBase, unread.contains(lead.base) { return }
         let pairLead = lead.flatMap { $0.role == .primary && primaries.contains($0.base) ? $0 : nil }
@@ -392,7 +472,7 @@ final class PairModel: ObservableObject {
         var (quality, detail) = ("", "")
         if let pairLead { (quality, detail) = await linkHealth(primary: pairLead.base) }
         if name != pairName {
-            AppLog.shared.add(name.map { "stereo pair “\($0)” detected" } ?? "no stereo pair", name == nil ? .warn : .good)
+            log(name.map { "stereo pair “\($0)” detected" } ?? "no stereo pair", name == nil ? .warn : .good)
         }
         pairName = name
         pairBase = pairLead?.base
@@ -416,7 +496,7 @@ final class PairModel: ObservableObject {
 
     /// One short sentence about the link, from the primary's own view of its secondary.
     private func linkHealth(primary base: String) async -> (String, String) {
-        guard let st = try? await SpeakerAPI.json(base: base, path: "speakerlink/status", timeout: 4) as? [String: Any],
+        guard let st = try? await link.json(base, "speakerlink/status", 4) as? [String: Any],
               let peers = st["speakers"] as? [[String: Any]], let peer = peers.first else {
             return ("DOWN", "the primary reports no secondary")
         }
@@ -440,14 +520,19 @@ final class PairModel: ObservableObject {
     }
 
     private func readModes(started: Date) async {
-        guard let p = lead, p.online else { modes = []; activeModeID = nil; return }
-        if let list = try? await SpeakerAPI.json(base: p.base, path: "sound/listening-modes", timeout: 5) as? [[String: Any]] {
+        guard let p = lead else { modes = []; activeModeID = nil; return }
+        // A lead that missed only this one probe keeps its modes; one that does not answer offers none.
+        guard p.online else {
+            if !Selection.countsAsAnswering(p) { modes = []; activeModeID = nil }
+            return
+        }
+        if let list = try? await link.json(p.base, "sound/listening-modes", 5) as? [[String: Any]] {
             modes = list.compactMap { m in
                 guard let id = m["id"] as? Int, let n = m["name"] as? String else { return nil }
                 return (id: id, name: n)
             }
         }
-        let active = try? await SpeakerAPI.json(base: p.base, path: "sound/listening-modes/active", timeout: 4) as? [String: Any]
+        let active = try? await link.json(p.base, "sound/listening-modes/active", 4) as? [String: Any]
         // A mode confirmed after this pass began is newer than what the pass read.
         if let modeVerifiedAt, modeVerifiedAt >= started { return }
         if let active {
@@ -469,13 +554,12 @@ final class PairModel: ObservableObject {
         let generation = RequestRegistry.shared.generation
         do {
             let data = try body.map { try JSONSerialization.data(withJSONObject: $0) }
-            try await SpeakerAPI.send(base: base, method: method, path: path, body: data,
-                                      timeout: Settings.shared.requestTimeoutSeconds)
+            try await link.send(base, method, path, data, settings.requestTimeoutSeconds)
         } catch {
             // A write that a newer one or Reset cancelled mid-request did not fail.
             if Task.isCancelled || generation != RequestRegistry.shared.generation { return "cancelled" }
             let message = (error as? APIError)?.message ?? error.localizedDescription
-            AppLog.shared.add("\(base) \(method) \(path): \(message)", .error)
+            log("\(base) \(method) \(path): \(message)", .error)
             return message
         }
         var lastReadError: String?
@@ -491,7 +575,7 @@ final class PairModel: ObservableObject {
             }
         }
         let message = lastReadError.map { "could not verify: \($0)" } ?? "the speaker did not report the new value"
-        AppLog.shared.add("\(base) \(method) \(path): \(message)", .warn)
+        log("\(base) \(method) \(path): \(message)", .warn)
         return message
     }
 
@@ -535,7 +619,7 @@ final class PairModel: ObservableObject {
     }
 
     private nonisolated func readState(_ base: String, _ pick: @escaping ([String: Any]) -> Any?) async throws -> Any? {
-        guard let st = try await SpeakerAPI.json(base: base, path: "state", timeout: 6) as? [String: Any] else { return nil }
+        guard let st = try await link.json(base, "state", 6) as? [String: Any] else { return nil }
         return pick(st)
     }
 
@@ -702,9 +786,14 @@ final class PairModel: ObservableObject {
         pending.mode = id
         write(key: "mode", base: p.base, method: "POST", path: "sound/listening-modes/\(id)/activate",
               body: nil, expected: id,
-              verified: { [weak self] in self?.activeModeID = id; self?.modeVerifiedAt = Date() },
+              verified: { [weak self] in
+                  // The chips are the lead's: a mode confirmed by a speaker that no longer leads is not shown.
+                  guard let self, Selection.confirmsMode(from: p.base, lead: self.lead) else { return }
+                  self.activeModeID = id
+                  self.modeVerifiedAt = Date()
+              },
               settled: { [weak self] in self?.pending.mode = nil }) { base in
-            guard let a = try await SpeakerAPI.json(base: base, path: "sound/listening-modes/active", timeout: 6) as? [String: Any] else { return nil }
+            guard let a = try await self.link.json(base, "sound/listening-modes/active", 6) as? [String: Any] else { return nil }
             return a["id"] as? Int
         }
     }
@@ -740,8 +829,7 @@ final class PairModel: ObservableObject {
         let task = Task { [weak self] in
             guard let self else { return }
             do {
-                try await SpeakerAPI.send(base: base, method: method, path: path,
-                                          timeout: Settings.shared.requestTimeoutSeconds)
+                try await self.link.send(base, method, path, nil, self.settings.requestTimeoutSeconds)
             } catch {
                 guard !Task.isCancelled, generation == RequestRegistry.shared.generation else { return }
                 self.apply[key] = .failed((error as? APIError)?.message ?? error.localizedDescription)
@@ -790,7 +878,7 @@ final class PairModel: ObservableObject {
         inflight["test"]?.cancel()       // a newer test replaces one still waiting for its clip to be fetched
         apply["test"] = .sending
         let since = Date().timeIntervalSince1970 * 1000 - 1000
-        let volume = Settings.shared.testVolume
+        let volume = settings.testVolume
         // Tracked like every other write, so Reset cancels it and it cannot repaint the badge afterwards.
         let generation = RequestRegistry.shared.generation
         let task = Task { [weak self] in
@@ -800,7 +888,7 @@ final class PairModel: ObservableObject {
                     let body = try JSONSerialization.data(withJSONObject: [
                         "uri": ["location": "\(media)/\(file)"], "volumeAbsolute": volume,
                     ])
-                    try await SpeakerAPI.send(base: base, method: "POST", path: "overlay/play", body: body, timeout: 30)
+                    try await self.link.send(base, "POST", "overlay/play", body, 30)
                 }
             } catch {
                 guard !Task.isCancelled, generation == RequestRegistry.shared.generation else { return }
@@ -829,7 +917,7 @@ final class PairModel: ObservableObject {
         let n = RequestRegistry.shared.cancelAll()
         apply.removeAll()
         pending = Pending()
-        AppLog.shared.add("reset: cancelled \(n) request(s)", .warn)
+        log("reset: cancelled \(n) request(s)", .warn)
         refreshNow()
     }
 }

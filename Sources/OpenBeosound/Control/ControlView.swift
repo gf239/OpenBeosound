@@ -492,23 +492,28 @@ struct ControlView: View {
     }
 }
 
-/// What the view shows while it has no speaker to show, with what the network scan is doing or found.
-/// It follows the scan on its own, so the progress of a sweep does not redraw the whole view.
+/// What the view shows while it has no speaker to show: that it is asking the saved speakers, or what the
+/// network scan is doing or found. It follows the scan on its own, so the progress of a sweep does not
+/// redraw the whole view.
 private struct NoSpeakers: View {
     @ObservedObject var scan: ScanModel
     @ObservedObject var settings: Settings
     var onOpenSettings: (() -> Void)?
 
+    private var note: String { ScanPolicy.emptyNote(phase: scan.phase, found: scan.found, saved: settings.speakersInUse) }
+
     var body: some View {
         CardBox {
             VStack(alignment: .leading, spacing: 8) {
-                Text("No speakers yet.")
+                Text(ScanPolicy.emptyTitle(saved: settings.speakersInUse))
                     .font(Theme.body(13, weight: .semibold))
                     .foregroundColor(Theme.ink)
-                Text(ScanPolicy.emptyNote(phase: scan.phase, found: scan.found, saved: settings.speakers))
-                    .font(Theme.body(11))
-                    .foregroundColor(Theme.muted)
-                    .fixedSize(horizontal: false, vertical: true)
+                if !note.isEmpty {
+                    Text(note)
+                        .font(Theme.body(11))
+                        .foregroundColor(Theme.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 Button("Open Settings") { onOpenSettings?() }
                     .buttonStyle(.borderedProminent)
                     .tint(Theme.terra)

@@ -108,13 +108,13 @@ struct SettingsView: View {
             CardBox {
                 VStack(alignment: .leading, spacing: 8) {
                     heading("Saved speakers")
-                    if settings.speakers.isEmpty && discovered.isEmpty {
+                    if settings.speakersInUse.isEmpty && discovered.isEmpty {
                         note("None yet. Add an address below, or scan the network.")
                     }
-                    ForEach(settings.speakers, id: \.self) { base in speakerRow(base, removable: true) }
+                    ForEach(settings.speakersInUse, id: \.self) { base in speakerRow(base, removable: true) }
                     ForEach(discovered, id: \.base) { s in speakerRow(s.base, removable: false) }
                     if !discovered.isEmpty {
-                        note("The secondary of a stereo pair leaves the Wi-Fi and is reached through its primary. It is found from the primary and is not saved.")
+                        note("The secondary of a stereo pair leaves the Wi-Fi and is reached through its primary. An address saved for it before it paired is kept, and used again once the pair is undone.")
                     }
                 }
             }

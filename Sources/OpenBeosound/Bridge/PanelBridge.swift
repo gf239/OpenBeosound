@@ -54,9 +54,9 @@ final class PanelBridge: HTTPHandling, @unchecked Sendable {
         case req.path == "/" || req.path == "/index.html":
             serveIndex(res)
         case req.path == "/info":
-            let saved = await MainActor.run { Settings.shared.speakers }
+            let saved = await MainActor.run { Settings.shared.speakersInUse }
             var info = await Blocking.run { self.info() }
-            info["speakers"] = saved      // the panel starts from these when it has none of its own
+            info["speakers"] = saved      // the panel starts from these when it has none of its own; none set aside
             res.json(200, info)
         case req.path == "/say":
             await handleSay(req, res)

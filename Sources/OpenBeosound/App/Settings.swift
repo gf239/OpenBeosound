@@ -3,23 +3,45 @@ import Combine
 import Foundation
 import ServiceManagement
 
+/// Where Settings keeps its values: UserDefaults in the app. The tests keep theirs in memory.
+protocol SettingsStore: AnyObject {
+    func object(forKey defaultName: String) -> Any?
+    func set(_ value: Any?, forKey defaultName: String)
+    func removeObject(forKey defaultName: String)
+}
+
+extension UserDefaults: SettingsStore {}
+
 /// Everything the user can configure, stored in UserDefaults. One instance, `Settings.shared`.
 @MainActor
 final class Settings: ObservableObject {
     static let shared = Settings()
-    private let d = UserDefaults.standard
+    private let d: SettingsStore
+
+    init(store: SettingsStore = UserDefaults.standard) { d = store }
 
     private func get<T>(_ key: String, _ fallback: T) -> T { (d.object(forKey: key) as? T) ?? fallback }
     private func set<T>(_ key: String, _ value: T) { d.set(value, forKey: key); objectWillChange.send() }
 
     // — speakers ————————————————————————————————————————————————
     /// Saved speaker bases: an IP ("192.168.1.20") or a proxied secondary ("192.168.1.20/proxy/12345678").
+    /// The address a pair's secondary had before it paired stays here, set aside while the pair lasts.
     var speakers: [String] {
         get { get("speakers", [String]()) }
         set { set("speakers", newValue) }
     }
-    /// ip → serial, as a scan or Add recorded it. Settings shows it; a rescan uses it to recognise a
-    /// speaker whose address changed.
+    /// Saved addresses set aside, each with the primary that set it aside: the address a pair's secondary
+    /// had on the Wi-Fi before it paired (Selection.setAside). Kept across launches, so a launch does not
+    /// show it while the pair lasts.
+    var setAside: [String: String] {
+        get { get("setAside", [String: String]()) }
+        set { set("setAside", newValue) }
+    }
+    /// The saved speakers without those set aside: the popover shows these, Settings › Speakers lists them
+    /// and the full panel starts from them.
+    var speakersInUse: [String] { Selection.inUse(speakers, setAside: setAside) }
+    /// ip → serial, as a scan or Add recorded it, or as a saved speaker gave it when it answered without one.
+    /// Settings shows it; a rescan uses it to recognise a speaker whose address changed.
     var serials: [String: String] {
         get { get("serials", [String: String]()) }
         set { set("serials", newValue) }
