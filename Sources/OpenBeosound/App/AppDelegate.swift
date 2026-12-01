@@ -29,6 +29,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var volumeObserver: Task<Void, Never>?
     private var settingsObserver: AnyCancellable?
     private var contentObserver: AnyCancellable?
+    private var appearanceObserver: NSKeyValueObservation?
     private var lastPopoverHeight: Int?
     private var rejectedMediaHost: String?
     /// The one extra sweep after the launch sweep is still to come (see retryLaunchSweepIfDue).
@@ -254,6 +255,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         popoverHost = host
         #endif
         popover.contentViewController = host
+        // Left to itself a popover does not follow the app's Light or Dark setting. It is given the app's
+        // appearance, also while it is open.
+        appearanceObserver = NSApp.observe(\.effectiveAppearance, options: [.initial, .new]) { [weak self] app, _ in
+            let appearance = app.effectiveAppearance
+            DispatchQueue.main.async { self?.popover.appearance = appearance }
+        }
     }
 
     @objc private func statusItemClicked(_ sender: NSStatusBarButton) {

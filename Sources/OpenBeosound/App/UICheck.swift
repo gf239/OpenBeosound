@@ -112,7 +112,7 @@ enum UICheck {
             NSApp.appearance = NSAppearance(named: appearance)
             await sleep(1)
 
-            let popover = await shootPopover(app, "popover-\(suffix)")
+            let popover = await shootPopover(app, "popover-\(suffix)", in: appearance)
             if wantsPictures, let popover {
                 // The popover is the app's own view: the panel's mask does not reach it. A speaker whose name
                 // is not known yet is shown by its address, a secondary by address and serial number.
@@ -423,30 +423,46 @@ enum UICheck {
     /// Without a screen AppKit has nowhere to show it, so its content is then drawn in a window of
     /// the size the app chose.
     @discardableResult
-    private static func shootPopover(_ app: AppDelegate, _ name: String) async -> NSBitmapImageRep? {
+    private static func shootPopover(_ app: AppDelegate, _ name: String, in appearance: NSAppearance.Name) async -> NSBitmapImageRep? {
         guard let button = app.statusItem?.button, let host = app.popoverHost else { note(name, false, "no status item"); return nil }
-        button.performClick(nil)
+        // Without a screen a popover that has opened does not close again, and a click would only try to
+        // close it. It then stays open, in the appearance the app gives it.
+        if !app.popover.isShown { button.performClick(nil) }
         await sleep(1.5)
         if app.popover.isShown, let window = host.view.window {
             announceKey(window)
             await sleep(0.5)
+            noteAppearance(name, of: host.view, wanted: appearance, drawn: "in the popover's window")
             let rep = shoot(window, name, view: host.view)
             app.popover.performClose(nil)
             return rep
         }
+        // Where the popover did not open, the view it hosts is drawn in a stand-in window, in the appearance
+        // under test.
+        let own = host.view.appearance
+        host.view.appearance = nil
         let size = app.popover.contentSize
         let stand = StandIn(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
         stand.isReleasedWhenClosed = false
+        stand.appearance = NSAppearance(named: appearance)
         stand.backgroundColor = Theme.creamNS
         stand.contentView = host.view
         host.view.frame = NSRect(origin: .zero, size: size)
         stand.makeKeyAndOrderFront(nil)
         announceKey(stand)
         await sleep(1)
+        noteAppearance(name, of: host.view, wanted: appearance, drawn: "in a stand-in window")
         let rep = shoot(stand, name, view: host.view)
         stand.orderOut(nil)
         stand.contentView = nil
+        host.view.appearance = own
         return rep
+    }
+
+    /// Fails when a picture would show the other appearance than the one under test.
+    private static func noteAppearance(_ name: String, of view: NSView, wanted: NSAppearance.Name, drawn place: String) {
+        let drawn = view.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua])
+        note("\(name) drawn in its appearance", drawn == wanted, "\(drawn?.rawValue ?? "neither"), \(place)")
     }
 
     /// The removal sheet as it opens from Settings: what would go, how big it is and the commands that
