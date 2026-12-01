@@ -41,7 +41,7 @@ import Testing
                 == Selection.Badge(text: "EXCELLENT", help: "link healthy"))
         #expect(Selection.linkBadge(pairName: "Beolab 8", quality: "GOOD", detail: "", leadOnline: true)?.help
                 == "Quality of the wireless link between the two speakers")
-        #expect(Selection.menuHeader(pairName: "Beolab 8", lead: lead) == "Beolab 8")
+        #expect(Selection.menuHeader(pairName: "Beolab 8", lead: lead, saved: ["192.168.1.20"]) == "Beolab 8")
     }
 
     /// With one pair saved, the new rules pick the speakers the old ones picked, in every state of the
@@ -84,9 +84,17 @@ import Testing
         #expect(Selection.testPlan(.left, lead: lead, group: [kitchen], paired: false) == .refuse("Left and Right need a stereo pair"))
         #expect(Selection.testPlan(.both, lead: lead, group: [kitchen], paired: false) == .play([kitchen.base]))
         #expect(Selection.linkBadge(pairName: nil, quality: "", detail: "", leadOnline: true) == nil)
-        #expect(Selection.menuHeader(pairName: nil, lead: lead) == "Kitchen")
-        #expect(Selection.menuHeader(pairName: "", lead: lead) == "Kitchen")
-        #expect(Selection.menuHeader(pairName: nil, lead: nil) == "No speakers")
+        #expect(Selection.menuHeader(pairName: nil, lead: lead, saved: [kitchen.base]) == "Kitchen")
+        #expect(Selection.menuHeader(pairName: "", lead: lead, saved: [kitchen.base]) == "Kitchen")
+        #expect(Selection.menuHeader(pairName: nil, lead: nil, saved: []) == "No speakers")
+    }
+
+    /// Until the first pass reports the saved speakers, at launch or just after Add, the menu says what the
+    /// popover says: that it is asking them.
+    @Test func theMenuSaysItIsAskingTheSavedSpeakers() {
+        #expect(Selection.menuHeader(pairName: nil, lead: nil, saved: ["192.168.1.30"]) == "Asking the saved speaker…")
+        #expect(Selection.menuHeader(pairName: nil, lead: nil, saved: ["192.168.1.20", "192.168.1.30"]) == "Asking the saved speakers…")
+        #expect(Selection.menuHeader(pairName: nil, lead: nil, saved: ["192.168.1.30"]) == ScanPolicy.emptyTitle(saved: ["192.168.1.30"]))
     }
 
     /// A secondary saved by its proxy path alone, without its primary's address, still leads.
@@ -215,8 +223,9 @@ import Testing
         #expect(Selection.testPlan(.both, lead: lead, group: list, paired: true) == .refuse("no speaker is reachable"))
         #expect(Selection.linkBadge(pairName: "Beolab 8", quality: "EXCELLENT", detail: "link healthy", leadOnline: false)
                 == Selection.Badge(text: "DOWN", help: "no speaker of the pair answers"))
-        #expect(Selection.menuHeader(pairName: "Beolab 8", lead: lead) == "Beolab 8 (offline)")
-        #expect(Selection.menuHeader(pairName: nil, lead: Self.speaker("192.168.1.20", "", online: false)) == "192.168.1.20 (offline)")
+        #expect(Selection.menuHeader(pairName: "Beolab 8", lead: lead, saved: [primary.base]) == "Beolab 8 (offline)")
+        #expect(Selection.menuHeader(pairName: nil, lead: Self.speaker("192.168.1.20", "", online: false), saved: [primary.base])
+                == "192.168.1.20 (offline)")
     }
 
     // — one missed probe ——————————————————————————————————————————————
@@ -238,7 +247,7 @@ import Testing
         #expect(Selection.reach(lead: lead, group: group) == nil)
         #expect(Selection.testPlan(.both, lead: lead, group: group, paired: true) == .refuse("no speaker is reachable"))
         #expect(Selection.testPlan(.left, lead: lead, group: group, paired: true) == .refuse("that speaker is not reachable"))
-        #expect(Selection.menuHeader(pairName: "Beolab 8", lead: lead) == "Beolab 8 (offline)")
+        #expect(Selection.menuHeader(pairName: "Beolab 8", lead: lead, saved: [kitchen.base, primary.base]) == "Beolab 8 (offline)")
 
         // The second miss in a row: the kitchen, which answers, leads.
         let twice = [PairModel.missed(once[0]), kitchen, PairModel.missed(once[2])]
@@ -284,18 +293,85 @@ import Testing
         // A scan that finds it at the new address moves the saved entries there, the secondary's too.
         let move = ScanPolicy.move(Self.found("192.168.1.23", serial: "87654321"),
                                    saved: ["192.168.1.20", "192.168.1.20/proxy/12345678", "192.168.1.30"],
-                                   serials: ["192.168.1.20": "87654321", "192.168.1.30": "11111111"])
+                                   serials: ["192.168.1.20": "87654321", "192.168.1.30": "11111111"], setAside: [:])
         #expect(move == ScanPolicy.Move(from: "192.168.1.20",
                                         speakers: ["192.168.1.23", "192.168.1.23/proxy/12345678", "192.168.1.30"],
-                                        serials: ["192.168.1.23": "87654321", "192.168.1.30": "11111111"]))
+                                        serials: ["192.168.1.23": "87654321", "192.168.1.30": "11111111"], setAside: [:]))
         // Nothing to move: an unknown serial, no serial, an address already saved, a speaker whose API is silent.
         let saved = ["192.168.1.20"], serials = ["192.168.1.20": "87654321"]
-        #expect(ScanPolicy.move(Self.found("192.168.1.23", serial: "11111111"), saved: saved, serials: serials) == nil)
-        #expect(ScanPolicy.move(Self.found("192.168.1.23"), saved: saved, serials: serials) == nil)
-        #expect(ScanPolicy.move(Self.found("192.168.1.20", serial: "87654321"), saved: saved, serials: serials) == nil)
-        #expect(ScanPolicy.move(Self.found("192.168.1.23", serial: "87654321", api: "silent"), saved: saved, serials: serials) == nil)
+        #expect(ScanPolicy.move(Self.found("192.168.1.23", serial: "11111111"), saved: saved, serials: serials, setAside: [:]) == nil)
+        #expect(ScanPolicy.move(Self.found("192.168.1.23"), saved: saved, serials: serials, setAside: [:]) == nil)
+        #expect(ScanPolicy.move(Self.found("192.168.1.20", serial: "87654321"), saved: saved, serials: serials, setAside: [:]) == nil)
+        #expect(ScanPolicy.move(Self.found("192.168.1.23", serial: "87654321", api: "silent"), saved: saved, serials: serials, setAside: [:]) == nil)
         // A recorded serial whose address is no longer saved moves nothing.
-        #expect(ScanPolicy.move(Self.found("192.168.1.23", serial: "87654321"), saved: ["192.168.1.30"], serials: serials) == nil)
+        #expect(ScanPolicy.move(Self.found("192.168.1.23", serial: "87654321"), saved: ["192.168.1.30"], serials: serials, setAside: [:]) == nil)
+    }
+
+    /// A primary that moves keeps the address its secondary had on the Wi-Fi set aside for it, at its new
+    /// address: the next pass neither releases it nor asks it.
+    @Test func aPrimaryThatMovesTakesItsSetAsideAddressWithIt() {
+        let primary = "192.168.1.20", old = "192.168.1.21", kitchen = "192.168.1.30", other = "192.168.1.40"
+        let saved = [primary, old, kitchen, other]
+        let serials = [primary: "87654321", old: "12345678", kitchen: "11111111", other: "22222222"]
+        let aside = [old: primary, other: kitchen]
+        let move = ScanPolicy.move(Self.found("192.168.1.23", serial: "87654321"), saved: saved, serials: serials, setAside: aside)
+        #expect(move?.speakers == ["192.168.1.23", old, kitchen, other])
+        #expect(move?.setAside == [old: "192.168.1.23", other: kitchen])
+        if let move {
+            #expect(Selection.setAside(move.setAside, reads: [:], answered: [], saved: move.speakers, serials: move.serials) == move.setAside)
+        }
+    }
+
+    /// A secondary whose pair was undone joins the Wi-Fi at a new address. A scan moves it there, and the
+    /// address it had, set aside while it was paired, is set aside no more.
+    @Test func aSecondaryFoundAtANewAddressIsNoLongerSetAside() {
+        let primary = "192.168.1.20", old = "192.168.1.21", new = "192.168.1.24"
+        let move = ScanPolicy.move(Self.found(new, serial: "12345678"), saved: [primary, old],
+                                   serials: [primary: "87654321", old: "12345678"], setAside: [old: primary])
+        #expect(move == ScanPolicy.Move(from: old, speakers: [primary, new],
+                                        serials: [primary: "87654321", new: "12345678"], setAside: [:]))
+    }
+
+    /// A read that ends after its primary was forgotten, or moved by a scan, sets nothing aside for it.
+    @Test func aReadOfAPrimaryNoLongerSavedSetsNothingAside() {
+        let primary = "192.168.1.20", old = "192.168.1.21", moved = "192.168.1.23"
+        #expect(Selection.setAside([:], reads: [primary: "12345678"], answered: [], saved: [old],
+                                   serials: [primary: "87654321", old: "12345678"]).isEmpty)
+        // The scan took the set-aside address with it to the new address, and the read does not take it back.
+        #expect(Selection.setAside([old: moved], reads: [primary: "12345678"], answered: [moved], saved: [moved, old],
+                                   serials: [moved: "87654321", old: "12345678"]) == [old: moved])
+    }
+
+    /// A scan finds a speaker that answers at a set-aside address, so it is on the Wi-Fi there and no secondary.
+    /// With the secondary's serial number it is that secondary, back on the Wi-Fi: the address is used again.
+    /// With another, the saved entry is stale and goes, so a speaker that moved there moves, and any other
+    /// is listed with Add.
+    @Test func aSpeakerFoundAtASetAsideAddressFreesIt() {
+        let primary = "192.168.1.20", old = "192.168.1.21", kitchen = "192.168.1.30"
+        let saved = [primary, old, kitchen]
+        let serials = [primary: "87654321", old: "12345678", kitchen: "11111111"]
+        let aside = [old: primary]
+        #expect(ScanPolicy.frees(Self.found(old, serial: "12345678"), saved: saved, serials: serials, setAside: aside)
+                == ScanPolicy.Freed(stale: false, speakers: saved, serials: serials, setAside: [:]))
+
+        // The kitchen at the old address after a lease change. Saved there, the address would stop the move.
+        let there = Self.found(old, serial: "11111111")
+        #expect(ScanPolicy.move(there, saved: saved, serials: serials, setAside: aside) == nil)
+        let freed = ScanPolicy.frees(there, saved: saved, serials: serials, setAside: aside)
+        #expect(freed == ScanPolicy.Freed(stale: true, speakers: [primary, kitchen],
+                                          serials: [primary: "87654321", kitchen: "11111111"], setAside: [:]))
+        if let freed {
+            #expect(ScanPolicy.move(there, saved: freed.speakers, serials: freed.serials, setAside: freed.setAside)
+                    == ScanPolicy.Move(from: kitchen, speakers: [primary, old],
+                                       serials: [primary: "87654321", old: "11111111"], setAside: [:]))
+        }
+        // A speaker that is not saved, or gives no serial number: the address goes all the same.
+        #expect(ScanPolicy.frees(Self.found(old, serial: "99999999"), saved: saved, serials: serials, setAside: aside)?.speakers
+                == [primary, kitchen])
+        #expect(ScanPolicy.frees(Self.found(old), saved: saved, serials: serials, setAside: aside)?.stale == true)
+        // Nothing to free: an address that is not set aside, or a device whose API does not answer.
+        #expect(ScanPolicy.frees(Self.found(kitchen, serial: "11111111"), saved: saved, serials: serials, setAside: aside) == nil)
+        #expect(ScanPolicy.frees(Self.found(old, serial: "11111111", api: "silent"), saved: saved, serials: serials, setAside: aside) == nil)
     }
 
     /// A speaker added by its address while it did not answer has no serial number recorded, so a scan could
@@ -458,6 +534,26 @@ import Testing
         #expect(Selection.asksAside(aside, previous: [PairModel.missed(Speaker(base: primary))]) == [old])
         // A primary that is set aside itself does not answer on the Wi-Fi either.
         #expect(Selection.asksAside([old: primary, primary: "192.168.1.30"], previous: []) == [old])
+    }
+
+    /// A read sets aside only an address it knows no speaker answers at. An address in use that the pass did not
+    /// probe was put in use while it ran, for example by a scan that found the secondary back on the Wi-Fi: it
+    /// counts as answering until the next pass probes it.
+    @Test func anAddressPutInUseDuringAPassIsNotSetAsideByIt() {
+        let primary = "192.168.1.20", old = "192.168.1.21", kitchen = "192.168.1.30"
+        let probed = [Self.speaker(primary, "Beolab 8 Left", role: .primary), Self.speaker(kitchen, "Kitchen", online: false),
+                      Self.speaker(primary + "/proxy/12345678", "Beolab 8 Right", role: .secondary)]
+        #expect(Selection.answered(probed, inUse: [primary, kitchen]) == [primary])
+        #expect(Selection.answered(probed, inUse: [primary, kitchen, old, old + "/proxy/87654321"]) == [primary, old])
+        // The read lists the secondary: its old address stays set aside if the pass began with it set aside,
+        // and is not set aside again once a scan freed it meanwhile.
+        let saved = [primary, old, kitchen], serials = [primary: "87654321", old: "12345678"]
+        #expect(Selection.setAside([old: primary], reads: [primary: "12345678"],
+                                   answered: Selection.answered(probed, inUse: [primary, kitchen]),
+                                   saved: saved, serials: serials) == [old: primary])
+        #expect(Selection.setAside([:], reads: [primary: "12345678"],
+                                   answered: Selection.answered(probed, inUse: saved),
+                                   saved: saved, serials: serials).isEmpty)
     }
 
     // — when a scan saves speakers ————————————————————————————————————————

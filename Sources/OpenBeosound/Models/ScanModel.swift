@@ -3,10 +3,10 @@ import Foundation
 
 /// The subnet sweep as the Settings window sees it: progress while it runs, then everything it met.
 /// What a sweep saves on its own is in Selection.swift: the only speaker that a first sweep finds. Every
-/// sweep also moves a saved speaker that it recognises at a new address by its serial number. Everything
-/// else stays listed here, each with Add, silent Bang & Olufsen hardware included, because "found nothing"
-/// and "found a speaker whose API is hung" call for different next steps. One sweep at a time: a second
-/// press is ignored, not doubled.
+/// sweep also moves a saved speaker that it recognises at a new address by its serial number, and frees a
+/// set-aside address where a speaker answers. Everything else stays listed here, each with Add, silent
+/// Bang & Olufsen hardware included, because "found nothing" and "found a speaker whose API is hung" call
+/// for different next steps. One sweep at a time: a second press is ignored, not doubled.
 @MainActor
 final class ScanModel: ObservableObject {
     static let shared = ScanModel()
@@ -25,6 +25,15 @@ final class ScanModel: ObservableObject {
 
     var isRunning: Bool { phase == .sweeping || phase == .identifying }
 
+    private let settings: Settings
+    private let log: (String, AppLog.Kind) -> Void
+
+    /// The app has one model, `shared`; a test gives its own the settings and log it needs.
+    init(settings: Settings? = nil, log: @escaping (String, AppLog.Kind) -> Void = { AppLog.shared.add($0, $1) }) {
+        self.settings = settings ?? .shared
+        self.log = log
+    }
+
     private var task: Task<Void, Never>?
     /// Bumped per sweep; an event from an earlier, stopped sweep is recognised and dropped.
     private var generation = 0
@@ -37,12 +46,12 @@ final class ScanModel: ObservableObject {
         let wanted = requested.trimmingCharacters(in: .whitespacesAndNewlines)
         generation += 1
         let mine = generation
-        firstRun = ScanPolicy.firstRun(saved: Settings.shared.speakers, forgot: Settings.shared.forgotSpeaker)
+        firstRun = ScanPolicy.firstRun(saved: settings.speakers, forgot: settings.forgotSpeaker)
         phase = .sweeping
         cidr = wanted
         hosts = 0; done = 0; open = 0; seconds = 0
         found = []; added = []
-        AppLog.shared.add("scan started on \(wanted.isEmpty ? "this Mac's subnet" : wanted)")
+        log("scan started on \(wanted.isEmpty ? "this Mac's subnet" : wanted)", .info)
         task = Task { [weak self] in
             do {
                 try await Scanner.scan(cidr: wanted.isEmpty ? nil : wanted) { event in
@@ -62,7 +71,8 @@ final class ScanModel: ObservableObject {
         task?.cancel()
     }
 
-    private func apply(_ event: ScanEvent, from sweep: Int) {
+    /// One event of sweep `sweep`; the sweep's task sends them, the tests send their own.
+    func apply(_ event: ScanEvent, from sweep: Int) {
         guard sweep == generation else { return }
         switch event {
         case let .start(c, n):
@@ -77,13 +87,23 @@ final class ScanModel: ObservableObject {
         case let .found(f, s):
             seconds = s
             if !found.contains(where: { $0.ip == f.ip }) { found.append(f) }
+            let label = f.name.isEmpty ? f.model : f.name
+            // A speaker that answers at a set-aside address is on the Wi-Fi, so the address is no secondary's.
+            if let freed = ScanPolicy.frees(f, saved: settings.speakers, serials: settings.serials, setAside: settings.setAside) {
+                settings.speakers = freed.speakers
+                settings.serials = freed.serials
+                settings.setAside = freed.setAside
+                log(freed.stale ? "scan: \(f.ip) is no longer saved: \(label) answers there, not the secondary it was set aside for"
+                                : "scan: \(f.ip) is no longer set aside: \(label) answers there", .info)
+            }
             // Same serial already saved under a different address (a DHCP lease change): replace that
             // entry instead of appending a second, permanently-offline one for the same device.
-            if let move = ScanPolicy.move(f, saved: Settings.shared.speakers, serials: Settings.shared.serials) {
-                Settings.shared.speakers = move.speakers
-                Settings.shared.serials = move.serials
+            if let move = ScanPolicy.move(f, saved: settings.speakers, serials: settings.serials, setAside: settings.setAside) {
+                settings.speakers = move.speakers
+                settings.serials = move.serials
+                settings.setAside = move.setAside
                 added.append(f.ip)
-                AppLog.shared.add("scan: \(f.name.isEmpty ? f.model : f.name) moved to \(f.ip) (was \(move.from))", .good)
+                log("scan: \(label) moved to \(f.ip) (was \(move.from))", .good)
             }
         case let .other(_, _, _, s):
             seconds = s
@@ -93,14 +113,14 @@ final class ScanModel: ObservableObject {
             // A first sweep saves what it found only when that is one speaker or one stereo pair: with
             // more, which of them are the user's is theirs to say, with Add. Nothing may have been saved
             // or forgotten meanwhile.
-            guard firstRun, ScanPolicy.firstRun(saved: Settings.shared.speakers, forgot: Settings.shared.forgotSpeaker) else { break }
+            guard firstRun, ScanPolicy.firstRun(saved: settings.speakers, forgot: settings.forgotSpeaker) else { break }
             if let only = ScanPolicy.onlySpeaker(list) {
-                Settings.shared.speakers = [only.ip]
-                if !only.serial.isEmpty { Settings.shared.serials[only.ip] = only.serial }
+                settings.speakers = [only.ip]
+                if !only.serial.isEmpty { settings.serials[only.ip] = only.serial }
                 added.append(only.ip)
-                AppLog.shared.add("scan: added \(only.name.isEmpty ? only.model : only.name) at \(only.ip)", .good)
+                log("scan: added \(only.name.isEmpty ? only.model : only.name) at \(only.ip)", .good)
             } else if list.contains(where: { $0.api == "ok" }) {
-                AppLog.shared.add("scan: \(list.filter { $0.api == "ok" }.count) speakers answered; none is saved until one is added in Settings › Speakers", .warn)
+                log("scan: \(list.filter { $0.api == "ok" }.count) speakers answered; none is saved until one is added in Settings › Speakers", .warn)
             }
         }
     }
@@ -111,12 +131,12 @@ final class ScanModel: ObservableObject {
         task = nil
         switch end {
         case .finished:
-            AppLog.shared.add("scan finished: \(found.count) device(s) on \(cidr), \(added.count) added — \(hosts) addresses, \(open) with port 80 open, \(seconds) s",
-                              found.isEmpty ? .warn : .good)
+            log("scan finished: \(found.count) device(s) on \(cidr), \(added.count) added — \(hosts) addresses, \(open) with port 80 open, \(seconds) s",
+                found.isEmpty ? .warn : .good)
         case .stopped:
-            AppLog.shared.add("scan stopped after \(done) of \(hosts) addresses; \(found.count) device(s) so far", .warn)
+            log("scan stopped after \(done) of \(hosts) addresses; \(found.count) device(s) so far", .warn)
         case .failed(let message):
-            AppLog.shared.add("scan failed: \(message)", .error)
+            log("scan failed: \(message)", .error)
         default:
             break
         }

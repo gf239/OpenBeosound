@@ -21,7 +21,8 @@ import Testing
         func count(_ text: String) -> Int { all.filter { $0.contains(text) }.count }
     }
 
-    /// Speakers that answer from a table. A base, or "<base> <path>", in `silent` does not answer.
+    /// Speakers that answer from a table. A base, or "<base> <path>", in `silent` does not answer. A delay for
+    /// the path "serial number" holds back the answer to a request for the serial number.
     final class Speakers: @unchecked Sendable {
         private let lock = NSLock()
         private var answers: [String: Any] = [:]
@@ -30,6 +31,7 @@ import Testing
         private var serialNumbers: [String: String] = [:]
         private var sent: [String] = []          // "GET <base> <path>", "POST <base> <path>", …
         private var serialAsks: [String] = []
+        private var serialAnswers = 0
 
         var silent: Set<String> {
             get { lock.withLock { silentKeys } }
@@ -38,6 +40,7 @@ import Testing
         var requests: [String] { lock.withLock { sent } }
         var writes: [String] { requests.filter { !$0.hasPrefix("GET ") } }
         var serialRequests: [String] { lock.withLock { serialAsks } }
+        var serialsAnswered: Int { lock.withLock { serialAnswers } }
         func requests(to base: String) -> [String] { requests.filter { $0.split(separator: " ")[1] == base } }
 
         func answer(_ base: String, _ path: String, _ value: Any) { lock.withLock { answers["\(base) \(path)"] = value } }
@@ -75,7 +78,7 @@ import Testing
         var link: PairModel.Link {
             PairModel.Link(json: { base, path, _ in try await self.get(base, path) },
                            send: { base, method, path, _, _ in try self.write(base, method, path) },
-                           serialNumber: { base in self.serial(base) })
+                           serialNumber: { base in await self.serial(base) })
         }
 
         private func get(_ base: String, _ path: String) async throws -> Any? {
@@ -101,8 +104,14 @@ import Testing
             }
         }
 
-        private func serial(_ base: String) -> String? {
-            lock.withLock { serialAsks.append(base); return serialNumbers[base] }
+        private func serial(_ base: String) async -> String? {
+            let (serial, wait) = lock.withLock { () -> (String?, Double) in
+                serialAsks.append(base)
+                return (serialNumbers[base], delays["\(base) serial number"] ?? 0)
+            }
+            if wait > 0 { try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) }
+            lock.withLock { serialAnswers += 1 }
+            return serial
         }
     }
 
@@ -333,6 +342,25 @@ import Testing
 
     // — the pair and the modes follow the lead ————————————————————————————————
 
+    /// Until the first pass reports the saved speaker, the first line of the menu says what the popover says.
+    /// A set-aside address is not one of the speakers it asks.
+    @Test func theMenuAsksTheSavedSpeakerUntilTheFirstPass() async {
+        let fake = Speakers()
+        fake.single(Self.kitchen, "Kitchen")
+        let (model, settings, _) = Self.model(fake, saved: [Self.kitchen])
+        #expect(model.menuHeader == "Asking the saved speaker…")
+        #expect(model.menuHeader == ScanPolicy.emptyTitle(saved: settings.speakersInUse))
+        await model.refresh()
+        #expect(model.menuHeader == "Kitchen")
+
+        let paired = Settings(store: Memory())
+        paired.speakers = [Self.primary, Self.old]
+        paired.serials = [Self.primary: "87654321", Self.old: "12345678"]
+        paired.setAside = [Self.old: Self.primary]
+        let (pair, _, _) = Self.model(Speakers(), saved: [], settings: paired)
+        #expect(pair.menuHeader == "Asking the saved speaker…")
+    }
+
     /// Forget on the pair while the other saved speaker does not answer: no topology read follows, and the
     /// pair's name, link grade and modes go on that pass all the same.
     @Test func aForgottenPairGoesOnTheNextPass() async {
@@ -366,7 +394,8 @@ import Testing
     }
 
     /// A mode is written to the pair, and the kitchen takes over the lead before the pair reports it back.
-    /// The write's chip and the pair's confirmation are not shown on the kitchen's chips.
+    /// The write's chip and badge go with the pair's chips, and the pair's confirmation changes neither the
+    /// kitchen's chips nor the badge.
     @Test func aModeConfirmedByTheOldLeadIsNotShown() async {
         let fake = Speakers()
         fake.single(Self.kitchen, "Kitchen", active: 3)
@@ -375,22 +404,28 @@ import Testing
         for _ in 1...3 { await model.refresh() }
         #expect(model.lead?.base == Self.pairAt)
         #expect(model.activeModeID == 1)
+        let readBack = "GET \(Self.pairAt) sound/listening-modes/active"
+        let reads = fake.requests.filter { $0 == readBack }.count
 
         model.activateMode(2)
         #expect(model.pending.mode == 2)
+        #expect(model.apply["mode"] == .sending)
         fake.silent = [Self.pairAt + " state"]             // the pair stops answering its probes, nothing else
         for _ in 1...2 { await model.refresh() }        // the second miss hands the lead to the kitchen
         #expect(model.lead?.base == Self.kitchen)
         #expect(model.pending.mode == nil)
+        #expect(model.apply["mode"] == nil)
         #expect(model.activeModeID == 3)
 
-        await Self.wait { !(model.apply["mode"]?.inProgress ?? false) }
-        #expect(Self.applied(model.apply["mode"]))          // the pair did report mode 2 back
+        // The pair reports mode 2 back half a second after the write.
+        await Self.wait { fake.requests.filter { $0 == readBack }.count > reads }
+        await Self.wait(1) { model.apply["mode"] != nil || model.activeModeID != 3 }
+        #expect(model.apply["mode"] == nil)
         #expect(model.activeModeID == 3)
     }
 
     /// The same, with the pair's confirmation landing during the pass that hands the lead over, while the
-    /// pair still leads: the kitchen's modes are read all the same.
+    /// pair still leads: the kitchen's modes are read all the same, and the badge goes with the pair's chips.
     @Test func aConfirmationDuringTheLeadChangeDoesNotHideTheNewLeadsMode() async {
         let fake = Speakers()
         fake.single(Self.kitchen, "Kitchen", active: 3)
@@ -401,11 +436,109 @@ import Testing
         model.activateMode(2)
         fake.silent = [Self.pairAt + " state"]
         await model.refresh()                               // the first miss: the pair keeps the lead
-        fake.delay(Self.kitchen, "speakerlink/association", 1.0)
-        await model.refresh()                               // the second: the confirmation lands meanwhile
-        #expect(Self.applied(model.apply["mode"]))
+        fake.delay(Self.kitchen, "speakerlink/association", 1.5)
+        let pass = Task { await model.refresh() }           // the second, and the confirmation lands meanwhile
+        await Self.wait { Self.applied(model.apply["mode"]) }
+        #expect(model.activeModeID == 2)
+        await pass.value
         #expect(model.lead?.base == Self.kitchen)
         #expect(model.activeModeID == 3)
+        #expect(model.apply["mode"] == nil)
+    }
+
+    /// The kitchen leads and takes a mode, then stops answering while nothing else answers, so the pair, a
+    /// primary, leads again with no topology read. The write still ends when the kitchen reports the mode back:
+    /// its result is not shown, its pending chip and its sending badge go, and a badge set since stays.
+    @Test(arguments: [false, true]) func aModeWriteThatEndsAfterTheLeadMovedIsOver(_ clickedSince: Bool) async {
+        let fake = Speakers()
+        fake.single(Self.kitchen, "Kitchen", active: 3)
+        fake.pair(Self.pairAt, "Living Room", secondary: "12345678")
+        let (model, _, _) = Self.model(fake, saved: [Self.kitchen, Self.pairAt])
+        for _ in 1...2 { await model.refresh() }
+        fake.silent = [Self.pairAt]
+        for _ in 3...5 { await model.refresh() }            // the pair misses twice: the kitchen leads
+        #expect(model.lead?.base == Self.kitchen)
+        #expect(model.activeModeID == 3)
+
+        model.activateMode(2)
+        fake.delay(Self.kitchen, "sound/listening-modes/active", 1)
+        fake.silent = [Self.pairAt, Self.kitchen + " state"]
+        for _ in 6...7 { await model.refresh() }            // the kitchen misses twice, and nothing answers
+        #expect(model.lead?.base == Self.pairAt)
+        #expect(model.pending.mode == 2)
+        #expect(model.apply["mode"] == .sending)
+        if clickedSince {
+            model.activateMode(1)
+            #expect(model.apply["mode"] == .failed("no speaker is reachable"))
+        }
+        // The kitchen reports mode 2 back one and a half seconds after the write.
+        await Self.wait(4) { model.pending.mode == nil }
+        let badge: ApplyState? = clickedSince ? .failed("no speaker is reachable") : nil
+        #expect(model.pending.mode == nil)
+        #expect(model.apply["mode"] == badge)
+        #expect(model.activeModeID == 3)
+    }
+
+    /// The kitchen leads, and the pair comes up with its association silent at first. Until that is read the
+    /// primary is a standalone speaker and the kitchen leads, so the next pass reads it again.
+    @Test func aPairWhoseAssociationIsSilentAtFirstLeadsOnTheNextPass() async {
+        let fake = Speakers()
+        fake.single(Self.kitchen, "Kitchen")
+        let (model, _, _) = Self.model(fake, saved: [Self.kitchen, Self.pairAt])
+        await model.refresh()
+        fake.pair(Self.pairAt, "Living Room", secondary: "12345678")
+        fake.silent = [Self.pairAt + " speakerlink/association"]
+        await model.refresh()
+        #expect(model.lead?.base == Self.kitchen)
+        #expect(model.pairName == nil)
+        fake.silent = []
+        await model.refresh()
+        #expect(model.lead?.base == Self.pairAt)
+        #expect(model.pairName == "Living Room")
+    }
+
+    /// A speaker whose association never answers, as on a product without the pairing API, is read again on the
+    /// next pass once, then on the schedule only. A pair that comes up meanwhile with its association silent is
+    /// still read again on the next pass.
+    @Test func aSilentAssociationIsReadAgainOnceInARow() async {
+        let fake = Speakers()
+        fake.single(Self.kitchen, "Kitchen")
+        fake.silent = [Self.kitchen + " speakerlink/association"]
+        let (model, _, _) = Self.model(fake, saved: [Self.kitchen, Self.pairAt])
+        for _ in 1...9 { await model.refresh() }
+        // Pass 1 reads it, pass 2 again, and then the schedule: passes 5 and 9.
+        #expect(fake.requests(to: Self.kitchen).filter { $0.hasSuffix(" speakerlink/association") }.count == 4)
+
+        fake.pair(Self.pairAt, "Living Room", secondary: "12345678")
+        fake.silent.insert(Self.pairAt + " speakerlink/association")
+        await model.refresh()                               // pass 10 reads it, as the pair came up
+        #expect(model.lead?.base == Self.kitchen)
+        fake.silent.remove(Self.pairAt + " speakerlink/association")
+        await model.refresh()                               // pass 11 reads it again
+        #expect(model.lead?.base == Self.pairAt)
+    }
+
+    /// An association that was silent, then answered, is read again on the next pass when it is silent once
+    /// more: here a single speaker that has been paired since, which leads once it is read.
+    @Test func anAssociationSilentOnceMoreIsReadAgainOnTheNextPass() async {
+        let fake = Speakers()
+        fake.single(Self.kitchen, "Kitchen")
+        fake.single(Self.pairAt, "Study")
+        fake.silent = [Self.pairAt + " speakerlink/association"]
+        let (model, _, _) = Self.model(fake, saved: [Self.kitchen, Self.pairAt])
+        await model.refresh()                               // pass 1 reads it: silent
+        fake.silent = []
+        for _ in 2...4 { await model.refresh() }            // pass 2 reads it again: a single speaker
+        #expect(model.lead?.base == Self.kitchen)
+
+        fake.pair(Self.pairAt, "Living Room", secondary: "12345678")
+        fake.silent = [Self.pairAt + " speakerlink/association"]
+        await model.refresh()                               // pass 5 reads it on the schedule: silent again
+        #expect(model.lead?.base == Self.kitchen)
+        fake.silent = []
+        await model.refresh()                               // pass 6 reads it again
+        #expect(model.lead?.base == Self.pairAt)
+        #expect(model.pairName == "Living Room")
     }
 
     // — serial numbers ————————————————————————————————————————————————
@@ -421,5 +554,80 @@ import Testing
         #expect(settings.serials[Self.primary] == "12345678")
         for _ in 1...2 { await model.refresh() }
         #expect(fake.serialRequests == [Self.primary])
+    }
+
+    /// A speaker that gives no serial number is asked once, not on every pass.
+    @Test func aSpeakerThatGivesNoSerialNumberIsAskedOnce() async {
+        let fake = Speakers()
+        fake.single(Self.kitchen, "Kitchen")
+        let (model, settings, _) = Self.model(fake, saved: [Self.kitchen])
+        for _ in 1...4 { await model.refresh() }
+        await Self.wait(1) { fake.serialRequests.count > 1 }
+        #expect(fake.serialRequests == [Self.kitchen])
+        #expect(settings.serials[Self.kitchen] == nil)
+    }
+
+    /// Forget while the request for the serial number is out: its answer records nothing.
+    @Test func anAddressForgottenWhileItIsAskedRecordsNothing() async {
+        let fake = Speakers()
+        fake.single(Self.kitchen, "Kitchen")
+        fake.serialNumber(Self.kitchen, "12345678")
+        fake.delay(Self.kitchen, "serial number", 1.5)
+        let (model, settings, _) = Self.model(fake, saved: [Self.kitchen])
+        await model.refresh()
+        await Self.wait { fake.serialRequests == [Self.kitchen] }
+        settings.forget(Self.kitchen)
+        await Self.wait(5) { fake.serialsAnswered == 1 }
+        await Self.wait(1) { settings.serials[Self.kitchen] != nil }
+        #expect(settings.serials[Self.kitchen] == nil)
+    }
+
+    /// Forget, then Add by its address before a pass has seen it gone: Forget erased the serial number, so the
+    /// speaker is asked for it again.
+    @Test func aSpeakerForgottenAndAddedAgainIsAskedAgain() async {
+        let fake = Speakers()
+        fake.single(Self.kitchen, "Kitchen")
+        fake.serialNumber(Self.kitchen, "12345678")
+        let (model, settings, _) = Self.model(fake, saved: [Self.kitchen])
+        await model.refresh()
+        await Self.wait { settings.serials[Self.kitchen] != nil }
+        settings.forget(Self.kitchen)
+        #expect(model.add(Self.kitchen))
+        #expect(!model.add(Self.kitchen))                   // in use already
+        await model.refresh()
+        await Self.wait { settings.serials[Self.kitchen] != nil }
+        #expect(settings.serials[Self.kitchen] == "12345678")
+        #expect(fake.serialRequests == [Self.kitchen, Self.kitchen])
+    }
+
+    /// The secondary's old address was asked for its serial number before the pair was set up, and is set aside.
+    /// Then the router gives it to another speaker, and the user adds it by its address: it is used again, the
+    /// secondary's serial number is cleared, and the speaker that answers there is asked for its own.
+    @Test func addingASetAsideAddressAsksTheSpeakerThereForItsSerialNumber() async {
+        let fake = Speakers()
+        fake.single(Self.primary, "Beolab 8 Left")
+        fake.single(Self.old, "Beolab 8 Right")
+        fake.serialNumber(Self.old, "12345678")
+        let (model, settings, _) = Self.model(fake, saved: [Self.primary, Self.old], serials: [Self.primary: "87654321"])
+        await model.refresh()
+        await Self.wait { settings.serials[Self.old] != nil }
+        fake.silent = [Self.old]                            // paired: the secondary leaves the Wi-Fi
+        fake.pair(Self.primary, "Living Room", secondary: "12345678")
+        for _ in 2...5 { await model.refresh() }            // pass 5 reads the pair
+        #expect(settings.setAside == [Self.old: Self.primary])
+        #expect(!Self.bases(model.speakers).contains(Self.old))
+
+        fake.silent = []
+        fake.single(Self.old, "Kitchen")
+        fake.serialNumber(Self.old, "11111111")
+        #expect(model.add(Self.old))
+        #expect(settings.setAside.isEmpty)
+        #expect(settings.serials[Self.old] == nil)
+        #expect(settings.speakers == [Self.primary, Self.old])
+        await model.refresh()
+        await Self.wait { settings.serials[Self.old] != nil }
+        #expect(settings.serials[Self.old] == "11111111")
+        #expect(fake.serialRequests == [Self.old, Self.old])
+        #expect(Self.bases(model.others) == [Self.old])
     }
 }

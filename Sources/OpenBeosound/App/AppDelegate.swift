@@ -348,10 +348,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem?.menu = nil            // and hands the button back to the popover for the next left click
     }
 
-    /// The pair's name or the lead's, with "(offline)" while the lead does not answer (Selection.menuHeader).
-    private var statusMenuHeader: String {
-        Selection.menuHeader(pairName: model.pairName, lead: model.lead)
-    }
+    /// The pair's name or the lead's, with "(offline)" while the lead does not answer; before the first pass,
+    /// what the popover says (PairModel.menuHeader).
+    private var statusMenuHeader: String { model.menuHeader }
 
     /// The status item can carry the pair's volume, so the user can see it without opening anything.
     /// The same once-a-second loop notices a LAN address that appears after launch (Wi-Fi joining
@@ -419,7 +418,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if settingsWindow == nil {
             var view = SettingsView(settings: settings, updater: Updater.shared, model: model, scan: scan, router: settingsRouter)
             view.onRescan = { [weak self] in self?.scanNetwork() }
-            view.onAddSpeaker = { [weak self] base in self?.addSpeaker(base) }
+            view.onAddSpeaker = { [weak self] base, serial in self?.addSpeaker(base, serial: serial) }
             view.onRemoveSpeaker = { [weak self] base in self?.removeSpeaker(base) }
             view.onRegenerateSounds = {
                 // Off the main thread: rendering the clips with the speech synthesiser would freeze the window.
@@ -453,12 +452,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Task { await Updater.shared.check(manual: true) }
     }
 
-    private func addSpeaker(_ base: String) {
+    /// Add on a scan's row passes the serial number the scan read; a speaker added by its address is asked
+    /// for it when it first answers (PairModel.add), so a later scan can move it to a new address.
+    private func addSpeaker(_ base: String, serial: String) {
         let clean = base.trimmingCharacters(in: .whitespaces)
-        guard SpeakerAPI.validate(base: clean), !settings.speakers.contains(clean) else { return }
-        settings.speakers.append(clean)
-        // Add on a scan's row has recorded the serial number already; a speaker added by its address is
-        // asked for it when it first answers (PairModel), so a later scan can move it to a new address.
+        guard SpeakerAPI.validate(base: clean), model.add(clean, serial: serial) else { return }
         model.refreshNow()
     }
 

@@ -22,12 +22,14 @@ import Foundation
 //   another lead has its pair and its modes read on the pass it takes over.
 // - The address a pair's secondary had on the Wi-Fi stays saved, with its serial number. While the primary
 //   lists that secondary, the address is set aside, across launches too: it is not shown or listed, and it
-//   is asked only while that primary does not answer. Once the pair is undone, or a speaker answers at that
-//   address, it is used again.
+//   is asked only while that primary does not answer. It is used again once the pair is undone, the primary
+//   is forgotten, a speaker answers at that address or the user adds it. A sweep that finds another speaker
+//   there drops it.
 // - A sweep saves a speaker on its own only when it began with no speaker saved and none ever forgotten,
 //   and exactly one speaker answered: one speaker, or the primary of one stereo pair. Otherwise it lists
 //   what it found, each with Add. Every sweep moves a saved speaker that it finds at a new address, by the
-//   serial number recorded for it; a saved speaker that answers without one is asked for it.
+//   serial number recorded for it, with the addresses it set aside; a saved speaker that answers without
+//   one is asked for it.
 // - The app sweeps at launch on the same condition, and once more the first time the popover or the
 //   Control window opens after that sweep has ended without finding a speaker. Forget is final: only Add
 //   brings a speaker back.
@@ -44,7 +46,7 @@ enum Selection {
         speaker.base.hasPrefix(host.base + "/proxy/")
     }
 
-    /// The speaker the controls act on; nil only while no speaker is saved.
+    /// The speaker the controls act on; nil while no speaker is saved or the first pass has not reported them.
     static func lead(of speakers: [Speaker]) -> Speaker? {
         let candidates = speakers.filter { s in !speakers.contains { isBehind(s, $0) } }
         return candidates.min { a, b in
@@ -146,17 +148,19 @@ enum Selection {
         return Badge(text: quality, help: detail.isEmpty ? "Quality of the wireless link between the two speakers" : detail)
     }
 
-    /// The first line of the menu bar icon's menu.
-    static func menuHeader(pairName: String?, lead: Speaker?) -> String {
-        guard let lead else { return "No speakers" }
+    /// The first line of the menu bar icon's menu. Without a lead it says what the popover says, from the
+    /// saved speakers in use: with some, the first pass has not reported them yet.
+    static func menuHeader(pairName: String?, lead: Speaker?, saved: [String]) -> String {
+        guard let lead else { return saved.isEmpty ? "No speakers" : ScanPolicy.emptyTitle(saved: saved) }
         let name = pairName.flatMap { $0.isEmpty ? nil : $0 } ?? (lead.name.isEmpty ? lead.base : lead.name)
         return lead.online ? name : name + " (offline)"
     }
 
     /// Whether a polling pass reads the stereo pairs and the listening modes: every fourth pass, on a pass where
     /// a saved speaker answers that did not answer on the last one (`cameUp`), and while a speaker answers also
-    /// when the last read is out of date (`fresh` is false: at a cold start, after no speaker answered or after
-    /// a new secondary turned up) or another speaker leads.
+    /// when the last read is out of date (`fresh` is false: at a cold start, after no speaker answered, after a
+    /// new secondary turned up or once after the association of a speaker that answers did not) or another
+    /// speaker leads.
     static func readsTopology(tick: Int, anyOnline: Bool, fresh: Bool, cameUp: Bool, lead: String?, lastLead: String?) -> Bool {
         tick % 4 == 1 || cameUp || (anyOnline && (!fresh || lead != lastLead))
     }
@@ -198,24 +202,36 @@ enum Selection {
     /// The saved addresses set aside, each with the primary that set it aside (see staleAddresses). `reads`
     /// holds every association that answered on this topology read, by speaker, with the serial number of
     /// the secondary it lists ("" for none); a pass without a read passes none. `answered` holds the plain
-    /// addresses that answered on this pass. An address is set aside once an association that answered lists
-    /// the serial number recorded for it, whether or not that secondary answers through its primary. It stays
-    /// set aside while that primary's association is not read, and is released once it answers without that
-    /// serial number, or once the primary or the address is no longer saved. A secondary is not on the
-    /// Wi-Fi: an address where a speaker answers is released, and not set aside while it answers.
+    /// addresses that answered on this pass (on a read, see answered(_:inUse:)). An address is set aside once
+    /// an association that answered lists the serial number recorded for it, whether or not that secondary
+    /// answers through its primary. It stays set aside while that primary's association is not read, and is
+    /// released once it answers without that serial number, or once the primary or the address is no longer
+    /// saved. A secondary is not on the Wi-Fi: an address where a speaker answers is released, and not set
+    /// aside while it answers.
     static func setAside(_ current: [String: String], reads: [String: String], answered: Set<String>,
                          saved: [String], serials: [String: String]) -> [String: String] {
         var next = current.filter { address, primary in
             saved.contains(address) && saved.contains(primary) && !answered.contains(address)
                 && (reads[primary].map { $0 == serials[address] } ?? true)
         }
-        for (primary, serial) in reads {
+        // A read that ends after its primary was forgotten, or moved by a scan, sets nothing aside for it.
+        for (primary, serial) in reads where saved.contains(primary) {
             for address in staleAddresses(secondarySerial: serial, primary: primary, saved: saved, serials: serials)
             where !answered.contains(address) {
                 next[address] = primary
             }
         }
         return next
+    }
+
+    /// What a topology read passes to setAside as `answered`: the plain addresses that answered on this pass,
+    /// and those in use that it did not probe. A scan or Add put those in use while the pass ran, for example a
+    /// scan that found the secondary back on the Wi-Fi, so the read must not set them aside again. The next
+    /// pass probes them.
+    static func answered(_ list: [Speaker], inUse: [String]) -> Set<String> {
+        let probed = Set(list.map(\.base))
+        return Set(list.filter { $0.online && !$0.base.contains("/") }.map(\.base)
+                   + inUse.filter { !$0.contains("/") && !probed.contains($0) })
     }
 
     /// The set-aside addresses a pass asks: those whose primary no longer counts as answering, or is set
@@ -236,7 +252,7 @@ enum Selection {
 
     /// A scan recognises a saved speaker at a new address by its serial number. These are the saved plain
     /// addresses that answered with none recorded, to be asked for it, and the addresses asked so far: each
-    /// once per launch, or again after it was forgotten and added again.
+    /// once per launch, or again after Add saved it again (PairModel.add).
     static func serialRequests(answered: [String], saved: [String], serials: [String: String],
                                asked: Set<String>) -> (ask: [String], asked: Set<String>) {
         let ask = answered.filter { !$0.contains("/") && saved.contains($0) && (serials[$0] ?? "").isEmpty && !asked.contains($0) }
@@ -263,15 +279,40 @@ enum ScanPolicy {
         return speakers.count == 1 ? speakers[0] : nil
     }
 
+    /// A speaker whose API answers at a set-aside address, as a sweep finds it: the saved entries after it. A
+    /// speaker that answers is on the Wi-Fi, so the address is no secondary's. With the serial number recorded
+    /// there it is that secondary, back on the Wi-Fi, and the address is used again. With another one, or
+    /// none, the entry is stale: the address goes from the saved speakers, the serial numbers and the
+    /// set-aside map, so a move or Add can use it as any other address. nil when `f` is not such a speaker.
+    struct Freed: Equatable {
+        let stale: Bool
+        let speakers: [String]
+        let serials: [String: String]
+        let setAside: [String: String]
+    }
+
+    static func frees(_ f: Found, saved: [String], serials: [String: String], setAside: [String: String]) -> Freed? {
+        guard f.api == "ok", setAside[f.ip] != nil else { return nil }
+        let stale = f.serial != serials[f.ip]
+        let speakers = stale ? saved.filter { $0 != f.ip } : saved
+        var kept = serials
+        if stale { kept.removeValue(forKey: f.ip) }
+        return Freed(stale: stale, speakers: speakers, serials: kept,
+                     setAside: Selection.setAside(setAside, reads: [:], answered: [f.ip], saved: speakers, serials: kept))
+    }
+
     /// A saved speaker found at a new address, for example after a DHCP lease change: the saved entries
-    /// with the old address replaced, its proxied secondary's too. nil when `found` is not one.
+    /// with the old address replaced, its proxied secondary's too. The addresses it set aside stay aside for
+    /// it there, and its old address is no longer set aside if it was: a secondary is not on the Wi-Fi. nil
+    /// when `found` is not one.
     struct Move: Equatable {
         let from: String
         let speakers: [String]
         let serials: [String: String]
+        let setAside: [String: String]
     }
 
-    static func move(_ f: Found, saved: [String], serials: [String: String]) -> Move? {
+    static func move(_ f: Found, saved: [String], serials: [String: String], setAside: [String: String]) -> Move? {
         guard f.api == "ok", !f.serial.isEmpty, !saved.contains(f.ip),
               let stale = serials.filter({ $0.value == f.serial && $0.key != f.ip && saved.contains($0.key) }).keys.min()
         else { return nil }
@@ -283,7 +324,9 @@ enum ScanPolicy {
         var moved = serials
         moved.removeValue(forKey: stale)
         moved[f.ip] = f.serial
-        return Move(from: stale, speakers: speakers, serials: moved)
+        return Move(from: stale, speakers: speakers, serials: moved,
+                    setAside: Selection.setAside(setAside.mapValues { $0 == stale ? f.ip : $0 }, reads: [:],
+                                                 answered: [f.ip], saved: speakers, serials: moved))
     }
 
     /// Whether to sweep once more after the launch sweep: on macOS 15 or later that sweep can be refused

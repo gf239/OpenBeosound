@@ -17,7 +17,8 @@ struct SettingsView: View {
     @ObservedObject var scan: ScanModel
     @ObservedObject var router: SettingsRouter
     var onRescan: (() -> Void)?
-    var onAddSpeaker: ((String) -> Void)?
+    /// Add: an address, and the serial number a scan read for it ("" for none).
+    var onAddSpeaker: ((_ base: String, _ serial: String) -> Void)?
     var onRemoveSpeaker: ((String) -> Void)?
     /// Runs off the main thread; the button reads "Regenerating…" until it returns.
     var onRegenerateSounds: (() async -> Void)?
@@ -114,7 +115,7 @@ struct SettingsView: View {
                     ForEach(settings.speakersInUse, id: \.self) { base in speakerRow(base, removable: true) }
                     ForEach(discovered, id: \.base) { s in speakerRow(s.base, removable: false) }
                     if !discovered.isEmpty {
-                        note("The secondary of a stereo pair leaves the Wi-Fi and is reached through its primary. An address saved for it before it paired is kept, and used again once the pair is undone.")
+                        note("The secondary of a stereo pair leaves the Wi-Fi and is reached through its primary. An address saved for it before it paired is kept and used again once the pair is undone or its primary is forgotten.")
                     }
                 }
             }
@@ -217,7 +218,7 @@ struct SettingsView: View {
                             .disabled(onRescan == nil)
                     }
                 }
-                note("Subnet to scan. Leave empty to use this Mac's own. Anything larger than /20 is refused. While no speaker is saved and none was forgotten, a scan that finds one speaker or one stereo pair saves it. Otherwise click Add to save one. A saved speaker it recognises at a new address is moved there.")
+                note("Subnet to scan. Leave empty to use this Mac's own. Anything larger than /20 is refused. While no speaker is saved and none was forgotten, a scan that finds one speaker or one stereo pair saves it. Otherwise click Add to save one. A scan moves a saved speaker it recognises at a new address.")
                 scanStatus
             }
         }
@@ -293,7 +294,8 @@ struct SettingsView: View {
                 }
             }
             Spacer(minLength: 8)
-            if settings.speakers.contains(f.ip) {
+            // A set-aside address is listed nowhere, so the device found there can be added.
+            if settings.speakersInUse.contains(f.ip) {
                 tag(scan.added.contains(f.ip) ? "added" : "saved", Theme.oliveText)
             } else {
                 Button("Add") { add(f) }
@@ -309,13 +311,11 @@ struct SettingsView: View {
             .background(color.opacity(0.13)).clipShape(Capsule())
     }
 
-    /// Unlike the scan's own auto-add, this only runs when the user clicks Add on a found row —
-    /// so it has to record the serial itself, the same way, or a rescan cannot match this IP back
-    /// to its device by serial the way it does for an auto-added one.
+    /// Add on a found row passes the serial number the scan read, so a later scan can match this address
+    /// back to its device the way it does for a speaker the scan saved itself.
     private func add(_ f: Found) {
         speakerError = nil
-        if !f.serial.isEmpty { settings.serials[f.ip] = f.serial }
-        if let add = onAddSpeaker { add(f.ip) } else { settings.speakers.append(f.ip) }
+        if let add = onAddSpeaker { add(f.ip, f.serial) } else { settings.add(f.ip, serial: f.serial) }
     }
 
     private func addSpeaker() {
@@ -328,16 +328,17 @@ struct SettingsView: View {
             speakerError = "Not a speaker address. Enter an address on your own network, such as 192.168.1.20 (10.x, 172.16–31.x, 192.168.x or 169.254.x)."
             return
         }
-        guard !settings.speakers.contains(base) else {
+        // A set-aside address is listed nowhere: adding it uses it again (Settings.add).
+        guard !settings.speakersInUse.contains(base) else {
             speakerError = "That speaker is already saved."
             return
         }
         speakerError = nil
         newSpeaker = ""
         if let add = onAddSpeaker {
-            add(base)
+            add(base, "")
         } else {
-            settings.speakers.append(base)
+            settings.add(base)
         }
     }
 

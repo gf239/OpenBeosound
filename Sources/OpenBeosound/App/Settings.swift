@@ -25,7 +25,8 @@ final class Settings: ObservableObject {
 
     // — speakers ————————————————————————————————————————————————
     /// Saved speaker bases: an IP ("192.168.1.20") or a proxied secondary ("192.168.1.20/proxy/12345678").
-    /// The address a pair's secondary had before it paired stays here, set aside while the pair lasts.
+    /// The address a pair's secondary had before it paired stays here, set aside while the pair lasts, until a
+    /// scan finds another speaker there.
     var speakers: [String] {
         get { get("speakers", [String]()) }
         set { set("speakers", newValue) }
@@ -63,6 +64,22 @@ final class Settings: ObservableObject {
         serials[base] = nil
         speakers.removeAll { $0 == base }
         forgotSpeaker = true
+    }
+
+    /// Add in Settings › Speakers: an address, with the serial number a scan read for it ("" for none), so a
+    /// later scan can move the speaker. A set-aside address is used again. The serial number recorded for it
+    /// is the secondary's, so it gives way to the scan's, or is cleared and the speaker that answers there is
+    /// asked for its own. False when the address is in use already.
+    @discardableResult
+    func add(_ base: String, serial: String = "") -> Bool {
+        guard !speakersInUse.contains(base) else { return false }
+        if setAside[base] != nil {
+            setAside[base] = nil
+            serials[base] = nil
+        }
+        if !serial.isEmpty { serials[base] = serial }
+        if !speakers.contains(base) { speakers.append(base) }
+        return true
     }
 
     // — launch and windows —————————————————————————————————————————
