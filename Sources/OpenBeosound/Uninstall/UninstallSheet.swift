@@ -72,11 +72,11 @@ struct UninstallSheet: View {
                         .fixedSize(horizontal: false, vertical: true)
                     if uninstaller.bundleBlocked {
                         Text("The folder holding the app is not writable, so the app itself stays where it is. Drag it to the Trash afterwards.")
-                            .font(Theme.body(11)).foregroundStyle(Theme.warn)
+                            .font(Theme.body(11)).foregroundStyle(Theme.pendingFg)
                             .fixedSize(horizontal: false, vertical: true)
                     } else if uninstaller.appStays && uninstaller.translocated {
                         Text("macOS is running OpenBeosound from a temporary location, so the app itself stays where you opened it from. Drag it to the Trash afterwards.")
-                            .font(Theme.body(11)).foregroundStyle(Theme.warn)
+                            .font(Theme.body(11)).foregroundStyle(Theme.pendingFg)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
@@ -176,7 +176,7 @@ struct UninstallSheet: View {
                         Button("Copy") { uninstaller.copyLog() }
                             .font(Theme.body(11))
                             .buttonStyle(.borderless)
-                            .foregroundStyle(Theme.terra)
+                            .foregroundStyle(Theme.terraText)
                     }
                     console
                 }
@@ -222,10 +222,10 @@ struct UninstallSheet: View {
     private func color(_ kind: Uninstaller.Line.Kind) -> Color {
         switch kind {
         case .step: return Theme.ink
-        case .ok:   return Theme.olive
+        case .ok:   return Theme.oliveText
         case .skip: return Theme.muted
         case .fail: return Theme.err
-        case .note: return Theme.terra
+        case .note: return Theme.terraText
         }
     }
 
@@ -243,7 +243,7 @@ struct UninstallSheet: View {
                     Task { await uninstaller.removeEverything() }
                 }
                 .buttonStyle(.borderedProminent)
-                .tint(Theme.terra)
+                .tint(Theme.prominentTint)
                 .disabled(uninstaller.scanning || uninstaller.foundCount == 0)
             case .working:
                 ProgressView().controlSize(.small)
@@ -256,7 +256,7 @@ struct UninstallSheet: View {
                 Button("Not now") { dismiss() }
                 Button("Quit and finish") { uninstaller.finishAndQuit() }
                     .buttonStyle(.borderedProminent)
-                    .tint(Theme.terra)
+                    .tint(Theme.prominentTint)
             }
         }
         .padding(16)

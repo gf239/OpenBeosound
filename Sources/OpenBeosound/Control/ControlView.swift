@@ -98,7 +98,7 @@ struct ControlView: View {
                         .padding(.horizontal, 7)
                         .padding(.vertical, 3)
                         .background(
-                            Capsule().fill(Theme.statusColor(link.text).opacity(0.13))
+                            Capsule().fill(Theme.statusGround(link.text))
                         )
                         .help(link.help)
                 }
@@ -146,7 +146,6 @@ struct ControlView: View {
                             .font(Theme.mono(11))
                             .foregroundColor(Theme.statusColor(speaker.status))
                     }
-                    .opacity(speaker.online ? 1 : 0.45)
                     .help(speaker.base)
                     .accessibilityElement(children: .combine)
                 }
@@ -164,7 +163,7 @@ struct ControlView: View {
                 HStack(spacing: 6) {
                     Text(sideMark(speaker.side))
                         .font(Theme.mono(10))
-                        .foregroundColor(Theme.cream)
+                        .foregroundColor(Theme.onAccent)
                         .frame(width: 16, height: 16)
                         .background(Circle().fill(speaker.online ? Theme.olive : Theme.muted))
                     Text(speaker.name)
@@ -192,7 +191,6 @@ struct ControlView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .opacity(speaker.online ? 1 : 0.45)
         .help(speaker.base)
     }
 
@@ -366,7 +364,7 @@ struct ControlView: View {
                             } label: {
                                 Text(chip.name)
                                     .font(Theme.body(11, weight: active ? .semibold : .regular))
-                                    .foregroundColor(active ? Theme.cream : Theme.ink)
+                                    .foregroundColor(active ? Theme.onAccent : Theme.ink)
                                     .padding(.horizontal, 9)
                                     .padding(.vertical, 5)
                                     .background(
@@ -516,7 +514,7 @@ private struct NoSpeakers: View {
                 }
                 Button("Open Settings") { onOpenSettings?() }
                     .buttonStyle(.borderedProminent)
-                    .tint(Theme.terra)
+                    .tint(Theme.prominentTint)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }

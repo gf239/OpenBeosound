@@ -36,7 +36,7 @@ struct ReleaseNotesView: View {
                             Text(section.title).font(Theme.body(12, weight: .semibold)).foregroundStyle(Theme.ink)
                             if section.version == Version.short {
                                 Text("this build").font(Theme.body(10, weight: .semibold))
-                                    .foregroundStyle(Theme.olive)
+                                    .foregroundStyle(Theme.oliveText)
                                     .padding(.horizontal, 6).padding(.vertical, 1)
                                     .background(Theme.oliveLight).clipShape(Capsule())
                             }
@@ -45,7 +45,7 @@ struct ReleaseNotesView: View {
                             if !group.name.isEmpty {
                                 Text(group.name.uppercased())
                                     .font(Theme.body(10, weight: .semibold))
-                                    .foregroundStyle(group.name == "Fixes" ? Theme.terra : Theme.olive)
+                                    .foregroundStyle(group.name == "Fixes" ? Theme.terraText : Theme.oliveText)
                                     .padding(.top, 2)
                             }
                             ForEach(Array(group.lines.enumerated()), id: \.offset) { _, line in

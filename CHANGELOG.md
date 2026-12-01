@@ -13,5 +13,6 @@ Newest first. Each version lists its features and fixes; the app shows this file
 - Full panel: a card per speaker with tabs for sound, listening modes, pairing, Beolink, player, remote and system, and a raw API console for any other request.
 - Test sounds and speech: generated on the Mac and played by the speakers. Nothing goes to the cloud.
 - macOS integration: light and dark appearance, start at login, times in local time or UTC.
+- Contrast: text and controls meet WCAG 2.1 AA in light and in dark.
 - Updates: from the project's GitHub releases, installed only after their signature is verified.
 - Uninstaller: lists everything it will remove before removing anything.

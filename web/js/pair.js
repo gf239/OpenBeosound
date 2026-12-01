@@ -411,7 +411,7 @@ function updatePairPanel({ prim, sec, st, wS, wP, rP, rS, txfDelta, thrS, thrP, 
   setF(panel, 'l.ap', ap);
   setF(panel, 'l.band', `${wP? `home ${bandOf(wP.frequency)} ch\u00a0${wP.channel ?? '?'} (${wP.rssi?.level ?? '?'}\u00a0dBm, rx ${phyRate(wP.rxInfo?.bitrate)})` : 'home –'} → ${wS? `link ${bandOf(wS.frequency)} ch\u00a0${wS.channel ?? '?'} · ${wS.bandwidth ?? '?'}\u00a0MHz` : 'link –'}`);
   const [syncTxt, syncCls, syncTip] = syncCheck(prim, sec); const sy = panel.querySelector('[data-f="sync"]'); if(sy){ if(sy.textContent!==syncTxt) sy.textContent = syncTxt; const cn = 'sync ' + syncCls; if(sy.className!==cn) sy.className = cn; sy.dataset.tip = syncTip; }
-  setF(panel, 'sp.rssiS', wS? `${wS.rssi?.level ?? '?'} dBm` : '–'); setF(panel, 'sp.rttS', rS==null? '–' : `${rS} ms`); setF(panel, 'sp.txfS', wS? `${txfDelta.toFixed(1)} /s` : '–'); setF(panel, 'sp.thrS', thrS==null? '–' : kbps(thrS));
+  setF(panel, 'sp.rssiS', wS? `${wS.rssi?.level ?? '?'} dBm` : '–'); setF(panel, 'sp.rttS', rS==null? '–' : `${rS} ms${CHARTS.rttS.ok(rS)? '' : ' · slow'}`); setF(panel, 'sp.txfS', wS? `${txfDelta.toFixed(1)} /s` : '–'); setF(panel, 'sp.thrS', thrS==null? '–' : kbps(thrS));
   const leftIsPrimary = (a.primary?.channel||'left')==='left'; const modeP = (prim.modes||[]).find(m => m.id===prim.active);
   setF(panel, 'bar.sum', `L ${leftIsPrimary? wordP : wordS} · R ${leftIsPrimary? wordS : wordP} · vol ${prim.state?.volume?.level?.level ?? '–'} · ${modeP? modeP.name : '–'}`);   // the quality word is already the badge next to the title
   // the charts and the events list are rebuilt only while they can be seen (or once after a reveal); the histories are sampled every tick regardless

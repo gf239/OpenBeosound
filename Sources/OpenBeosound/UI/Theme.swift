@@ -22,13 +22,23 @@ enum Theme {
     static let cream      = dyn((0.961, 0.918, 0.847), (0.118, 0.098, 0.086))   // #f5ead8 / #1e1916
     static let card       = dyn((1.000, 0.973, 0.925), (0.165, 0.137, 0.125))   // #fff8ec / #2a2320
     static let ink        = dyn((0.169, 0.137, 0.125), (0.953, 0.910, 0.839))   // #2b2320 / #f3e8d6
-    static let muted      = dyn((0.478, 0.416, 0.369), (0.702, 0.635, 0.569))   // #7a6a5e / #b3a291
+    static let muted      = dyn((0.443, 0.380, 0.337), (0.725, 0.659, 0.588))   // #716156 / #b9a896
     static let line       = dyn((0.890, 0.835, 0.741), (0.290, 0.243, 0.208))   // #e3d5bd / #4a3e35
-    static let terra      = dyn((0.760, 0.349, 0.227), (0.851, 0.443, 0.310))   // #c2593a / #d9714f
+    static let terra      = dyn((0.741, 0.337, 0.216), (0.851, 0.443, 0.310))   // #bd5637 / #d9714f
     static let olive      = dyn((0.420, 0.490, 0.227), (0.576, 0.647, 0.322))   // #6b7d3a / #93a552
     static let oliveLight = dyn((0.902, 0.918, 0.839), (0.220, 0.251, 0.165))   // #e6ead6 / #38402a
     static let err        = dyn((0.659, 0.227, 0.165), (0.878, 0.478, 0.408))   // #a83a2a / #e07a68
-    static let warn       = dyn((0.722, 0.467, 0.165), (0.851, 0.643, 0.255))   // #b8772a / #d9a441
+
+    // Terracotta and olive for text, at 4.5:1 or more on every ground they are written on; terra and olive
+    // are for fills, lines and the tint. onAccent is the label on a terracotta or olive fill.
+    static let terraText  = dyn((0.639, 0.271, 0.165), (0.882, 0.471, 0.337))   // #a3452a / #e17856
+    static let oliveText  = dyn((0.337, 0.396, 0.180), (0.620, 0.694, 0.365))   // #56652e / #9eb15d
+    static let onAccent   = dyn((1.000, 1.000, 1.000), (0.118, 0.098, 0.086))   // #ffffff / #1e1916
+
+    // The tint of the three prominent buttons, Open Settings, Remove… and Quit and finish: the light terracotta in
+    // both appearances. From the dark terracotta macOS draws their label at about 85 % white, 4.4:1 on the fill;
+    // from this one 5.0:1. The label stays macOS's own, which is dark on the white bezel of a window that is not key.
+    static let prominentTint = dyn((0.741, 0.337, 0.216), (0.741, 0.337, 0.216))   // #bd5637 / #bd5637
 
     // Badge colours for the write-verification states.
     static let pendingFg  = dyn((0.478, 0.353, 0.071), (0.906, 0.780, 0.478))
@@ -61,13 +71,35 @@ enum Theme {
     static func mono(_ size: CGFloat) -> Font { .system(size: size, weight: .regular, design: .monospaced) }
 
     /// The colour of a one-word speaker status (`PairModel.statusWord`) or link quality
-    /// (`PairModel.linkHealth`). Everything unremarkable is muted.
+    /// (`PairModel.linkHealth`): the text colour of the apply badge that means the same.
+    /// Everything unremarkable is muted.
     static func statusColor(_ word: String) -> Color {
+        switch tone(word) {
+        case .good:  return okFg
+        case .fair:  return pendingFg
+        case .poor:  return failFg
+        case .plain: return muted
+        }
+    }
+
+    /// The ground of a badge written in `statusColor(word)`: the ground of the apply badge that means the same.
+    static func statusGround(_ word: String) -> Color {
+        switch tone(word) {
+        case .good:  return oliveLight
+        case .fair:  return pendingBg
+        case .poor:  return failBg
+        case .plain: return muted.opacity(0.13)
+        }
+    }
+
+    private enum Tone { case good, fair, poor, plain }
+
+    private static func tone(_ word: String) -> Tone {
         switch word {
-        case "PLAYING", "EXCELLENT", "GOOD":                                 return olive
-        case "BOOTING", "UPDATING", "CALIBRATING", "DIAGNOSING", "SHUTDOWN", "FAIR": return warn
-        case "ERROR", "OFFLINE", "POOR", "DOWN":                             return err
-        default:                                                             return muted
+        case "PLAYING", "EXCELLENT", "GOOD":                                         return .good
+        case "BOOTING", "UPDATING", "CALIBRATING", "DIAGNOSING", "SHUTDOWN", "FAIR": return .fair
+        case "ERROR", "OFFLINE", "POOR", "DOWN":                                     return .poor
+        default:                                                                     return .plain
         }
     }
 }

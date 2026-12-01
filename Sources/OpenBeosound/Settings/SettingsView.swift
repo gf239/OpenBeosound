@@ -240,7 +240,7 @@ struct SettingsView: View {
             Text("The scan did not start, because \(message).").font(Theme.body(11)).foregroundStyle(Theme.err)
                 .fixedSize(horizontal: false, vertical: true)
         case .finished, .stopped:
-            Text(scanSummary).font(Theme.body(11)).foregroundStyle(scan.found.isEmpty ? Theme.warn : Theme.ink)
+            Text(scanSummary).font(Theme.body(11)).foregroundStyle(scan.found.isEmpty ? Theme.pendingFg : Theme.ink)
                 .fixedSize(horizontal: false, vertical: true)
             scanResults
         }
@@ -288,13 +288,13 @@ struct SettingsView: View {
                     .font(Theme.mono(10)).foregroundStyle(Theme.muted)
                 if f.api != "ok" {
                     Text("Its API is not answering. A power cycle usually brings it back; it can be saved now and will show as offline until then.")
-                        .font(Theme.body(10)).foregroundStyle(Theme.warn)
+                        .font(Theme.body(10)).foregroundStyle(Theme.pendingFg)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
             Spacer(minLength: 8)
             if settings.speakers.contains(f.ip) {
-                tag(scan.added.contains(f.ip) ? "added" : "saved", Theme.olive)
+                tag(scan.added.contains(f.ip) ? "added" : "saved", Theme.oliveText)
             } else {
                 Button("Add") { add(f) }
             }
@@ -537,7 +537,7 @@ struct SettingsView: View {
                     if !updater.isAvailable {
                         Link("Latest release: github.com/gf239/OpenBeosound/releases/latest",
                              destination: URL(string: "https://github.com/gf239/OpenBeosound/releases/latest")!)
-                            .font(Theme.body(11)).foregroundStyle(Theme.terra)
+                            .font(Theme.body(11)).foregroundStyle(Theme.terraText)
                     }
                     if updater.busy {
                         ProgressView().progressViewStyle(.linear).tint(Theme.terra)
@@ -601,7 +601,7 @@ struct SettingsView: View {
                     .fixedSize(horizontal: false, vertical: true)
                 Link("Original repository: github.com/gf239/OpenBeosound",
                      destination: URL(string: "https://github.com/gf239/OpenBeosound/")!)
-                    .font(Theme.body(11)).foregroundStyle(Theme.terra)
+                    .font(Theme.body(11)).foregroundStyle(Theme.terraText)
                 Text("Vibecoded with Claude. (I (the human) hope all the AI slop is cleaned up :)")
                     .font(Theme.body(11)).foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
