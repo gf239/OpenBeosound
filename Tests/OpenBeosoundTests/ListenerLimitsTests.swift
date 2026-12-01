@@ -4,7 +4,8 @@ import Testing
 @testable import OpenBeosound
 
 /// The limits of both listeners: where the panel listener listens, how long a quiet client keeps its
-/// connection, how many connections there can be and how much is queued for a client that does not read.
+/// connection, how many connections there can be, which one makes room for a new one and how much is
+/// queued for a client that does not read.
 @Suite(.serialized) struct ListenerLimitsTests {
     /// Answers "ok" to every request, but only once `release()` has been called; until then each
     /// connection stays busy with its request.
@@ -53,6 +54,30 @@ import Testing
 
         func webSocketPeer(for req: HTTPRequest) -> WebSocketPeer? { nil }
     }
+
+    /// Answers `/hold` as `Gate` does and `/large` as `LargeAnswers` does, anything else with "ok" at once.
+    final class Mixed: HTTPHandling, @unchecked Sendable {
+        let gate = Gate()
+        private let large = LargeAnswers()
+        private let lock = NSLock()
+        private var done = 0
+        /// Answers handed to the listener in full, sent or not.
+        var finished: Int { lock.withLock { done } }
+
+        func handle(_ req: HTTPRequest, _ res: HTTPResponse) async {
+            switch req.path {
+            case "/hold": await gate.handle(req, res)
+            case "/large": await large.handle(req, res)
+            default: res.text(200, "ok")
+            }
+            lock.withLock { done += 1 }
+        }
+
+        func webSocketPeer(for req: HTTPRequest) -> WebSocketPeer? { nil }
+    }
+
+    /// What a connection that has answered a request can be busy with again.
+    enum Work: CaseIterable, Sendable { case reading, parsing, answering, sending }
 
     private func waitUntil(_ seconds: Double = 5, _ condition: () -> Bool) async -> Bool {
         let deadline = Date().addingTimeInterval(seconds)
@@ -130,6 +155,101 @@ import Testing
         })
         try await Task.sleep(nanoseconds: 300_000_000)
         #expect(next != nil && mine.filter { $0.closedByServer(within: 0.05) }.count == 1)
+    }
+
+    /// A connection that has not answered a request yet is never closed for another of its address: its first
+    /// request may be on the way. With every connection of the address waiting for one, a new one is refused.
+    @Test func keepsConnectionsThatHaveNotAnswered() async throws {
+        let cap = HTTPServer.maxConnectionsPerClient
+        let l = try await TestListener(serving: MediaBridge(), connectionsPerClient: cap)
+        var waiting: [TestClient] = []
+        for _ in 0..<cap { waiting.append(try l.connect()) }
+        #expect(await waitUntil { l.server.openConnections == cap })
+        #expect(try l.connect().isRefused(l.request("/info")))
+        for c in waiting {
+            try c.write(l.request("/info"))
+            #expect(try c.reply().status == 404)
+        }
+    }
+
+    /// A new connection takes the place of the one its address has left idle longest, so the connections a
+    /// client used last stay open.
+    @Test func replacesTheConnectionIdleLongest() async throws {
+        let cap = HTTPServer.maxConnectionsPerClient
+        let l = try await TestListener(serving: MediaBridge(), connectionsPerClient: cap)
+        var mine: [TestClient] = []
+        for _ in 0..<cap {
+            let c = try l.connect()
+            try c.write(l.request("/info"))
+            #expect(try c.reply().status == 404)
+            mine.append(c)
+        }
+        for _ in 0..<3 {
+            var next: TestClient?
+            #expect(await waitUntil {
+                guard let c = try? l.connect(), (try? c.write(l.request("/info"))) != nil, (try? c.reply().status) == 404 else { return false }
+                next = c
+                return true
+            })
+            guard let newest = next else { return }
+            #expect(mine[0].closedByServer(within: 1))
+            #expect(!mine.dropFirst().contains { $0.closedByServer(within: 0.05) })
+            mine.removeFirst()
+            mine.append(newest)
+        }
+    }
+
+    /// A connection that is busy again, with its next request or still sending its last answer, is never closed
+    /// for a newcomer, though its client had left it idle longest: the next one idle longest goes instead, and the
+    /// busy one still answers.
+    @Test(arguments: Work.allCases) func keepsABusyConnection(_ work: Work) async throws {
+        let mixed = Mixed()
+        defer { mixed.gate.release() }
+        let l = try await TestListener(serving: mixed, connectionsPerClient: HTTPServer.maxConnectionsPerClient)
+        // With a 64 KB receive buffer the 16 MB answer is still being sent while the client does not read. The first
+        // answer is finished before the others begin, so this connection is the one idle longest.
+        let first = try l.connect(receiveBuffer: work == .sending ? 64 * 1024 : nil)
+        try first.write(l.request(work == .sending ? "/large" : "/"))
+        #expect(await waitUntil { mixed.finished == 1 })
+        if work != .sending { #expect(try first.reply().status == 200) }
+        var others: [TestClient] = []
+        for _ in 1..<HTTPServer.maxConnectionsPerClient {
+            let c = try l.connect()
+            try c.write(l.request("/"))
+            #expect(try c.reply().status == 200)
+            others.append(c)
+        }
+        // Until the listener counts each of these answers as sent (see capsConnectionsPerClient).
+        try await Task.sleep(nanoseconds: 200_000_000)
+        switch work {
+        case .reading:
+            try first.write(l.request("/", complete: false))
+            try await Task.sleep(nanoseconds: 100_000_000)
+        case .parsing:
+            // Reading 30,000 query parameters takes tens of milliseconds after the request has left the buffer,
+            // and the newcomer usually comes meanwhile. All of the head but the blank line that ends it is sent
+            // first, so the connection is busy throughout.
+            try first.write(l.request("/?" + String(repeating: "a&", count: 30_000), complete: false))
+            try await Task.sleep(nanoseconds: 100_000_000)
+            try first.write("\r\n")
+            try await Task.sleep(nanoseconds: 30_000_000)
+        case .answering:
+            try first.write(l.request("/hold"))
+            #expect(await waitUntil { mixed.gate.started == 1 })
+        case .sending:
+            break
+        }
+        let newcomer = try l.connect()
+        try newcomer.write(l.request("/"))
+        #expect(try newcomer.reply().status == 200)
+        #expect(others[0].closedByServer(within: 1))
+        switch work {
+        case .reading: try first.write("\r\n")
+        case .answering: mixed.gate.release()
+        case .parsing, .sending: break
+        }
+        let reply = try first.reply()
+        #expect(reply.status == 200 && reply.body.count == (work == .sending ? LargeAnswers.size : 2))
     }
 
     /// A client that sends requests one after another and reads nothing makes the listener hold one answer at a

@@ -251,8 +251,8 @@ final class PanelBridge: HTTPHandling, @unchecked Sendable {
             }
             res.data(status, data, contentType: Self.answerType(http?.value(forHTTPHeaderField: "content-type")))
         } catch let error as URLError where error.code == .timedOut {
-            failed(base, "\(req.method) \(path): no answer within \(Int(timeout)) s")
-            res.json(504, ["error": "speaker did not answer within \(Int(timeout)) s"])
+            failed(base, "\(req.method) \(path): \(SpeakerAPI.timeoutText(error, after: timeout))")
+            res.json(504, ["error": Self.timeoutMessage(error, seconds: Int(timeout))])
         } catch let error as URLError where error.code == .dataLengthExceedsMaximum {
             let message = "the speaker’s answer is larger than \(SpeakerAPI.maxAnswerBytes / 1_048_576) MB"
             failed(base, "\(req.method) \(path): \(message)")
@@ -273,6 +273,12 @@ final class PanelBridge: HTTPHandling, @unchecked Sendable {
             failed(base, "\(req.method) \(path): \(error.localizedDescription)")
             res.json(502, ["error": error.localizedDescription])
         }
+    }
+
+    /// The 504 of a proxied call that ran out of time: whether the speaker had begun to answer.
+    static func timeoutMessage(_ error: URLError, seconds: Int) -> String {
+        SpeakerAPI.answerBegun(error) ? "the speaker’s answer was not complete within \(seconds) s"
+                                      : "speaker did not answer within \(seconds) s"
     }
 
     /// Whatever the device says, its answer is data, never a page: JSON stays JSON and anything else is

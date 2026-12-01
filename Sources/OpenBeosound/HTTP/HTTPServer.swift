@@ -148,9 +148,14 @@ final class HTTPServer: @unchecked Sendable {
         lock.withLock { _ = live.removeValue(forKey: ObjectIdentifier(c)) }
     }
 
+    /// Connections open now. Tests wait on it.
+    var openConnections: Int { lock.withLock { live.count } }
+
     /// Whether a new connection may stay, and which connection to close for it. A client at its own
-    /// limit gets room by losing one of its idle connections, as a client that keeps connections
-    /// alive after each download would otherwise lock itself out; with none idle, the new one is refused.
+    /// limit gets room by losing the connection it has left idle longest, as a client that keeps
+    /// connections alive after each download would otherwise lock itself out. Only a connection that
+    /// has answered a request and waits for the next is idle (see HTTPConnection.idleSince); with none
+    /// idle, the new one is refused.
     private func admit(_ c: HTTPConnection) -> (Bool, HTTPConnection?) {
         lock.withLock {
             guard live.count < Self.maxConnections else { return (false, nil) }
@@ -158,9 +163,10 @@ final class HTTPServer: @unchecked Sendable {
             if let cap = connectionsPerClient {
                 let same = live.values.filter { $0.remote == c.remote }
                 if same.count >= cap {
-                    guard let idle = same.first(where: { $0.isIdle }) else { return (false, nil) }
-                    live.removeValue(forKey: ObjectIdentifier(idle))
-                    evicted = idle
+                    let idle = same.compactMap { one in one.idleSince.map { (connection: one, since: $0) } }
+                    guard let longest = idle.min(by: { $0.since < $1.since })?.connection else { return (false, nil) }
+                    live.removeValue(forKey: ObjectIdentifier(longest))
+                    evicted = longest
                 }
             }
             live[ObjectIdentifier(c)] = c

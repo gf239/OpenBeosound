@@ -34,16 +34,24 @@ final class HTTPConnection: @unchecked Sendable {
     /// being held open forever. 20 s unless the server says otherwise.
     private let requestDeadline: TimeInterval
     private var requestsStarted = 0
+    /// When the last answer was finished, in uptime nanoseconds; nil before the first.
+    private var answeredAt: UInt64?
 
     var isClosed: Bool { lock.withLock { closed } }
 
     /// The client's address, without the interface suffix of a link-local one.
     let remote: String
 
-    /// Neither reading nor answering a request, nor sending an answer: a kept-alive connection that
-    /// can be closed without losing anything.
-    var isIdle: Bool {
-        lock.withLock { !closed && !upgraded && !awaitingResponse && unsentBytes == 0 && buffer.isEmpty }
+    /// Since when the connection has waited for its client's next request, having answered the last one
+    /// and sent all of it: the time that answer was finished. Nil while it reads, answers or sends, and
+    /// before its first answer. Only such a connection is closed to make room for another of its address:
+    /// one whose first request has not arrived may have it on the way, and the request deadline closes
+    /// one that never sends.
+    var idleSince: UInt64? {
+        lock.withLock {
+            guard !closed, !upgraded, !parsing, !awaitingResponse, unsentBytes == 0, buffer.isEmpty else { return nil }
+            return answeredAt
+        }
     }
 
     init(connection: NWConnection, server: HTTPServer, queue: DispatchQueue) {
@@ -219,7 +227,10 @@ final class HTTPConnection: @unchecked Sendable {
 
     /// Called by HTTPResponse when a response is complete: resume parsing whatever else arrived.
     func responseFinished() {
-        lock.withLock { awaitingResponse = false }
+        lock.withLock {
+            awaitingResponse = false
+            answeredAt = DispatchTime.now().uptimeNanoseconds
+        }
         if !upgraded {
             armDeadline()
             pumpHTTP()

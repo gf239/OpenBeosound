@@ -38,6 +38,7 @@ enum SpeakerAPI {
     /// device that sends a byte now and then, or sends without end, would otherwise hold the call and
     /// a growing buffer for good. Too large throws `URLError(.dataLengthExceedsMaximum)`, too slow
     /// `URLError(.timedOut)` and a cancelled task `URLError(.cancelled)`. Follows no redirect.
+    /// `answerBegun` tells a timeout after part of the answer arrived from one with none.
     static func fetch(_ request: URLRequest, timeout: TimeInterval,
                       session: URLSession = SpeakerAPI.session) async throws -> (Data, URLResponse) {
         let reader = AnswerReader(limit: maxAnswerBytes)
@@ -52,6 +53,15 @@ enum SpeakerAPI {
         }
     }
 
+    /// Marks the `URLError(.timedOut)` of a call whose answer had begun to arrive.
+    private static let answerBegunKey = "OpenBeosoundAnswerBegun"
+
+    /// Whether a call that ran out of time had received part of its answer. URLSession hands over the head
+    /// of an answer only with the first bytes of its body, so a head alone counts as no answer.
+    static func answerBegun(_ error: URLError) -> Bool {
+        (error as NSError).userInfo[answerBegunKey] as? Bool == true
+    }
+
     /// Collects one answer for `fetch`, and stops the transfer once it is too large or too late.
     private final class AnswerReader: NSObject, URLSessionDataDelegate, @unchecked Sendable {
         private let limit: Int
@@ -60,6 +70,9 @@ enum SpeakerAPI {
         private var failure: URLError?
         private var cancelled = false
         private var continuation: CheckedContinuation<(Data, URLResponse), Error>?
+        /// Ends the call at its deadline. Strict, with a small leeway: the system may defer an ordinary
+        /// timer by a tenth of its interval, 1.5 s on a 15 s call.
+        private var timer: DispatchSourceTimer?
 
         init(limit: Int) { self.limit = limit }
 
@@ -77,9 +90,13 @@ enum SpeakerAPI {
                 continuation.resume(throwing: URLError(.cancelled, userInfo: [NSLocalizedDescriptionKey: "cancelled"]))
                 return
             }
-            DispatchQueue.global().asyncAfter(deadline: .now() + timeout) { [weak self, weak task] in
+            let deadline = DispatchSource.makeTimerSource(flags: .strict, queue: .global())
+            deadline.schedule(deadline: .now() + timeout, leeway: .milliseconds(10))
+            deadline.setEventHandler { [weak self, weak task] in
                 self?.stop(task, .timedOut)
             }
+            lock.withLock { timer = deadline }
+            deadline.activate()
             task.resume()
         }
 
@@ -109,15 +126,25 @@ enum SpeakerAPI {
         }
 
         func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+            lock.withLock { timer }?.cancel()                 // nothing is left for the deadline to stop
             let (continuation, result) = lock.withLock { () -> (CheckedContinuation<(Data, URLResponse), Error>?, Result<(Data, URLResponse), Error>) in
                 let waiting = self.continuation
                 self.continuation = nil
-                if let failure { return (waiting, .failure(failure)) }
-                if let error { return (waiting, .failure(error)) }
+                if let failure { return (waiting, .failure(marked(failure))) }
+                if let error { return (waiting, .failure(marked(error))) }
                 guard let response = task.response else { return (waiting, .failure(URLError(.badServerResponse))) }
                 return (waiting, .success((body, response)))
             }
             continuation?.resume(with: result)
+        }
+
+        /// A timeout, this reader's or the request's own, after part of the answer arrived is marked:
+        /// "no answer" would be wrong for it. Called with the lock held.
+        private func marked(_ error: Error) -> Error {
+            guard let timedOut = error as? URLError, timedOut.code == .timedOut, !body.isEmpty else { return error }
+            var info = (timedOut as NSError).userInfo
+            info[SpeakerAPI.answerBegunKey] = true
+            return URLError(.timedOut, userInfo: info)
         }
 
         // As in the session's own delegate, so this holds whichever of the two delegates is asked.
@@ -199,8 +226,7 @@ enum SpeakerAPI {
             let msg: String
             switch e.code {
             case .timedOut:
-                let shown = timeout == timeout.rounded() ? String(Int(timeout)) : String(format: "%.1f", timeout)
-                msg = "no answer within \(shown) s"
+                msg = timeoutText(e, after: timeout)
             case .dataLengthExceedsMaximum:
                 msg = "the answer is larger than \(maxAnswerBytes / 1_048_576) MB"
             case .notConnectedToInternet where Scanner.lanIP() != nil:
@@ -226,6 +252,12 @@ enum SpeakerAPI {
             throw APIError(method: method, path: path, status: code, message: text.isEmpty ? "HTTP \(code)" : text)
         }
         return data
+    }
+
+    /// What `send` and the proxy's log say of a call that ran out of time: whether the speaker had begun to answer.
+    static func timeoutText(_ error: URLError, after timeout: TimeInterval) -> String {
+        let shown = timeout == timeout.rounded() ? String(Int(timeout)) : String(format: "%.1f", timeout)
+        return answerBegun(error) ? "the answer was not complete within \(shown) s" : "no answer within \(shown) s"
     }
 
     /// The Mozart API reports failures as {"errorMessage": "..."}; some routes use message/error.

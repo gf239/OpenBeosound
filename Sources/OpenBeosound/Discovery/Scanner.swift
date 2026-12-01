@@ -325,74 +325,96 @@ enum Scanner {
         return serial.isEmpty ? nil : serial
     }
 
+    /// Runs the connect batches of every sweep, one batch at a time. ScanModel's sweep and the full panel's
+    /// can run at once, and two batches of sockets can pass the 256 open files a process is first allowed:
+    /// an address whose socket could not be opened would be reported closed.
+    private static let connectQueue = DispatchQueue(label: "openbeosound.sweep", qos: .userInitiated)
+
+    /// Set from a sweep's task when it is stopped, read on `connectQueue`.
+    private final class StopFlag: @unchecked Sendable {
+        private let lock = NSLock()
+        private var stopped = false
+        var isSet: Bool { lock.withLock { stopped } }
+        func set() { lock.withLock { stopped = true } }
+    }
+
     /// Non-blocking connects for one batch, resolved together with poll(). Each host is reported from
-    /// this queue the moment its result is known, so the panel's grid fills in as the sweep runs rather
+    /// `connectQueue` the moment its result is known, so the panel's grid fills in as the sweep runs rather
     /// than jumping a batch at a time. The caller is suspended throughout, so its counters are only
     /// ever touched from here. Every descriptor is closed on every path: a 510-host sweep must not leak.
-    private static func connectSweep(_ hosts: [String], timeout: Double,
-                                     onResult: @escaping (String, Bool) -> Void) async {
-        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            DispatchQueue.global(qos: .userInitiated).async {
-                var sockets: [(fd: Int32, ip: String)] = []
+    /// A batch whose sweep is stopped while it waits for its turn connects to nothing and reports nothing.
+    /// Tests pass a port on loopback.
+    static func connectSweep(_ hosts: [String], port: UInt16 = 80, timeout: Double,
+                             onResult: @escaping (String, Bool) -> Void) async {
+        let stop = StopFlag()
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                connectQueue.async {
+                    // Stopped while another sweep's batch ran: no connect may go out after Stop.
+                    guard !stop.isSet else { continuation.resume(); return }
+                    var sockets: [(fd: Int32, ip: String)] = []
 
-                for ip in hosts {
-                    let fd = socket(AF_INET, SOCK_STREAM, 0)
-                    guard fd >= 0 else { onResult(ip, false); continue }
-                    var flags = fcntl(fd, F_GETFL, 0)
-                    flags |= O_NONBLOCK
-                    _ = fcntl(fd, F_SETFL, flags)
+                    for ip in hosts {
+                        let fd = socket(AF_INET, SOCK_STREAM, 0)
+                        guard fd >= 0 else { onResult(ip, false); continue }
+                        var flags = fcntl(fd, F_GETFL, 0)
+                        flags |= O_NONBLOCK
+                        _ = fcntl(fd, F_SETFL, flags)
 
-                    var addr = sockaddr_in()
-                    addr.sin_family = sa_family_t(AF_INET)
-                    addr.sin_port = UInt16(80).bigEndian
-                    addr.sin_addr.s_addr = inet_addr(ip)
-                    let outcome = withUnsafePointer(to: &addr) {
-                        $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                            Darwin.connect(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+                        var addr = sockaddr_in()
+                        addr.sin_family = sa_family_t(AF_INET)
+                        addr.sin_port = port.bigEndian
+                        addr.sin_addr.s_addr = inet_addr(ip)
+                        let outcome = withUnsafePointer(to: &addr) {
+                            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                                Darwin.connect(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+                            }
+                        }
+                        if outcome == 0 {
+                            onResult(ip, true)
+                            close(fd)
+                        } else if errno == EINPROGRESS {
+                            sockets.append((fd, ip))
+                        } else {
+                            onResult(ip, false)          // refused or unreachable: an answer, just not a useful one
+                            close(fd)
                         }
                     }
-                    if outcome == 0 {
-                        onResult(ip, true)
-                        close(fd)
-                    } else if errno == EINPROGRESS {
-                        sockets.append((fd, ip))
-                    } else {
-                        onResult(ip, false)          // refused or unreachable: an answer, just not a useful one
-                        close(fd)
-                    }
-                }
 
-                var fds = sockets.map { pollfd(fd: $0.fd, events: Int16(POLLOUT), revents: 0) }
-                let deadline = Date().addingTimeInterval(timeout)
-                var pending = fds.count
-                while pending > 0, Date() < deadline {
-                    let remaining = Int32(max(1, deadline.timeIntervalSinceNow * 1000))
-                    let ready = poll(&fds, nfds_t(fds.count), remaining)
-                    if ready < 0 {
-                        // An interrupted syscall (for example SIGCHLD from a concurrent arp process) is not a
-                        // timeout: retrying preserves every fd's remaining window instead of reporting
-                        // all of them closed just because a signal happened to land during this wait.
-                        if errno == EINTR { continue }
-                        break
+                    var fds = sockets.map { pollfd(fd: $0.fd, events: Int16(POLLOUT), revents: 0) }
+                    let deadline = Date().addingTimeInterval(timeout)
+                    var pending = fds.count
+                    while pending > 0, Date() < deadline {
+                        let remaining = Int32(max(1, deadline.timeIntervalSinceNow * 1000))
+                        let ready = poll(&fds, nfds_t(fds.count), remaining)
+                        if ready < 0 {
+                            // An interrupted syscall (for example SIGCHLD from a concurrent arp process) is not a
+                            // timeout: retrying preserves every fd's remaining window instead of reporting
+                            // all of them closed just because a signal happened to land during this wait.
+                            if errno == EINTR { continue }
+                            break
+                        }
+                        if ready == 0 { break }
+                        for index in fds.indices where fds[index].fd >= 0 && fds[index].revents != 0 {
+                            var error: Int32 = 0
+                            var length = socklen_t(MemoryLayout<Int32>.size)
+                            let rc = getsockopt(fds[index].fd, SOL_SOCKET, SO_ERROR, &error, &length)
+                            let reachable = rc == 0 && error == 0 && fds[index].revents & Int16(POLLOUT) != 0
+                            onResult(sockets[index].ip, reachable)
+                            close(fds[index].fd)
+                            fds[index].fd = -1                                  // poll ignores a negative descriptor
+                            pending -= 1
+                        }
                     }
-                    if ready == 0 { break }
-                    for index in fds.indices where fds[index].fd >= 0 && fds[index].revents != 0 {
-                        var error: Int32 = 0
-                        var length = socklen_t(MemoryLayout<Int32>.size)
-                        let rc = getsockopt(fds[index].fd, SOL_SOCKET, SO_ERROR, &error, &length)
-                        let reachable = rc == 0 && error == 0 && fds[index].revents & Int16(POLLOUT) != 0
-                        onResult(sockets[index].ip, reachable)
+                    for index in fds.indices where fds[index].fd >= 0 {
+                        onResult(sockets[index].ip, false)                      // still connecting when time ran out
                         close(fds[index].fd)
-                        fds[index].fd = -1                                  // poll ignores a negative descriptor
-                        pending -= 1
                     }
+                    continuation.resume()
                 }
-                for index in fds.indices where fds[index].fd >= 0 {
-                    onResult(sockets[index].ip, false)                      // still connecting when time ran out
-                    close(fds[index].fd)
-                }
-                continuation.resume()
             }
+        } onCancel: {
+            stop.set()
         }
     }
 }
