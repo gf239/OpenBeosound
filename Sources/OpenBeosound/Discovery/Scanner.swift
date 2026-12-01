@@ -210,7 +210,14 @@ enum Scanner {
         let hosts: [String] = size == 1 ? [text(network)]
             : size == 2 ? [text(network), text(network &+ 1)]
             : (1..<(size - 1)).map { text(network &+ UInt32($0)) }
+        try await scan(hosts, of: cidr, onEvent: onEvent)
+    }
 
+    /// What `scan(cidr:)` does once it has checked the subnet: `port` on each of `hosts`, then who answered.
+    /// Tests pass loopback addresses and a port here. Stopped while a batch runs or waits for its turn, it
+    /// reports every address it tried and throws CancellationError.
+    static func scan(_ hosts: [String], of cidr: String, port: UInt16 = 80,
+                     onEvent: @escaping (ScanEvent) -> Void) async throws {
         let started = Date()
         func seconds() -> Double { (Date().timeIntervalSince(started) * 10).rounded() / 10 }
 
@@ -220,10 +227,15 @@ enum Scanner {
         var closedSinceProgress: [String] = []
         var done = 0
         var lastProgress = Date()
+        func reportProgress() {
+            onEvent(.progress(done: done, open: open.count, closed: closedSinceProgress, secs: seconds()))
+            closedSinceProgress.removeAll()
+            lastProgress = Date()
+        }
 
         for chunk in stride(from: 0, to: hosts.count, by: batchSize).map({ Array(hosts[$0..<min($0 + batchSize, hosts.count)]) }) {
             try Task.checkCancellation()
-            await connectSweep(chunk, timeout: portTimeout) { ip, answered in
+            await connectSweep(chunk, port: port, timeout: portTimeout) { ip, answered in
                 done += 1
                 if answered {
                     open.append(ip)
@@ -233,16 +245,16 @@ enum Scanner {
                 }
                 // The panel draws a cell per address as it resolves, so progress is reported on a
                 // time cadence rather than once a batch finishes.
-                if Date().timeIntervalSince(lastProgress) >= 0.15 {
-                    onEvent(.progress(done: done, open: open.count, closed: closedSinceProgress, secs: seconds()))
-                    closedSinceProgress.removeAll()
-                    lastProgress = Date()
-                }
+                if Date().timeIntervalSince(lastProgress) >= 0.15 { reportProgress() }
+            }
+            // Stopped during this batch or while it waited: the sweep ends as stopped, and "Stopped after"
+            // counts what it tried.
+            if Task.isCancelled {
+                if !closedSinceProgress.isEmpty { reportProgress() }
+                throw CancellationError()
             }
         }
-        if !closedSinceProgress.isEmpty {
-            onEvent(.progress(done: done, open: open.count, closed: closedSinceProgress, secs: seconds()))
-        }
+        if !closedSinceProgress.isEmpty { reportProgress() }
 
         open.sort { (ipv4($0) ?? 0) < (ipv4($1) ?? 0) }
         onEvent(.identify(hosts: open, secs: seconds()))
@@ -382,10 +394,9 @@ enum Scanner {
                     }
 
                     var fds = sockets.map { pollfd(fd: $0.fd, events: Int16(POLLOUT), revents: 0) }
-                    let deadline = Date().addingTimeInterval(timeout)
+                    let deadline = (DispatchTime.now() + timeout).uptimeNanoseconds
                     var pending = fds.count
-                    while pending > 0, Date() < deadline {
-                        let remaining = Int32(max(1, deadline.timeIntervalSinceNow * 1000))
+                    while pending > 0, let remaining = pollTimeout(until: deadline, now: DispatchTime.now().uptimeNanoseconds) {
                         let ready = poll(&fds, nfds_t(fds.count), remaining)
                         if ready < 0 {
                             // An interrupted syscall (for example SIGCHLD from a concurrent arp process) is not a
@@ -416,5 +427,13 @@ enum Scanner {
         } onCancel: {
             stop.set()
         }
+    }
+
+    /// How long a batch's poll() may wait, in milliseconds, at least 1; nil once `deadline` has passed. Both are
+    /// uptimes in nanoseconds, not the wall clock: setting the clock back must not lengthen a batch, which every
+    /// sweep waits for. The result never overflows poll's Int32.
+    static func pollTimeout(until deadline: UInt64, now: UInt64) -> Int32? {
+        guard now < deadline else { return nil }
+        return Int32(clamping: max(1, (deadline - now) / 1_000_000))
     }
 }

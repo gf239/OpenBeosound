@@ -34,7 +34,7 @@ final class HTTPConnection: @unchecked Sendable {
     /// being held open forever. 20 s unless the server says otherwise.
     private let requestDeadline: TimeInterval
     private var requestsStarted = 0
-    /// When the last answer was finished, in uptime nanoseconds; nil before the first.
+    /// When the last answer was finished and all of it sent, in uptime nanoseconds; nil before the first.
     private var answeredAt: UInt64?
 
     var isClosed: Bool { lock.withLock { closed } }
@@ -43,10 +43,10 @@ final class HTTPConnection: @unchecked Sendable {
     let remote: String
 
     /// Since when the connection has waited for its client's next request, having answered the last one
-    /// and sent all of it: the time that answer was finished. Nil while it reads, answers or sends, and
-    /// before its first answer. Only such a connection is closed to make room for another of its address:
-    /// one whose first request has not arrived may have it on the way, and the request deadline closes
-    /// one that never sends.
+    /// and sent all of it: the moment the last byte of that answer was sent. Nil while it reads, answers
+    /// or sends, and before its first answer. Only such a connection is closed to make room for another
+    /// of its address: one whose first request has not arrived may have it on the way, and the request
+    /// deadline closes one that never sends.
     var idleSince: UInt64? {
         lock.withLock {
             guard !closed, !upgraded, !parsing, !awaitingResponse, unsentBytes == 0, buffer.isEmpty else { return nil }
@@ -333,10 +333,15 @@ final class HTTPConnection: @unchecked Sendable {
         connection.send(content: data, completion: .contentProcessed { [weak self] error in
             guard let self else { return }
             if error != nil { self.shutdown(); return }
-            // The last of an answer reached the network: a request that arrived meanwhile is parsed now.
+            // The last of an answer reached the network: a request that arrived meanwhile is parsed now. The
+            // connection is idle from here, not from when the answer was handed over, as its client may read it last.
             let resume = self.lock.withLock { () -> Bool in
                 self.unsentBytes -= count
-                return self.unsentBytes == 0 && !self.upgraded
+                guard self.unsentBytes == 0, !self.upgraded else { return false }
+                if !self.awaitingResponse, self.answeredAt != nil {
+                    self.answeredAt = DispatchTime.now().uptimeNanoseconds
+                }
+                return true
             }
             if resume { self.pumpHTTP() }
         })

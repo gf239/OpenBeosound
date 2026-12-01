@@ -278,7 +278,7 @@ final class PanelBridge: HTTPHandling, @unchecked Sendable {
     /// The 504 of a proxied call that ran out of time: whether the speaker had begun to answer.
     static func timeoutMessage(_ error: URLError, seconds: Int) -> String {
         SpeakerAPI.answerBegun(error) ? "the speaker’s answer was not complete within \(seconds) s"
-                                      : "speaker did not answer within \(seconds) s"
+                                      : "the speaker did not answer within \(seconds) s"
     }
 
     /// Whatever the device says, its answer is data, never a page: JSON stays JSON and anything else is

@@ -60,7 +60,7 @@ The panel listener can control every speaker, so it must only ever serve the pan
   sizes. Neither reads a client's next request while its last answer is still being sent, so a client that
   sends requests without reading holds one answer until its 20 s run out. The test-sound listener accepts no
   request bodies, and one address may hold 8 of its connections: a new one replaces the one of that address that
-  has been idle longest since its last answer, or is refused if none is idle.
+  has been idle longest since its last answer was sent, or is refused if none is idle.
 
 Updates: a build made by `scripts/release.sh` carries the URL of the update feed and an Ed25519 public key in
 its `Info.plist`. A build without them has updates turned off. An update archive is installed only if its

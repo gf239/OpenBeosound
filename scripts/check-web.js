@@ -99,6 +99,28 @@ var __checkWebFiles = typeof scriptArgs !== 'undefined' ? scriptArgs : arguments
   expect('a bitrate of 1376 is 137.6 Mbit/s', phyRate(1376), '137.6 Mbit/s');
   expect('no bitrate is a dash', phyRate(undefined), '–');
 
+  // core.js: the app answers a call within the whole seconds sent as x-timeout, with a 504 if the speaker did not. The page waits
+  // a second longer, so that this answer arrives. Here no answer comes, and the page's own timer is fired by hand.
+  const page = { setTimeout: g.setTimeout, AbortController: g.AbortController, fetch: g.fetch }, timers = [], sent = [];
+  g.setTimeout = (f, ms) => { timers.push({ f, ms }); return timers.length; };
+  g.AbortController = function () { const signal = { aborted: false }; this.signal = signal; this.abort = r => { signal.aborted = true; signal.reason = r; signal.onabort?.(); }; };
+  g.fetch = (url, o) => { sent.push(o.headers['x-timeout']); return new Promise((_, fail) => { o.signal.onabort = () => fail(Object.assign(new Error('aborted'), { name: 'AbortError' })); }); };
+  // api() arms its timer and sends before it first waits; other scripts' timers can come in between two calls.
+  const call = (...args) => { const t = timers.length, s = sent.length, done = api(...args); return { done, timer: timers[t], timeout: sent[s] }; };
+  let said = '';
+  const probe = call('192.168.1.20', 'GET', 'speakerlink/status', undefined, 2500);
+  probe.done.catch(e => { said = e.message; });
+  expect('the app is given whole seconds', probe.timeout, '3');
+  expect('the page waits a second longer than the app', probe.timer.ms, 4000);
+  probe.timer.f(); drainMicrotasks();
+  expect('the page\'s own timeout names no cause', /^GET speakerlink\/status timed out after \d+ s$/.test(said), true);
+  const plain = call('192.168.1.20', 'GET', 'state');
+  plain.done.catch(() => {});
+  expect('the default timeout gives the app 15 s', plain.timeout, '15');
+  expect('and the page 16 s', plain.timer.ms, 16000);
+  plain.timer.f(); drainMicrotasks();
+  Object.assign(g, page);
+
   // pair.js: the speakers' byte counts are 32 bits wide and arrive signed.
   expect('a count past 2 GB is read as it was meant', u32(-226095971), 4068871325);
   expect('a count below 2 GB is left alone', u32(1160000000), 1160000000);

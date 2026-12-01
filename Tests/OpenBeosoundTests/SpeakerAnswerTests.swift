@@ -109,7 +109,7 @@ import Testing
             #expect(SpeakerAPI.timeoutText(error, after: 1)
                     == (begun ? "the answer was not complete within 1 s" : "no answer within 1 s"), "\(name)")
             #expect(PanelBridge.timeoutMessage(error, seconds: 1)
-                    == (begun ? "the speaker’s answer was not complete within 1 s" : "speaker did not answer within 1 s"), "\(name)")
+                    == (begun ? "the speaker’s answer was not complete within 1 s" : "the speaker did not answer within 1 s"), "\(name)")
         }
     }
 

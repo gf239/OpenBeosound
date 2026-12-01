@@ -252,6 +252,57 @@ import Testing
         #expect(reply.status == 200 && reply.body.count == (work == .sending ? LargeAnswers.size : 2))
     }
 
+    /// A connection is idle from the moment the last byte of its answer was sent, not from when the answer was handed
+    /// over. Here the first answer is handed over first and read last, so a newcomer takes the place of the next one.
+    @Test func ranksByWhenTheLastAnswerWasSent() async throws {
+        let mixed = Mixed()
+        let l = try await TestListener(serving: mixed, connectionsPerClient: HTTPServer.maxConnectionsPerClient)
+        // With a 64 KB receive buffer the 16 MB answer is sent only as fast as the client reads it.
+        let first = try l.connect(receiveBuffer: 64 * 1024)
+        try first.write(l.request("/large"))
+        #expect(await waitUntil { mixed.finished == 1 })
+        var others: [TestClient] = []
+        for _ in 1..<HTTPServer.maxConnectionsPerClient {
+            let c = try l.connect()
+            try c.write(l.request("/"))
+            #expect(try c.reply().status == 200)
+            others.append(c)
+        }
+        // Until the listener counts each of these answers as sent (see capsConnectionsPerClient).
+        try await Task.sleep(nanoseconds: 200_000_000)
+        let large = try first.reply()
+        #expect(large.status == 200 && large.body.count == LargeAnswers.size)
+        try await Task.sleep(nanoseconds: 300_000_000)
+        let newcomer = try l.connect()
+        try newcomer.write(l.request("/"))
+        #expect(try newcomer.reply().status == 200)
+        #expect(others[0].closedByServer(within: 1))
+        #expect(!first.closedByServer(within: 0.05))
+    }
+
+    /// A full listener still lets an address at its own limit replace the connection it has left idle longest: the
+    /// newcomer does not add to the total. Every test client is 127.0.0.1, so here one address may hold them all.
+    @Test func replacesAnIdleConnectionWhileFull() async throws {
+        let l = try await TestListener(serving: MediaBridge(), connectionsPerClient: HTTPServer.maxConnections)
+        var mine: [TestClient] = []
+        for _ in 0..<HTTPServer.maxConnections {
+            let c = try l.connect()
+            try c.write(l.request("/info"))
+            #expect(try c.reply().status == 404)
+            mine.append(c)
+        }
+        // As in capsConnectionsPerClient, this can take a few tries.
+        var next: TestClient?
+        #expect(await waitUntil {
+            guard let c = try? l.connect(), (try? c.write(l.request("/info"))) != nil, (try? c.reply().status) == 404 else { return false }
+            next = c
+            return true
+        })
+        #expect(next != nil && mine[0].closedByServer(within: 1))
+        #expect(!mine.dropFirst().contains { $0.closedByServer(within: 0.01) })
+        #expect(l.server.openConnections == HTTPServer.maxConnections)
+    }
+
     /// A client that sends requests one after another and reads nothing makes the listener hold one answer at a
     /// time, not one per request. Once it reads, every request is answered in turn.
     @Test func holdsOneAnswerForAClientThatDoesNotRead() async throws {

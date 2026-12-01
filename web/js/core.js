@@ -67,18 +67,21 @@ const phyRate = v => v==null? '–' : `${+(v / 10).toFixed(1)} Mbit/s`;
 const INFLIGHT = new Set();           // every request in progress; Reset aborts them all
 let RESET_GEN = 0;                    // bumped by every Reset; a multi-step action captures it at the start and stops when it changed
 const DEFAULT_TIMEOUT = 15000;
+// The app gives the speaker the whole seconds sent as x-timeout, then answers, with a 504 if the speaker did not. The page waits a
+// second longer, so that this answer arrives. Its own timer starts before the call leaves the web view, where it can wait behind
+// other calls to the app, so its timeout names no cause.
 async function api(base, method, path, body, timeoutMs = DEFAULT_TIMEOUT){
-  const ctl = new AbortController(); INFLIGHT.add(ctl); const t0 = Date.now();
-  const timer = setTimeout(() => ctl.abort('timeout'), timeoutMs);
+  const ctl = new AbortController(); INFLIGHT.add(ctl); const t0 = Date.now(); const secs = Math.ceil(timeoutMs/1000);
+  const timer = setTimeout(() => ctl.abort('timeout'), secs*1000 + 1000);
   try {
-    const headers = { 'x-timeout': String(Math.ceil(timeoutMs/1000)) }; if(body!==undefined) headers['content-type'] = 'application/json';
+    const headers = { 'x-timeout': String(secs) }; if(body!==undefined) headers['content-type'] = 'application/json';
     const r = await fetch(`/p/${base}/api/v1/${path}`, { method, headers, body: body!==undefined? JSON.stringify(body): undefined, signal: ctl.signal });
     const txt = await r.text();
     if(!r.ok){ let msg = txt.slice(0,140); try { const jj = JSON.parse(txt); if(jj.error) msg = jj.error; else if(jj.errorMessage) msg = jj.errorMessage; else if(jj.message) msg = jj.message; } catch {}
       throw new Error(`${method} ${path} → ${r.status} ${msg}`); }
     try { return txt? JSON.parse(txt): null; } catch { return txt; }
   } catch(e){
-    if(e.name==='AbortError' || ctl.signal.aborted) throw new Error(ctl.signal.reason==='reset'? `${method} ${path} cancelled by Reset` : `${method} ${path} timed out after ${((Date.now()-t0)/1000).toFixed(0)} s (no answer from the speaker)`);
+    if(e.name==='AbortError' || ctl.signal.aborted) throw new Error(ctl.signal.reason==='reset'? `${method} ${path} cancelled by Reset` : `${method} ${path} timed out after ${((Date.now()-t0)/1000).toFixed(0)} s`);
     throw e;
   } finally { clearTimeout(timer); INFLIGHT.delete(ctl); }
 }

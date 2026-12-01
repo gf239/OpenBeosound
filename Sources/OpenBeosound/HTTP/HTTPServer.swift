@@ -155,20 +155,21 @@ final class HTTPServer: @unchecked Sendable {
     /// limit gets room by losing the connection it has left idle longest, as a client that keeps
     /// connections alive after each download would otherwise lock itself out. Only a connection that
     /// has answered a request and waits for the next is idle (see HTTPConnection.idleSince); with none
-    /// idle, the new one is refused.
+    /// idle, the new one is refused. The listener's own limit refuses only a connection that adds to the
+    /// total, so a full listener still lets a client replace its idle connection.
     private func admit(_ c: HTTPConnection) -> (Bool, HTTPConnection?) {
         lock.withLock {
-            guard live.count < Self.maxConnections else { return (false, nil) }
             var evicted: HTTPConnection?
             if let cap = connectionsPerClient {
                 let same = live.values.filter { $0.remote == c.remote }
                 if same.count >= cap {
                     let idle = same.compactMap { one in one.idleSince.map { (connection: one, since: $0) } }
                     guard let longest = idle.min(by: { $0.since < $1.since })?.connection else { return (false, nil) }
-                    live.removeValue(forKey: ObjectIdentifier(longest))
                     evicted = longest
                 }
             }
+            guard evicted != nil || live.count < Self.maxConnections else { return (false, nil) }
+            if let evicted { live.removeValue(forKey: ObjectIdentifier(evicted)) }
             live[ObjectIdentifier(c)] = c
             return (true, evicted)
         }
