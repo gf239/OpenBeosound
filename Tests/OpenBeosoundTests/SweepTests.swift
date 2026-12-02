@@ -105,6 +105,7 @@ import Testing
         let hosts = Array(repeating: "127.0.0.1", count: 8)
         let timeout = 0.5
         let port = silent.port
+        let started = Date()
         let one = Task { await Self.batch(hosts, port: port, timeout: timeout) }
         let other = Task { await Self.batch(hosts, port: port, timeout: timeout) }
         let (a, b) = (await one.value, await other.value)
@@ -114,6 +115,8 @@ import Testing
         #expect(b.answers == Array(repeating: false, count: hosts.count))
         // The second batch started when the first had ended, so it ended a whole timeout later.
         #expect(abs(a.ended.timeIntervalSince(b.ended)) >= timeout * 0.8)
+        // And a batch ends at its timeout: the two take about two timeouts in all.
+        #expect(max(a.ended, b.ended).timeIntervalSince(started) < timeout * 2 + 1)
     }
 
     /// A sweep stopped while its batch waits for the other sweep's batch sends no connect after Stop: its batch

@@ -735,7 +735,7 @@ enum UICheck {
         // The README shows the scan with a speaker found in it, marked in the grid.
         let scanned = ((try? await web.evaluateJavaScript("document.querySelectorAll('#scanres .stamp:not(.other):not(.pending):not(.silent)').length")) as? Int) ?? 0
         note("scan picture shows a speaker found (\(suffix))", scanned > 0, scanned > 0 ? "\(scanned) found"
-             : "the scan found no speaker | take the pictures from a Mac on your speakers' subnet")
+             : "the scan found no speaker that answers | take the pictures from a Mac on your speakers' subnet while they answer")
         for (name, selector) in [("panel-pair", ".win[data-win=\"pair\"]"), ("panel-scan", ".win[data-win=\"scan\"]")] where name != "panel-scan" || scanned > 0 {
             let js = "(() => { const e = document.querySelector('\(selector)'); if (!e || !e.offsetHeight) return ''; const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height, parseFloat(getComputedStyle(e).borderTopLeftRadius) || 0].join(' '); })()"
             let box = ((try? await web.evaluateJavaScript(js)) as? String ?? "").split(separator: " ").compactMap { Double($0) }
