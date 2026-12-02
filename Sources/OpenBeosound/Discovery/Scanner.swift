@@ -218,19 +218,20 @@ enum Scanner {
     /// reports every address it tried and throws CancellationError.
     static func scan(_ hosts: [String], of cidr: String, port: UInt16 = 80,
                      onEvent: @escaping (ScanEvent) -> Void) async throws {
-        let started = Date()
-        func seconds() -> Double { (Date().timeIntervalSince(started) * 10).rounded() / 10 }
+        // Uptimes, as for a batch's deadline: setting the clock back must not stop the progress or make it negative.
+        let started = DispatchTime.now().uptimeNanoseconds
+        func seconds() -> Double { (Double(DispatchTime.now().uptimeNanoseconds - started) / 100_000_000).rounded() / 10 }
 
         onEvent(.start(cidr: cidr, hosts: hosts.count))
 
         var open: [String] = []
         var closedSinceProgress: [String] = []
         var done = 0
-        var lastProgress = Date()
+        var lastProgress = started
         func reportProgress() {
             onEvent(.progress(done: done, open: open.count, closed: closedSinceProgress, secs: seconds()))
             closedSinceProgress.removeAll()
-            lastProgress = Date()
+            lastProgress = DispatchTime.now().uptimeNanoseconds
         }
 
         for chunk in stride(from: 0, to: hosts.count, by: batchSize).map({ Array(hosts[$0..<min($0 + batchSize, hosts.count)]) }) {
@@ -245,7 +246,7 @@ enum Scanner {
                 }
                 // The panel draws a cell per address as it resolves, so progress is reported on a
                 // time cadence rather than once a batch finishes.
-                if Date().timeIntervalSince(lastProgress) >= 0.15 { reportProgress() }
+                if DispatchTime.now().uptimeNanoseconds - lastProgress >= 150_000_000 { reportProgress() }
             }
             // Stopped during this batch or while it waited: the sweep ends as stopped, and "Stopped after"
             // counts what it tried.
