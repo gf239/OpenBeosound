@@ -188,13 +188,28 @@ import Testing
         #expect(events.closed == hosts.count)
     }
 
-    /// A batch polls until its deadline, at least a millisecond at a time, and no deadline overflows poll's Int32.
-    @Test func pollsUntilTheDeadline() {
-        let now: UInt64 = 1_000_000_000
-        #expect(Scanner.pollTimeout(until: now + 800_000_000, now: now) == 800)
-        #expect(Scanner.pollTimeout(until: now + 400_000, now: now) == 1)
-        #expect(Scanner.pollTimeout(until: now, now: now) == nil)
-        #expect(Scanner.pollTimeout(until: now, now: now + 1) == nil)
-        #expect(Scanner.pollTimeout(until: now + 30 * 86_400 * 1_000_000_000, now: now) == Int32.max)
+    /// A port that something listens on is reported open, at once.
+    @Test func reportsAnOpenPort() async throws {
+        let listener = try await TestListener()
+        let started = Date()
+        let open = await Self.batch(["127.0.0.1"], port: listener.port, timeout: 2)
+        withExtendedLifetime(listener) {}
+        #expect(open.answers == [true])
+        #expect(open.ended.timeIntervalSince(started) < 1)
+    }
+
+    /// A port that nothing is bound to refuses the connection: it is reported closed at once, not at the timeout.
+    @Test func reportsARefusedPortAtOnce() async throws {
+        let port = try Self.freePort()
+        let started = Date()
+        let refused = await Self.batch(["127.0.0.1"], port: port, timeout: 2)
+        #expect(refused.answers == [false])
+        #expect(refused.ended.timeIntervalSince(started) < 1)
+    }
+
+    /// A loopback port that was free a moment ago.
+    private static func freePort() throws -> UInt16 {
+        let silent = try SilentPort()
+        return silent.port
     }
 }

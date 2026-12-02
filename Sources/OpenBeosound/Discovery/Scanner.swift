@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import Network
 
 /// A device found on the subnet. `api` is "ok" for a speaker that answered the Mozart API, or
 /// "silent" for a Bang & Olufsen MAC whose REST backend is not responding — which is exactly how a
@@ -339,8 +340,8 @@ enum Scanner {
     }
 
     /// Runs the connect batches of every sweep, one batch at a time. ScanModel's sweep and the full panel's
-    /// can run at once, and two batches of sockets can pass the 256 open files a process is first allowed:
-    /// an address whose socket could not be opened would be reported closed.
+    /// can run at once, and two batches of connections can pass the 256 open files a process is first allowed:
+    /// an address whose connection could not be opened would be reported closed.
     private static let connectQueue = DispatchQueue(label: "openbeosound.sweep", qos: .userInitiated)
 
     /// Set from a sweep's task when it is stopped, read on `connectQueue`.
@@ -351,12 +352,14 @@ enum Scanner {
         func set() { lock.withLock { stopped = true } }
     }
 
-    /// Non-blocking connects for one batch, resolved together with poll(). Each host is reported from
-    /// `connectQueue` the moment its result is known, so the panel's grid fills in as the sweep runs rather
-    /// than jumping a batch at a time. The caller is suspended throughout, so its counters are only
-    /// ever touched from here. Every descriptor is closed on every path: a 510-host sweep must not leak.
-    /// A batch whose sweep is stopped while it waits for its turn connects to nothing and reports nothing.
-    /// Tests pass a port on loopback.
+    /// One batch: a connection to `port` on each of `hosts` at once. Each host is reported the moment its result
+    /// is known, so the panel's grid fills in as the sweep runs: open once it is connected, closed once it is
+    /// refused or unreachable, or once `timeout` has passed while it still connects. The connections are
+    /// Network.framework's, like the app's requests to speakers: over SSH, macOS let those requests through on
+    /// the local network while it held a sweep's raw sockets until they timed out. Results come from one queue
+    /// in turn, and the caller is suspended throughout, so its counters are only ever touched from there. A
+    /// batch whose sweep is stopped while it waits for its turn connects to nothing and reports nothing. Tests
+    /// pass a port on loopback.
     static func connectSweep(_ hosts: [String], port: UInt16 = 80, timeout: Double,
                              onResult: @escaping (String, Bool) -> Void) async {
         let stop = StopFlag()
@@ -365,63 +368,7 @@ enum Scanner {
                 connectQueue.async {
                     // Stopped while another sweep's batch ran: no connect may go out after Stop.
                     guard !stop.isSet else { continuation.resume(); return }
-                    var sockets: [(fd: Int32, ip: String)] = []
-
-                    for ip in hosts {
-                        let fd = socket(AF_INET, SOCK_STREAM, 0)
-                        guard fd >= 0 else { onResult(ip, false); continue }
-                        var flags = fcntl(fd, F_GETFL, 0)
-                        flags |= O_NONBLOCK
-                        _ = fcntl(fd, F_SETFL, flags)
-
-                        var addr = sockaddr_in()
-                        addr.sin_family = sa_family_t(AF_INET)
-                        addr.sin_port = port.bigEndian
-                        addr.sin_addr.s_addr = inet_addr(ip)
-                        let outcome = withUnsafePointer(to: &addr) {
-                            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                                Darwin.connect(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
-                            }
-                        }
-                        if outcome == 0 {
-                            onResult(ip, true)
-                            close(fd)
-                        } else if errno == EINPROGRESS {
-                            sockets.append((fd, ip))
-                        } else {
-                            onResult(ip, false)          // refused or unreachable: an answer, just not a useful one
-                            close(fd)
-                        }
-                    }
-
-                    var fds = sockets.map { pollfd(fd: $0.fd, events: Int16(POLLOUT), revents: 0) }
-                    let deadline = (DispatchTime.now() + timeout).uptimeNanoseconds
-                    var pending = fds.count
-                    while pending > 0, let remaining = pollTimeout(until: deadline, now: DispatchTime.now().uptimeNanoseconds) {
-                        let ready = poll(&fds, nfds_t(fds.count), remaining)
-                        if ready < 0 {
-                            // An interrupted syscall (for example SIGCHLD from a concurrent arp process) is not a
-                            // timeout: retrying preserves every fd's remaining window instead of reporting
-                            // all of them closed just because a signal happened to land during this wait.
-                            if errno == EINTR { continue }
-                            break
-                        }
-                        if ready == 0 { break }
-                        for index in fds.indices where fds[index].fd >= 0 && fds[index].revents != 0 {
-                            var error: Int32 = 0
-                            var length = socklen_t(MemoryLayout<Int32>.size)
-                            let rc = getsockopt(fds[index].fd, SOL_SOCKET, SO_ERROR, &error, &length)
-                            let reachable = rc == 0 && error == 0 && fds[index].revents & Int16(POLLOUT) != 0
-                            onResult(sockets[index].ip, reachable)
-                            close(fds[index].fd)
-                            fds[index].fd = -1                                  // poll ignores a negative descriptor
-                            pending -= 1
-                        }
-                    }
-                    for index in fds.indices where fds[index].fd >= 0 {
-                        onResult(sockets[index].ip, false)                      // still connecting when time ran out
-                        close(fds[index].fd)
-                    }
+                    Batch(onResult: onResult).run(hosts, port: port, timeout: timeout)
                     continuation.resume()
                 }
             }
@@ -430,11 +377,50 @@ enum Scanner {
         }
     }
 
-    /// How long a batch's poll() may wait, in milliseconds, at least 1; nil once `deadline` has passed. Both are
-    /// uptimes in nanoseconds, not the wall clock: setting the clock back must not lengthen a batch, which every
-    /// sweep waits for. The result never overflows poll's Int32.
-    static func pollTimeout(until deadline: UInt64, now: UInt64) -> Int32? {
-        guard now < deadline else { return nil }
-        return Int32(clamping: max(1, (deadline - now) / 1_000_000))
+    /// The connections of one batch that are still to be reported, kept on `queue`. Each is reported once,
+    /// then cancelled.
+    private final class Batch: @unchecked Sendable {
+        private let queue = DispatchQueue(label: "openbeosound.sweep.batch")
+        private let group = DispatchGroup()
+        private let onResult: (String, Bool) -> Void
+        /// By position in the batch: a test sweeps one address several times.
+        private var waiting: [Int: (ip: String, connection: NWConnection)] = [:]
+
+        init(onResult: @escaping (String, Bool) -> Void) { self.onResult = onResult }
+
+        /// Starts every connection, then waits until each is reported or the batch's time is up.
+        func run(_ hosts: [String], port: UInt16, timeout: Double) {
+            guard let port = NWEndpoint.Port(rawValue: port) else { hosts.forEach { onResult($0, false) }; return }
+            let deadline = DispatchTime.now() + timeout
+            let parameters = NWParameters.tcp
+            // A raw socket never went through a proxy, and one would make every address it accepts look open.
+            parameters.preferNoProxies = true
+            queue.sync {
+                for (index, ip) in hosts.enumerated() {
+                    let connection = NWConnection(host: NWEndpoint.Host(ip), port: port, using: parameters)
+                    waiting[index] = (ip, connection)
+                    group.enter()
+                    connection.stateUpdateHandler = { [weak self] state in
+                        switch state {
+                        case .ready: self?.report(index, true)
+                        case .waiting, .failed: self?.report(index, false)    // refused or unreachable
+                        default: break
+                        }
+                    }
+                    connection.start(queue: queue)
+                }
+            }
+            if group.wait(timeout: deadline) == .timedOut {
+                // Still connecting when time ran out: no answer, as from an empty address.
+                queue.sync { for index in waiting.keys.sorted() { report(index, false) } }
+            }
+        }
+
+        private func report(_ index: Int, _ answered: Bool) {
+            guard let entry = waiting.removeValue(forKey: index) else { return }
+            onResult(entry.ip, answered)
+            entry.connection.cancel()
+            group.leave()
+        }
     }
 }
