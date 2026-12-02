@@ -44,7 +44,7 @@ Mozart platform provides.
 <tr>
 <td width="50%" valign="top"><b>Menu bar control</b><br>
 Volume, bass, treble, Beosonic, listening modes, directivity, loudness and playback, for a single speaker or
-a stereo pair, in a popover that opens from the menu bar or in the <b>Control window</b>.</td>
+a stereo pair, in a popover that opens from the menu bar or in the Control window.</td>
 <td width="50%" valign="top"><b>Confirmed settings</b><br>
 After each change the app reads the value back from the speaker and shows "applied" only when the speaker
 reports it. Next and previous track have nothing to read back and show "sent".</td>
@@ -55,8 +55,8 @@ A wizard, opened with <b>Pair speakers…</b> in the full panel, plays a voice t
 which one stands on the left, then pairs them. The app can also unpair them, swap sides and keep listening modes
 identical on both speakers.</td>
 <td valign="top"><b>Link monitor</b><br>
-Signal strength, failed transmissions and throughput of the wireless link between paired speakers, and the
-round-trip time of a request through it, live.</td>
+Signal strength, failed transmissions and throughput of SpeakerLink (the wireless link between paired
+speakers), and the round-trip time of a request through it, live.</td>
 </tr>
 <tr>
 <td valign="top"><b>Room compensation</b><br>
@@ -162,7 +162,7 @@ add a speaker by its address under **Add by address**.
 **The menu bar icon is missing.** macOS hides menu bar icons that do not fit, for example next to the camera
 housing of a MacBook. On macOS 26 or later, also check that OpenBeosound is turned on under
 **System Settings › Menu Bar › Allow in the Menu Bar**. Open OpenBeosound again from the Applications folder: with
-no window open, this shows the **Control window**, or the full panel if that opens at launch. To get a Dock icon,
+no window open, this shows the Control window, or the full panel if that opens at launch. To get a Dock icon,
 turn off **Hide the Dock icon** in **Settings › General**.
 
 **Only one speaker of a stereo pair has an address.** That is how a pair works: the secondary speaker leaves
@@ -172,7 +172,7 @@ undone or its primary is forgotten.
 
 **A speaker test says the speaker did not fetch the clip.** The speakers fetch test sounds from the Mac, on
 port 8790 unless you changed it in **Settings › Sound tests**. If the macOS firewall is on, allow incoming
-connections for OpenBeosound under **System Settings › Network › Firewall › Options**.
+connections for OpenBeosound under **System Settings › Network › Firewall › Options…**.
 
 **A speaker shows OFFLINE.** Check that it is switched on. A single speaker or the primary of a pair may have
 a new address: open **Settings › Speakers** and click **Scan network**, which moves a saved speaker it
@@ -200,8 +200,8 @@ removing addresses, serial numbers and names.
 - The app changes a speaker setting only when you use a control. In the full panel, restarting, renaming and
   unpairing a speaker ask first, and so does every write from the raw API console.
 - Test sounds are generated on your Mac; the spoken ones use the voices built into macOS. So that the
-  speakers can fetch them, the app listens on port 8790 on all of the Mac's network interfaces and serves only
-  these sound files.
+  speakers can fetch them, the app listens on all of the Mac's network interfaces, on port 8790 unless you
+  changed it in **Settings › Sound tests**, and serves only these sound files.
 - The full panel is a web page that the app serves on this Mac only (`127.0.0.1`). It refuses any request that
   does not come from the app's own window. See [docs/architecture.md](docs/architecture.md#security-model).
 - The app keeps a log at `~/Library/Logs/OpenBeosound.log`, at most 1 MB. It holds the Mac's address on your

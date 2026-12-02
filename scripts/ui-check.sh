@@ -11,9 +11,9 @@
 #   scripts/ui-check.sh --pictures   also redraw the README's pictures in docs/images
 #
 # For the pictures the check waits until the link charts are full (two minutes), moves this Mac's
-# subnet to 192.168.0.0 (an address keeps its place in the subnet), shows serial numbers, the Wi-Fi
-# name and Bluetooth device names as made-up ones, shows times in UTC, and leaves out what is playing.
-# Look at every picture before you commit it.
+# subnet to 192.168.0.0 (an address keeps its place in the subnet), shows serial numbers,
+# MAC addresses, the Wi-Fi name and Bluetooth device names as made-up ones, shows times in UTC, and
+# leaves out what is playing. Look at every picture before you commit it.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
