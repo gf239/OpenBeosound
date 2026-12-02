@@ -66,16 +66,20 @@ import Testing
         // A sweep that did not finish fails, and "speakers online" still waits.
         let stopped = await Self.steps(Sweep(.stopped))
         #expect(stopped.notes == ["first-launch scan FAIL: did not finish (stopped)", "speakers online FAIL: Beolab 8 [192.168.1.20] OFFLINE"])
-        // Speakers saved before the launch: the app did not sweep.
+        // Speakers saved before the launch: the app did not sweep, so the check waits for none.
+        let clock = ContinuousClock(), started = clock.now
         let before = await Self.steps(ScanModel(), saved: ["192.168.1.20", "192.168.1.30"])
         #expect(before.notes == ["saved speakers ok: 192.168.1.20, 192.168.1.30", "speakers online FAIL: Beolab 8 [192.168.1.20] OFFLINE"])
+        #expect(clock.now - started < .seconds(5))
     }
 
     /// With a speaker forgotten and none saved, the app does not sweep at launch: the check waits for no sweep and says why.
     @Test @MainActor func nothingSavedAndNoSweepFails() async {
+        let clock = ContinuousClock(), started = clock.now
         let none = await Self.steps(ScanModel(), online: UICheck.speakersOnline([]))
         #expect(none.notes == ["saved speakers FAIL: none; a speaker was forgotten, so the app does not scan at launch | add yours in Settings › Speakers, or run with --fresh",
                                "speakers online FAIL: no speaker saved"])
+        #expect(clock.now - started < .seconds(5))
     }
 
     /// A launch sweep that ended before the check looked, for example one that failed at once without a network.
@@ -105,7 +109,7 @@ import Testing
     /// The popover's picture goes into the README only with a speaker in it, each shown by its name.
     @Test @MainActor func aPopoverPictureNeedsASpeakerShownByName() {
         let none = Self.picture([])
-        #expect(none.notes == ["popover picture shows no address (light) FAIL: no speaker saved in the app | add yours in Settings › Speakers, then take the pictures again without --fresh"])
+        #expect(none.notes == ["popover picture shows a speaker (light) FAIL: no speaker saved in the app | add yours in Settings › Speakers, then take the pictures again without --fresh"])
         #expect(!none.saved)
         let left = PairModel.Speaker(base: "192.168.1.20", name: "Beolab 8 Left")
         let named = Self.picture([left])

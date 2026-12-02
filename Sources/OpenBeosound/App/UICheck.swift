@@ -645,11 +645,12 @@ enum UICheck {
     /// `record` is `note` in a run; a test passes its own.
     static func popoverPicture(_ speakers: [PairModel.Speaker], _ suffix: String, record: (String, Bool, String) -> Void,
                                save: () -> Void) {
-        let step = "popover picture shows no address (\(suffix))"
         guard !speakers.isEmpty else {
-            record(step, false, "no speaker saved in the app | add yours in Settings › Speakers, then take the pictures again without --fresh")
+            record("popover picture shows a speaker (\(suffix))", false,
+                   "no speaker saved in the app | add yours in Settings › Speakers, then take the pictures again without --fresh")
             return
         }
+        let step = "popover picture shows no address (\(suffix))"
         let bare = speakers.filter { $0.name.isEmpty || $0.name == $0.base }
         record(step, bare.isEmpty, bare.isEmpty ? "every speaker is shown by its name" : "\(bare.count) speaker(s) shown by address | take the pictures again")
         if bare.isEmpty { save() }
@@ -731,7 +732,11 @@ enum UICheck {
         }
         pagePictured = pagePictured ?? onPage
         if let page = await snapshot(web, nil) { savePicture(page, "panel-\(suffix)") }
-        for (name, selector) in [("panel-pair", ".win[data-win=\"pair\"]"), ("panel-scan", ".win[data-win=\"scan\"]")] {
+        // The README shows the scan with a speaker found in it, marked in the grid.
+        let scanned = ((try? await web.evaluateJavaScript("document.querySelectorAll('#scanres .stamp:not(.other):not(.pending):not(.silent)').length")) as? Int) ?? 0
+        note("scan picture shows a speaker found (\(suffix))", scanned > 0, scanned > 0 ? "\(scanned) found"
+             : "the scan found no speaker | take the pictures from a Mac on your speakers' subnet")
+        for (name, selector) in [("panel-pair", ".win[data-win=\"pair\"]"), ("panel-scan", ".win[data-win=\"scan\"]")] where name != "panel-scan" || scanned > 0 {
             let js = "(() => { const e = document.querySelector('\(selector)'); if (!e || !e.offsetHeight) return ''; const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height, parseFloat(getComputedStyle(e).borderTopLeftRadius) || 0].join(' '); })()"
             let box = ((try? await web.evaluateJavaScript(js)) as? String ?? "").split(separator: " ").compactMap { Double($0) }
             guard box.count == 5 else { continue }

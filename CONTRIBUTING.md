@@ -63,8 +63,8 @@ pictures the check:
 
 It fails if the full panel still shows an address outside `192.168.x.x`, a MAC address, a serial number or a
 track. It also fails if the popover shows no speaker or shows one by its address because its name is not known
-yet, or if the speakers change what they do while the pictures are taken. Leave the speakers alone until the
-check ends. Look at every picture before you commit it.
+yet, if the scan finds no speaker or if the speakers change what they do while the pictures are taken. Leave the
+speakers alone until the check ends. Look at every picture before you commit it.
 
 ## Pull requests
 
