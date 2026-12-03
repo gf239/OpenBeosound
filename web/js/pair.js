@@ -202,9 +202,11 @@ const modeSig = m => JSON.stringify({ n:m.name, r:m.role, d:m.features?.directiv
 function modesDiff(prim, sec){ if(!sec || !sec.loaded) return null; const A = prim.modes||[], B = sec.modes||[]; const sigB = new Set(B.map(modeSig)), sigA = new Set(A.map(modeSig)); return { missing: A.filter(m => !sigB.has(modeSig(m))), extra: B.filter(m => !sigA.has(modeSig(m))), same: A.every(m => sigB.has(modeSig(m))) && B.every(m => sigA.has(modeSig(m))) }; }
 async function syncModes(prim, sec, pst){
   const gen = RESET_GEN, A = prim.modes||[]; let B; pst('msync','pending','reading the secondary’s modes…');
+  // After a Reset no further step is sent (Reset cancels the one in flight); the badge and the log say that Reset cancelled the sync.
+  const cancelled = () => { pst('msync','fail','cancelled by Reset'); log(`${sec.name}: mode sync cancelled by Reset`, 'w'); return false; };
   try { B = await api(sec.base,'GET','sound/listening-modes', undefined, 10000); }
-  catch(e){ if(gen===RESET_GEN) pst('msync','fail', `secondary: ${e.message}`); log(`${sec.name}: mode sync failed — ${e.message}`, 'e'); return false; }
-  if(gen!==RESET_GEN) return false; if(!Array.isArray(B)){ pst('msync','fail','the secondary returned no mode list'); return false; } sec.modes = B;
+  catch(e){ if(gen!==RESET_GEN) return cancelled(); pst('msync','fail', `secondary: ${e.message}`); log(`${sec.name}: mode sync failed — ${e.message}`, 'e'); return false; }
+  if(gen!==RESET_GEN) return cancelled(); if(!Array.isArray(B)){ pst('msync','fail','the secondary returned no mode list'); return false; } sec.modes = B;
   const plOf = m => (m.triggers||[]).map(t => t.powerLinkPreset).find(v => v!==undefined), used = new Set(), plan = [];
   for(const m of A){ const pl = plOf(m); const t = (pl!==undefined? B.find(b => !used.has(b.id) && plOf(b)===pl) : null) || B.find(b => !used.has(b.id) && b.name===m.name) || B.find(b => !used.has(b.id) && b.id===m.id);
     const body = { name:m.name, role:m.role, features:m.features||{}, triggers:m.triggers||[] };
@@ -214,18 +216,18 @@ async function syncModes(prim, sec, pst){
   const lines = plan.map(p => p.op==='update'? `update ${p.id} “${p.from}” → “${p.body.name}”` : p.op==='replace'? `replace ${p.id} “${p.from}” → “${p.body.name}” (role ${p.body.role}: delete + create)` : p.op==='create'? `create “${p.body.name}”` : `delete ${p.id} “${p.from}”`);
   if(!confirm(`Sync listening modes to ${sec.name} (reference = ${prim.name}: ${A.map(m => m.name).join(', ')}):\n\n${lines.join('\n')}\n\nContinue?`)){ pst('msync','',''); return false; }
   pst('msync','pending','syncing…'); log(`${sec.name}: mode sync — ${lines.join('; ')}`);
-  try { for(const [i, p] of plan.entries()){ if(gen!==RESET_GEN) return false;
+  try { for(const [i, p] of plan.entries()){ if(gen!==RESET_GEN) return cancelled();
       if(p.op==='update') await api(sec.base,'PUT',`sound/listening-modes/${encodeURIComponent(p.id)}`, p.body, 10000);
       else if(p.op==='create') await api(sec.base,'POST','sound/listening-modes', p.body, 10000);
-      else if(p.op==='replace'){ await api(sec.base,'DELETE',`sound/listening-modes/${encodeURIComponent(p.id)}`, undefined, 10000); await sleep(400); await api(sec.base,'POST','sound/listening-modes', p.body, 10000); }
+      else if(p.op==='replace'){ await api(sec.base,'DELETE',`sound/listening-modes/${encodeURIComponent(p.id)}`, undefined, 10000); await sleep(400); if(gen!==RESET_GEN) return cancelled(); await api(sec.base,'POST','sound/listening-modes', p.body, 10000); }
       else await api(sec.base,'DELETE',`sound/listening-modes/${encodeURIComponent(p.id)}`, undefined, 10000);
       log(`${sec.name}: ${lines[i]} ✓`); await sleep(400); }
-    if(prim.active!=null) await api(prim.base,'POST',`sound/listening-modes/${encodeURIComponent(prim.active)}/activate`, undefined, 10000);   // the secondary picks its matching mode from the Powerlink preset
-    await sleep(1500); if(gen!==RESET_GEN) return false;
+    if(gen!==RESET_GEN) return cancelled(); if(prim.active!=null) await api(prim.base,'POST',`sound/listening-modes/${encodeURIComponent(prim.active)}/activate`, undefined, 10000);   // the secondary picks its matching mode from the Powerlink preset
+    await sleep(1500); if(gen!==RESET_GEN) return cancelled();
     B = await api(sec.base,'GET','sound/listening-modes', undefined, 10000); sec.modes = B; sec.active = (await api(sec.base,'GET','sound/listening-modes/active', undefined, 8000))?.id ?? sec.active; sec.paint();
     const d = modesDiff(prim, sec); if(d && d.same){ pst('msync','ok',`synced ${hms()} — ${B.length} modes, read back`); pairEvent(`listening modes synced to the secondary (${B.length})`, 'g'); return true; }
     pst('msync','fail',`read back: still differs (${d? d.missing.length : '?'} missing, ${d? d.extra.length : '?'} extra)`); return false; }
-  catch(e){ if(gen===RESET_GEN) pst('msync','fail', e.message); log(`${sec.name}: mode sync failed — ${e.message}`, 'e'); return false; }
+  catch(e){ if(gen!==RESET_GEN) return cancelled(); pst('msync','fail', e.message); log(`${sec.name}: mode sync failed — ${e.message}`, 'e'); return false; }
 }
 function kvRows(rows){ return rows.map(([k, f, tip]) => k==='#'? `<span class="kv-h">${esc(f)}</span>` : `<span${tip?` title="${esc(tip)}"`:''}>${k}</span><b data-f="${f}">–</b>`).join(''); }
 // The window bar (#w-pair .win-bar) is static; only #pp-body is rebuilt, when the pair key changes (secondary card appears/disappears)
@@ -311,11 +313,11 @@ function buildPairPanel(prim, sec, keepBadge){
     const file = has(spoken)? spoken : beep, label = has(spoken)? said : beeped;
     const targets = testTargets(side, prim, sec, sideOfRole('primary')), no = testRefusal(side, targets); if(no){ pst('test','fail', no); return; }
     pst('test','pending',`sending ${label}…`); const t0 = Date.now() - 1000;
-    try { await Promise.all(targets.map(s => api(s.base,'POST','overlay/play',{ uri:{ location:`${INFO.media_base}/${file}` }, volumeAbsolute: testVol() }, 30000))); if(gen!==RESET_GEN){ pst('test','fail','cancelled by Reset'); return; }
+    try { await Promise.all(targets.map(s => api(s.base,'POST','overlay/play',{ uri:{ location:`${INFO.media_base}/${file}` }, volumeAbsolute: testVol() }, 30000))); if(gen!==RESET_GEN) return;
       pst('test','pending',`${label} accepted — waiting for the fetch…`); pairEvent(`speaker test: ${label} → ${targets.map(s => s.name).join(' + ')}`);
-      const ok = await fetched(t0, file, targets.length); if(gen!==RESET_GEN){ pst('test','fail','cancelled by Reset'); return; }
+      const ok = await fetched(t0, file, targets.length); if(gen!==RESET_GEN) return;   // the media log is read outside INFLIGHT, so Reset cancelled nothing here: the badge stays as Reset or a test started since left it
       pst('test', ok? 'ok' : 'fail', ok? (targets.length > 1? `${label}: fetched ${targets.length} times ${hms()} — listen, it must come from both speakers` : `${label}: fetched by ${targets[0].name} ${hms()} — listen`) : `${label}: accepted, but ${targets.length > 1? `the clip was fetched fewer than ${targets.length} times` : 'the speaker did not fetch the clip'} within 10 s (is the test-sound listener ${INFO.media_base} reachable?)`); }
-    catch(e){ pst('test','fail', failText(gen, e.message)); } };
+    catch(e){ if(gen===RESET_GEN || /cancelled by Reset$/.test(e.message)) pst('test','fail', failText(gen, e.message)); } };   // after a Reset, only a request it cancelled is named
   const has = f => (INFO.media_files||[]).includes(f);
   P('test-left', test('left', 'word-left-mono.wav', 'beep-a.wav', '“Left” to the left speaker', 'one beep to the left speaker')); P('test-right', test('right', 'word-right-mono.wav', 'beep-b.wav', '“Right” to the right speaker', 'two beeps to the right speaker')); P('test-both', test('both', 'speaker-a.wav', 'beep-a.wav', '“A” on both', 'one beep on both'));
   P('test-stereo', async () => { if(!INFO.media_base){ pst('test','fail','test sounds are unavailable: check the port and the LAN address in the app’s Settings › Sound tests'); return; } if(!has('stereo-test.wav')){ pst('test','fail','stereo-test.wav is missing — regenerate the test sounds in the app’s Settings › Sound tests'); return; } if(!confirm('Play the stereo test track on the pair? It replaces what is playing now.')) return;

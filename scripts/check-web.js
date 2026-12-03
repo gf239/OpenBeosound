@@ -294,6 +294,15 @@ var __checkWebFiles = typeof scriptArgs !== 'undefined' ? scriptArgs : arguments
   prim.online = true; prim.d.state = { powerState: { value: 'on' } }; prim.state = {}; prim.paint = () => { repainted = true; };
   hold = () => true; prim.refetch(); resetAll(); hold = () => false; drainMicrotasks();
   expect('a refetch that Reset cancelled repaints nothing', `${repainted}|${JSON.stringify(prim.state)}`, 'false|{}');
+  // pair.js and speaker.js: a write that Reset cancelled says so, and an unpair says what the secondary may have done meanwhile.
+  const badges = [];
+  hold = () => true; syncModes(prim, sec, (k, cls, text) => badges.push(`${k} ${cls}: ${text}`)); resetAll(); hold = () => false; drainMicrotasks();
+  expect('a Sync to secondary that Reset cancelled says so', badges.join(' | '), 'msync pending: reading the secondary’s modes… | msync fail: cancelled by Reset');
+  let unpaired = '';
+  prim.assoc = assoc; prim.lastChange = text => { unpaired = text; };
+  hold = () => true; prim.unpair(); resetAll(); hold = () => false; drainMicrotasks();
+  expect('an unpair whose release Reset cancelled says what may have happened', unpaired,
+    'unpair: cancelled by Reset — the secondary may have taken the release; the association is untouched — run Unpair again');
   for (const base of [hub, sat]) speakers.delete(base);
   // pair.js: in a swapped pair the primary plays right. While its association is not known, Say “Left” and Say “Right” go by the side
   // the window shows the primary on.

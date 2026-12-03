@@ -193,9 +193,9 @@ class Speaker {
     A('tt-reset', () => this.setTone(0, 0, true));
     A('adj-apply', async () => { const want = {}; for(const k of ['ambience','balance','fader','advancedBeamforming']){ const v = $(`[data-adj="${k}"]`, el).value; if(v!=='') want[k] = +v; }
       const c = $('[data-adj="compression"]', el).value; want.compression = c==='false'? false: c;
-      this.st('adj','pending','sending…'); let failed = null;
+      const gen = RESET_GEN; this.st('adj','pending','sending…'); let failed = null;
       for(const [k,v] of Object.entries(want)){ try { await this.call('PUT', `sound/settings/adjustments/${k}`, {value:v}); } catch(e){ failed = `${k}: ${e.message}`; break; } }
-      if(failed){ this.st('adj','fail','failed', failed); this.lastChange(`adjustments: FAILED — ${failed}`, true); return; }
+      if(failed){ const rst = gen!==RESET_GEN; this.st('adj','fail', rst? 'cancelled by Reset' : 'failed', failed); this.lastChange(rst? 'adjustments: cancelled by Reset' : `adjustments: FAILED — ${failed}`, true); return; }   // as apply() says of its own write
       if(await this.apply({ key:'adj', label:'adjustments', method:'GET', path:'state', okText:'applied', expected:want, tolerance:0.011, read: () => this.readState(st => { const a = st.soundSettings?.adjustments||{}; const o = {}; for(const k of Object.keys(want)) o[k] = a[k]; return o; }) })) this.clean('[data-adj]'); });
     // The speaker keeps the result of the previous run, so "done" alone proves nothing. This run counts once the speaker has shown it:
     // it reports that it is calibrating, a run state other than done/error, or a new time stamp. Without any of these the badge says "started", not "applied".
@@ -382,7 +382,7 @@ class Speaker {
     if(serial && !/^[A-Za-z0-9_-]{1,64}$/.test(String(serial))){ this.unpairNote = 'the association names an invalid serial'; this.st('pair', 'fail', this.unpairNote, 'Nothing was sent. A serial number is 1 to 64 letters, digits, hyphens or underscores.'); return false; }   // the serial goes into the request path
     if(serial){ this.st('pair','pending','releasing secondary…'); let released = false;
       try { await api(`${this.ip}/proxy/${serial}`, 'PUT', 'speakerlink/role', { role:'none', channel:'all' }, 12000); released = true; log(`${this.name}: secondary ${serial} released`, 'g'); }
-      catch(e){ if(gen!==RESET_GEN || /cancelled by Reset/.test(e.message)) return cancelled('the secondary was not released, the association is untouched');
+      catch(e){ if(gen!==RESET_GEN || /cancelled by Reset/.test(e.message)) return cancelled('the secondary may have taken the release; the association is untouched — run Unpair again');
         log(`${this.name}: could not release secondary ${serial} through the proxy (${e.message})`, 'w');
         if(!secondaryOffLink && !confirm(`${this.name}: the secondary (serial ${serial}) could not be released:\n${e.message}\n\nUnpairing now can leave it searching for its primary and off the network until it is switched off and on.\n\nUnpair anyway?`)){
           this.unpairNote = 'secondary not released — association untouched'; this.st('pair', 'fail', this.unpairNote, e.message); this.lastChange(`unpair: ${this.unpairNote}`, true); log(`${this.name}: unpair stopped — the secondary was not released, the association is untouched`, 'w'); return false; }

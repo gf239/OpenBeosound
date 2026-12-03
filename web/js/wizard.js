@@ -34,20 +34,22 @@ async function unpairThenContinue(prim, serial, other){
   const line = (t, cls) => { const d = document.createElement('div'); prog.appendChild(d); set(d, t, cls); return d; };
   // Screen readers hear each new line and each outcome (announce); a running line that only counts its seconds up is not read again.
   const set = (d, t, cls) => { if(cls!=='run' || d.className!=='run') announce(t); d.className = cls; d.textContent = `${hms()}  ${t}`; };
+  // After a Reset the line that was running stops spinning, and one more says why the wizard stopped. A closed wizard is left alone.
+  const stop = () => { if(document.contains(prog) && $('#wiz').classList.contains('on')){ $$('.run', prog).forEach(d => { d.className = 'bad'; }); line('Cancelled by Reset. Open Pair speakers… again to see where the pair stands.', 'bad'); } };
   try {
     let l = line('Unpairing…', 'run'); log(`pairing: unpair ${prim.name} (${prim.ip}) before pairing again`);
-    const ok = await prim.unpair(); if(!alive()) return;
+    const ok = await prim.unpair(); if(!alive()) return stop();
     if(!ok){ set(l, 'Unpairing failed. Click Unpair to try again.', 'bad'); btn.disabled = false; return; }
     set(l, `${prim.name} is no longer paired`, 'ok');
     let back = null;
     if(serial){
       l = line(`Waiting for ${other} to reconnect to your Wi-Fi…`, 'run');
       back = await waitForStandalone(serial, alive, s => set(l, `Waiting for ${other} to reconnect to your Wi-Fi… ${s} s`, 'run'));
-      if(!alive()) return;
+      if(!alive()) return stop();
       if(!back){ set(l, `${other} did not come back within two minutes. Switch it off and on, then click Pair speakers… again.`, 'bad'); return; }
       set(l, `${back.name} is back on your Wi-Fi`, 'ok');
     }
-    await sleep(700); if(!alive()) return;
+    await sleep(700); if(!alive()) return stop();
     const cands = standaloneOnline(); wiz.a = cands.includes(prim)? prim : cands[0] || null; wiz.b = back && cands.includes(back)? back : cands.find(s => s!==wiz.a) || null;
     wiz.running = false; wiz.step = 1; renderWiz();
   } finally { wiz.running = false; }
@@ -158,7 +160,7 @@ async function runPairing(left, right){
   const line = (t, cls='') => { const d = document.createElement('div'); prog.appendChild(d); set(d, t, cls); log(`pairing: ${t}`, cls==='bad'?'e':cls==='ok'?'g':''); return d; };
   let ghosts = [];   // Back and the plan's own Cancel: hidden while running, so there is one Cancel and no Back into a half-done pairing
   const bail = () => { const g = $('#wgo'); if(g) g.disabled = false; $('#wcancel')?.remove(); ghosts.forEach(b => b.hidden = false); return false; };
-  const stop = () => { if(document.contains(prog)) line('Cancelled. Nothing more is sent.', 'bad'); return bail(); };
+  const stop = () => { if(document.contains(prog)){ $$('.run', prog).forEach(d => { d.className = 'bad'; }); line('Cancelled. Nothing more is sent.', 'bad'); } return bail(); };   // the line that was running stops spinning
   try {
   prog.innerHTML = '';   // a retry starts with a clean list
   const go = $('#wgo'); if(go) go.disabled = true;
