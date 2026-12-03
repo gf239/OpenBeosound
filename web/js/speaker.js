@@ -278,7 +278,7 @@ class Speaker {
   }
   paintHealth(){
     const h = $('.health', this.el), s = $('.hstat', this.el);
-    // as on a new card: nothing is known, so no sign is left of an earlier outage or power state
+    // as on a new card: nothing is known, so the status (word, tooltip, dot, border, last check or answer) shows no sign of an earlier outage or power state
     if(this.online===null){ h.textContent = 'CHECKING'; h.className = 'health dim'; h.dataset.tip = TIP.status; s.textContent = ''; this.el.classList.remove('offline'); $('.dot', this.el).className = 'dot'; updateSetupSum(); return; }
     if(!this.online){ h.textContent = 'OFFLINE'; h.className = 'health off'; h.dataset.tip = `No answer within 3 s. Last check ${hms(this.lastCheck)}.` + (this.lastOnline? ` Last seen online ${dateTime(this.lastOnline)}.` : ' Not seen since the page opened.'); s.textContent = this.lastOnline? `last seen online ${dateTime(this.lastOnline)}` : 'not seen since the page opened'; this.el.classList.add('offline'); $('.dot', this.el).className = 'dot err'; updateSetupSum(); return; }
     const [word, cls] = statusWord(this.state);
@@ -446,9 +446,10 @@ class Speaker {
     if(this.online===false || !isCurrent(this)) return;
     if(this.refetching){ this.refetchAgain = true; return; }   // a burst of WebSocket events collapses into one refetch plus one follow-up
     this.refetching = true; try {
-    const G = p => api(this.base,'GET',p, undefined, 8000).catch(()=>undefined);
+    const gen = RESET_GEN, G = p => api(this.base,'GET',p, undefined, 8000).catch(()=>undefined);
     const keys = ['state','sound/features','sound/listening-modes','sound/listening-modes/active','beolink/peers','beolink/listeners','speakerlink/status','speakerlink/secondaries','speakerlink/association','beolink/settings','beolink/latency','softwareupdate','proximity/settings','powerlink/settings','powerlink/status','sound/volume/settings','playback/queue/settings','state/microphones','setup/bluetooth/devices'];
-    const vals = await Promise.all(keys.map(G)); if(!isCurrent(this)) return; keys.forEach((k,i) => { if(vals[i]!==undefined) this.d[k] = vals[i]; });
+    const vals = await Promise.all(keys.map(G)); if(gen!==RESET_GEN || !isCurrent(this)) return;   // cancelled by Reset: nothing is written back, as in load(); Reset marked the card not loaded, so it is loaded again once the speaker answers a check
+    keys.forEach((k,i) => { if(vals[i]!==undefined) this.d[k] = vals[i]; });
     if(this.d.state) this.state = this.d.state; this.modes = this.d['sound/listening-modes'] || this.modes; this.active = this.d['sound/listening-modes/active']?.id ?? this.active; this.assoc = this.d['speakerlink/association'] || this.assoc; this.paint(); this.discoverSecondaries(); suggestPairing();
     } finally { this.refetching = false; if(this.refetchAgain){ this.refetchAgain = false; this.refetch(); } }
   }
@@ -505,7 +506,7 @@ class Speaker {
   paint(){
     const el = this.el, st = this.state || {}, adj = st.soundSettings?.adjustments || {}, rc = st.soundSettings?.roomCompensation, tt = st.soundSettings?.toneTouch, d = this.d;
     $('.name', el).textContent = this.name;
-    const pw = st.powerState?.value || '?'; if(this.online!==false) $('.dot', el).className = 'dot ' + (pw==='on'?'on': pw.includes('tandby')?'standby':'');
+    const pw = st.powerState?.value || '?'; if(this.online) $('.dot', el).className = 'dot ' + (pw==='on'?'on': pw.includes('tandby')?'standby':'');   // only while the speaker answers: a card being checked keeps its grey dot, one that does not answer its red one
     const a = this.assoc; const pairTxt = a && a.type!=='standalone' ? `${a.type}${a.primary? ' ('+(this.serialMatches(a)? 'secondary '+(a.secondary?.channel||''): 'primary '+(a.primary?.channel||''))+')' : ''}` : '';
     const subParts = [st.source?.name || '–', st.playback?.state?.value || '–']; if(pairTxt) subParts.push(pairTxt);   // one nowrap item each: a wrap happens between items, never inside one
     const subHtml = subParts.map(p => `<span class="si">${esc(p)}</span>`).join(''); const srcEl = $('.src', el); if(srcEl.innerHTML!==subHtml) srcEl.innerHTML = subHtml;

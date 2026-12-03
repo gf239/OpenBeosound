@@ -244,11 +244,11 @@ var __checkWebFiles = typeof scriptArgs !== 'undefined' ? scriptArgs : arguments
   const events = pair.events.length;
   hold = () => true; prim.check(); pairTick(); resetAll(); drainMicrotasks();
   expect('a check that Reset cancelled leaves its speaker being checked', prim.online, null);
-  expect('and its card shows it being checked', prim.painted, null);
+  expect('and each card shows its speaker being checked', `${prim.painted}|${sec.painted}`, 'null|null');
   expect('and keeps its association', prim.assoc?.secondary?.serialNumber, '12345678');
   expect('an update of the pair window that Reset cancelled rates nothing', pair.lastQ, 'EXCELLENT');
   expect('and logs no event', pair.events.length, events);
-  // speaker.js: while its check is open, a card looks as a new card does, whatever it showed before.
+  // speaker.js: a card being checked shows the status of a new card, whatever it showed before.
   const parts = { '.health': { dataset: { tip: 'No answer within 3 s.' }, className: 'health off', textContent: 'OFFLINE' }, '.hstat': { textContent: 'not seen since the page opened' }, '.dot': { className: 'dot err' } };
   const marks = new Set(['offline']);
   Object.assign(Object.create(Speaker.prototype), { online: null, el: { querySelector: sel => parts[sel], classList: { add: c => marks.add(c), remove: c => marks.delete(c) } } }).paintHealth();
@@ -280,6 +280,11 @@ var __checkWebFiles = typeof scriptArgs !== 'undefined' ? scriptArgs : arguments
   prim.online = false; prim.assoc = null;   // what a failed check does
   hold = () => false; for (const r of held.slice(waiting)) r.reply(); drainMicrotasks();
   expect('and stays so when a failed check clears the association meanwhile', pair.sides, 'right');
+  // speaker.js: a refetch that Reset cancelled writes nothing back and repaints nothing, so its card stays as Reset drew it.
+  let repainted = false;
+  prim.online = true; prim.d.state = { powerState: { value: 'on' } }; prim.state = {}; prim.paint = () => { repainted = true; };
+  hold = () => true; prim.refetch(); resetAll(); hold = () => false; drainMicrotasks();
+  expect('a refetch that Reset cancelled repaints nothing', `${repainted}|${JSON.stringify(prim.state)}`, 'false|{}');
   for (const base of [hub, sat]) speakers.delete(base);
   // pair.js: in a swapped pair the primary plays right. While its association is not known, Say “Left” and Say “Right” go by the side
   // the window shows the primary on.
