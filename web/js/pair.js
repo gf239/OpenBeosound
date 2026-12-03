@@ -236,7 +236,7 @@ function buildPairPanel(prim, sec, keepBadge){
   const link = `<div class="pp-spk pp-linkkv"><h4>Link</h4>
       <div class="pp-kv">${kvRows([
         ['#','Association'], ['Association', 'l.assoc', 'from the primary’s speakerlink/association'], ['Status type', 'l.type', 'speakerlink/status.type on the primary: standalone / stereo / surround'],
-        ['#','Roles and sync'], ['Primary role', 'l.prole', 'role · desired · channel'], ['Secondary role', 'l.srole', 'role · desired · channel · primary serial, from the secondary’s own speakerlink/status'],
+        ['#','Roles and sync'], ['Primary role', 'l.prole', 'role · desired · channel'], ['Secondary role', 'l.srole', 'role · desired · channel · primary serial, from the secondary’s own speakerlink/status and speakerlink/role'],
         ['Health', 'l.health', 'primary’s view of the secondary: unknown / good / warning / bad'], ['Clock sync', 'l.clock', 'PTP clock of the secondary vs the primary'],
         ['Secondary on link', 'l.sip', 'IP on the primary’s private link · network type · product · last update'],
         ['#','Link radio'], ['Secondary signal', 'l.rssi'], ['Secondary throughput', 'l.thr', 'received bitrate at the secondary over the link (delta of its rx byte counter)'], ['Failed tx rate', 'l.txf', 'secondary’s failed transmissions per second (delta of the counter)'],
