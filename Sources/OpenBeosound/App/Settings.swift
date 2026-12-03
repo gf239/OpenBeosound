@@ -195,8 +195,9 @@ final class Settings: ObservableObject {
             objectWillChange.send()
         }
     }
-    /// The newer release the last successful check found and the feed that named it, kept so that after a relaunch
-    /// the Updates pane and the menu still name it. Nil when that check found nothing newer than the build that ran it.
+    /// The release the last successful check found and the feed that named it. After a relaunch, a build with
+    /// that feed names it while it is newer than the build (`Updater.found`): in the Updates pane, and in the
+    /// menu if it fits this Mac. Nil before such a check.
     var foundUpdate: FoundUpdate? {
         get {
             guard let o = d.object(forKey: "foundUpdate") as? [String: Any], let version = o["version"] as? String,

@@ -26,10 +26,10 @@ struct UpdateInfo: Equatable {
     let minimumSystemVersion: String?
 }
 
-/// What the app keeps of a newer release that a check found: enough to name it after a relaunch, nothing to
-/// install it with. Installing it takes a new check, which reads the download's address and signature from the
-/// feed again. Debug and release builds share their settings, so the feed that named the release is kept too: a
-/// build with another feed, such as a debug build's file:// one, does not name it.
+/// What the app keeps of the release a check found: enough to name it after a relaunch, nothing to install it
+/// with. Installing it takes a new check, which reads the download's address and signature from the feed again.
+/// Debug and release builds share their settings, so the feed that named the release is kept too: a build with
+/// another feed, such as a debug build's file:// one, does not name it.
 struct FoundUpdate: Equatable {
     let version: String
     let build: Int
@@ -170,7 +170,7 @@ final class Updater: ObservableObject {
             let info = try Self.parseFeed(data, relativeTo: config.feed)
             let current = Int(Version.build) ?? 0
             Settings.shared.lastUpdateCheck = Date()
-            Settings.shared.foundUpdate = Self.kept(from: info, feed: config.feed, currentBuild: current)
+            Settings.shared.foundUpdate = Self.kept(from: info, feed: config.feed)
             status = Self.outcome(of: info, currentBuild: current, at: Date())
             if case .available = status {
                 AppLog.shared.add("update available: \(info.version) build \(info.build)", .good)
@@ -193,17 +193,19 @@ final class Updater: ObservableObject {
         return .available(info)
     }
 
-    /// What a check that read `info` from `feed` keeps for later runs: the release while it is newer than
-    /// `currentBuild`, also when it needs a newer macOS. Nil drops what an earlier check kept.
-    nonisolated static func kept(from info: UpdateInfo, feed: URL, currentBuild: Int) -> FoundUpdate? {
-        guard info.build > currentBuild else { return nil }
-        return FoundUpdate(version: info.version, build: info.build, minimumSystemVersion: info.minimumSystemVersion,
-                           feed: feed.absoluteString)
+    /// What a check that read `info` from `feed` keeps for later: the release, newer than the build that ran the
+    /// check or not, also when it needs a newer macOS. Builds with other numbers share their settings, so `found`
+    /// decides which build names it.
+    nonisolated static func kept(from info: UpdateInfo, feed: URL) -> FoundUpdate {
+        FoundUpdate(version: info.version, build: info.build, minimumSystemVersion: info.minimumSystemVersion,
+                    feed: feed.absoluteString)
     }
 
     /// What the Updates pane says before this run's first check. The time of the last successful check is kept
-    /// between runs, and so is the newer release it found, so after a relaunch the pane gives both rather than
-    /// claim that no check was made, or that the last one found nothing.
+    /// between runs, and so is the release it found, so after a relaunch the pane gives the time, and the release
+    /// too while this build names it (`found`), rather than claim that no check was made, or that the last one
+    /// found nothing. The time is kept without the feed, so when the last successful check read another feed,
+    /// such as a debug build's, the pane gives the time alone.
     nonisolated static func idleText(lastCheck: Date?, found: FoundUpdate?) -> String {
         guard let lastCheck else { return "Not checked yet." }
         let checked = "Last checked \(TimeText.stamp(lastCheck))."
@@ -222,8 +224,8 @@ final class Updater: ObservableObject {
     }
 
     /// The version the menu offers: the one this run's check found or, before this run's first check and after a
-    /// failed check or install, the one the last successful check found, if it fits this Mac's macOS. Choosing it
-    /// checks again, and that check offers the install if it finds a newer release that fits.
+    /// failed check or install, the kept release this build names (`found`), if it fits this Mac's macOS. Choosing
+    /// it checks again, and that check offers the install if it finds a newer release that fits.
     nonisolated static func offered(status: UpdateStatus, found: FoundUpdate?) -> String? {
         switch status {
         case .available(let info): return info.version
@@ -340,8 +342,8 @@ extension Updater {
         return nil
     }
 
-    /// The newer release the last successful check found, in this run or an earlier one, while it is newer than
-    /// this build. Nil in a build with updates turned off, and for a release that another feed named.
+    /// The release the last successful check found, in this run or an earlier one, while it is newer than this
+    /// build. Nil in a build with updates turned off, and for a release that another feed named.
     var found: FoundUpdate? { Self.found(Settings.shared.foundUpdate, feed: config?.feed, build: Int(Version.build) ?? 0) }
 
     var offeredVersion: String? { Self.offered(status: status, found: found) }

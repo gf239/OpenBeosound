@@ -104,22 +104,29 @@ import Testing
         #expect(Updater.idleText(lastCheck: then, found: tooNew) == "OpenBeosound 1.1.0 needs macOS 99.0 or later. \(checked)")
         #expect(Updater.found(fits, feed: feedURL, build: 100) == fits)
         #expect(Updater.found(fits, feed: feedURL, build: 120) == nil)
-        #expect(Updater.found(fits, feed: URL(string: "file:///tmp/appcast.json")!, build: 100) == nil)
+        #expect(Updater.found(fits, feed: feedURL, build: 130) == nil)
+        let debugFeed = URL(string: "file:///tmp/appcast.json")!
+        let debugFound = FoundUpdate(version: "1.1.0", build: 120, minimumSystemVersion: "14.0",
+                                     feed: debugFeed.absoluteString)
+        #expect(Updater.found(fits, feed: debugFeed, build: 100) == nil)
+        #expect(Updater.found(debugFound, feed: feedURL, build: 100) == nil)
+        #expect(Updater.found(debugFound, feed: debugFeed, build: 100) == debugFound)
         #expect(Updater.found(fits, feed: nil, build: 100) == nil)
         #expect(Updater.found(nil, feed: feedURL, build: 100) == nil)
     }
 
-    /// A check keeps the release it found, with its feed, while that is newer than the running build, also one that
-    /// needs a newer macOS. Otherwise it keeps nothing.
-    @Test func keepsTheNewerReleaseACheckFound() throws {
+    /// A check keeps the release it found, with its feed, whatever build ran the check, also one that needs a newer
+    /// macOS. A build names it only while the release is newer than the build.
+    @Test func keepsTheReleaseACheckFound() throws {
         let info = try Updater.parseFeed(try feed(["version": "1.1.0", "build": 120, "url": "a.zip", "signature": signature,
                                                    "minimumSystemVersion": "99.0"]), relativeTo: feedURL)
-        #expect(Updater.kept(from: info, feed: feedURL, currentBuild: 100)
-                == FoundUpdate(version: "1.1.0", build: 120, minimumSystemVersion: "99.0", feed: feedURL.absoluteString))
-        #expect(Updater.kept(from: info, feed: feedURL, currentBuild: 120) == nil)
+        let kept = Updater.kept(from: info, feed: feedURL)
+        #expect(kept == FoundUpdate(version: "1.1.0", build: 120, minimumSystemVersion: "99.0", feed: feedURL.absoluteString))
+        #expect(Updater.found(kept, feed: feedURL, build: 100) == kept)
+        #expect(Updater.found(kept, feed: feedURL, build: 130) == nil)
     }
 
-    /// The next launch reads what a check kept: the release, with or without a minimum macOS, or nothing.
+    /// The next launch reads what the app kept: the found release, with or without a minimum macOS, or nothing.
     @Test func theNextLaunchReadsTheFoundRelease() {
         let store = PairModelTests.Memory()
         for found in [FoundUpdate(version: "1.1.0", build: 120, minimumSystemVersion: "99.0", feed: feedURL.absoluteString),
@@ -132,8 +139,8 @@ import Testing
     }
 
     /// The menu offers the release this run's check found. Before this run's first check and after a failed check
-    /// or install, it offers the one the last successful check found, if it fits this Mac. It offers nothing while
-    /// a check or an install is under way, nor after a check of this run that found nothing it can install.
+    /// or install, it offers the kept release this build names, if it fits this Mac. It offers nothing while a
+    /// check or an install is under way, nor after a check of this run that found nothing it can install.
     @Test func offersTheFoundReleaseInTheMenu() throws {
         let info = try Updater.parseFeed(try feed(["version": "1.2.0", "build": 130, "url": "a.zip", "signature": signature]),
                                          relativeTo: feedURL)
