@@ -101,6 +101,9 @@ async function say(sp, letter){
 function renderWiz(){ renderWizStep(); if(!$('#wiz').classList.contains('on')) return;
   const body = $('#wizbody'), first = body.querySelector('select, input, button:not([disabled])');
   if(first && !first.classList.contains('big')) first.focus({ preventScroll:true }); else { body.tabIndex = -1; body.focus({ preventScroll:true }); } }
+// A running pairing that is cancelled or fails removes Cancel, and Pair now too after a failed join, without drawing the step again.
+// A control removed while it has the focus would leave the focus on the page, outside the dialog, so the dialog body takes it first.
+function wizRemove(...els){ if(els.includes(document.activeElement)){ const body = $('#wizbody'); body.tabIndex = -1; body.focus({ preventScroll:true }); } els.forEach(el => el?.remove()); }
 function renderWizStep(){
   wizSteps(); const body = $('#wizbody'); const cands = standaloneOnline(); scheduleAlign();
   if(wiz.step===1){
@@ -163,7 +166,7 @@ async function runPairing(left, right){
   const set = (d, t, cls) => { if(cls!=='run' || d.className!=='run') announce(t); d.className = cls; d.textContent = `${hms()}  ${t}`; };   // read out as in unpairThenContinue
   const line = (t, cls='', lvl=cls==='bad'?'e':cls==='ok'?'g':'') => { const d = document.createElement('div'); prog.appendChild(d); set(d, t, cls); log(`pairing: ${t}`, lvl); return d; };
   let ghosts = [];   // Back and the plan's own Cancel: hidden while running, so there is one Cancel and no Back into a half-done pairing
-  const bail = () => { const g = $('#wgo'); if(g) g.disabled = false; $('#wcancel')?.remove(); ghosts.forEach(b => b.hidden = false); return false; };
+  const bail = () => { const g = $('#wgo'); if(g) g.disabled = false; wizRemove($('#wcancel')); ghosts.forEach(b => b.hidden = false); return false; };
   const stop = () => { if(document.contains(prog)){ $$('.run', prog).forEach(d => { d.className = 'bad'; }); line('Cancelled. Nothing more is sent.', 'bad', 'w'); } return bail(); };   // the line that was running stops spinning; the log has a warning, not an error: the user stopped the pairing
   try {
   prog.innerHTML = '';   // a retry starts with a clean list
@@ -224,7 +227,7 @@ async function runPairing(left, right){
 // A failed join leaves the left speaker set up as a pair. Undo is offered only while the right speaker still answers on the home
 // Wi-Fi: undoing while it is between networks would leave it searching for a primary that no longer exists.
 async function pairFailed(left, right, prog){
-  $('#wcancel')?.remove(); $('#wgo')?.remove();
+  wizRemove($('#wcancel'), $('#wgo'));
   const gen = RESET_GEN; let onWifi = false; try { await api(right.base, 'GET', 'state', undefined, 3000); onWifi = true; } catch {}
   if(!document.contains(prog)) return false;
   const note = document.createElement('p'), row = document.createElement('div'); note.className = 'sub'; note.style.marginTop = '10px'; row.className = 'row';

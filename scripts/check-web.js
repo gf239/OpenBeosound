@@ -388,6 +388,27 @@ var __checkWebFiles = typeof scriptArgs !== 'undefined' ? scriptArgs : arguments
   Object.assign(lanTwin, { online: true, loaded: true });   // the secondary never left the home Wi-Fi
   expect('the secondary\'s own LAN card is not counted as a speaker found not paired', offer(), unpairNow);
   for (const sp of [duo, lanTwin, lone, unsure]) speakers.delete(sp.base);
+  // A running pairing that is cancelled or fails removes Cancel, and Pair now too after a failed join, without drawing the step again.
+  // When Cancel has the focus, as after a key press on it, the dialog body takes it first; focus anywhere else stays. Here a pairing is
+  // cancelled at its first read, and pairFailed is called as after a failed join.
+  const wizDoc = { activeElement: null, body: { id: 'body' } }, wizIds = {};   // a stand-in document, and the elements of the step on screen by selector
+  const wizEl = id => { const e = { id, className: '', style: {}, kids: [], parentElement: { querySelectorAll: () => [] }, focus: () => { wizDoc.activeElement = e; },
+    appendChild: d => { e.kids.push(d); }, append: (...d) => { e.kids.push(...d); }, querySelectorAll: sel => e.kids.filter(d => '.' + d.className === sel),
+    after: (...d) => { for (const n of d) if (n.id) wizIds['#' + n.id] = n; },
+    remove: () => { if (wizDoc.activeElement === e) wizDoc.activeElement = wizDoc.body; delete wizIds['#' + e.id]; } };   // as in a browser, the focus of a removed element falls to the page
+    if (id) wizIds['#' + id] = e; return e; };
+  const wizProg = wizEl('wprog'); wizEl('wizbody'); wizEl('wgo');
+  g.document = Object.assign(wizDoc, { querySelector: sel => wizIds[sel] ?? (sel === '#wcancel' ? null : inert()), querySelectorAll: () => [],   // no Cancel until a pairing adds it
+    createElement: () => wizEl(), contains: n => n === wizProg });
+  const pairL = solo('192.168.1.90'), pairR = solo('192.168.1.91');
+  hold = () => true; runPairing(pairL, pairR); drainMicrotasks();   // it waits for its first read
+  wizDoc.activeElement = wizIds['#wcancel']; wizIds['#wcancel'].onclick(); hold = () => false; drainMicrotasks();
+  expect('Cancel pressed with a key in a running pairing leaves the focus in the dialog', wizDoc.activeElement?.id, 'wizbody');
+  wizDoc.activeElement = wizEl('wcancel'); pairFailed(pairL, pairR, wizProg); drainMicrotasks();
+  expect('and so does a failed join, which removes Cancel and Pair now', wizDoc.activeElement?.id, 'wizbody');
+  const headerReset = Object.assign(wizEl(), { id: 'reset' }); wizDoc.activeElement = headerReset; pairFailed(pairL, pairR, wizProg); drainMicrotasks();   // as on Reset in the page header
+  expect('but focus outside the step stays where it is', wizDoc.activeElement?.id, 'reset');
+  g.document = realDoc;
   // pair.js and core.js: Reset withdraws the pairing notice until the speakers are loaded again. The notice keeps its kind meanwhile, so
   // one the user hid stays hidden when it comes back.
   const realCSS = g.CSS, banner = { dataset: { state: 'open' }, classList: { toggle() {} }, querySelector: () => inert(), querySelectorAll: () => [] };
