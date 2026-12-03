@@ -180,6 +180,7 @@ async function pairTick(){
   const [qWord, qCls, qWhy] = linkQuality(st, askS && !!netS, wS?.rssi?.level, txfDelta, clock);
   if(qWord!==pair.lastQ){ if(pair.lastQ) pairEvent(`link quality ${pair.lastQ} → ${qWord} (${qWhy})`, (qCls==='poor'||qCls==='down')?'e':'g'); pair.lastQ = qWord; }
   pair.tickMs = Math.round(performance.now() - t0);
+  if(!prim.assoc) return;   // a failed check cleared the association while this update waited for its reads: the window keeps its sides
   const key = `${prim.base}|${sec? sec.base : '-'}`, sides = prim.assoc?.primary?.channel || 'left', fresh = key!==pair.key;
   if(fresh){ if(pair.key!==null || (pair.savedKey && pair.savedKey!==key)) resetPairHistory(); pair.savedKey = null; pair.key = key; }
   if(fresh || sides!==pair.sides){ pair.sides = sides; buildPairPanel(prim, sec, !fresh); }   // a channel swap redraws the panel: its sides follow the association

@@ -270,12 +270,23 @@ var __checkWebFiles = typeof scriptArgs !== 'undefined' ? scriptArgs : arguments
   expect('a speaker that does not answer is not reachable', testRefusal('left', [{ online: false }]), 'the left speaker is not reachable');
   expect('a speaker with no card is missing', testRefusal('right', [null]), 'the right speaker is missing');
   expect('speakers that answer are sent the test', testRefusal('both', [prim, prim]), null);
+  // An update of the window that was waiting for its reads when a failed check cleared the association draws nothing from it. In
+  // a swapped pair, the window would show the primary on the left.
+  const swapped = { type: 'stereo', primary: { channel: 'right' }, secondary: { channel: 'left', serialNumber: '12345678' } };
+  replies['speakerlink/association'] = swapped; prim.assoc = swapped; sec.online = true;
+  pairTick(); drainMicrotasks();
+  expect('a pair whose primary plays right is drawn so', pair.sides, 'right');
+  const waiting = held.length; pair.tick = 1; hold = () => true; pairTick();   // a fast update: it does not read the association
+  prim.online = false; prim.assoc = null;   // what a failed check does
+  hold = () => false; for (const r of held.slice(waiting)) r.reply(); drainMicrotasks();
+  expect('and stays so when a failed check clears the association meanwhile', pair.sides, 'right');
   for (const base of [hub, sat]) speakers.delete(base);
   // pair.js: in a swapped pair the primary plays right. While its association is not known, Say “Left” and Say “Right” go by the side
   // the window shows the primary on.
   const lead = { assoc: null }, other = {};
   expect('Say “Left” goes to the secondary', testTargets('left', lead, other, 'right')[0], other);
   expect('Say “Right” goes to the primary', testTargets('right', lead, other, 'right')[0], lead);
+  expect('Say “Left” goes to a primary the window shows on the left', testTargets('left', lead, other, 'left')[0], lead);
   lead.assoc = { primary: { channel: 'left' } };
   expect('the association decides once it is known', testTargets('left', lead, other, 'right')[0], lead);
   const both = testTargets('both', lead, other, 'right');
