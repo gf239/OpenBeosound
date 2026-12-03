@@ -135,12 +135,12 @@ function renderWizStep(){
     const nl = `${wiz.base} Left`, nr = `${wiz.base} Right`;
     const renames = [[left, nl], [right, nr]].filter(([s, n]) => s.name!==n).map(([s, n]) => `${esc(s.name)} → ${esc(n)}`);
     body.innerHTML = `<p class="lead">Pair <b>${esc(nl)}</b> on your left with <b>${esc(nr)}</b> on your right?</p>
-      <p class="sub" id="wnote">${renames.length? `Renames ${renames.join(' and ')}. ` : ''}Takes up to two minutes. Keep this window open. Nothing has changed yet.</p>
+      <p class="sub" id="wnote">${renames.length? `Renames ${renames.join(' and ')}. ` : ''}Takes up to two and a half minutes. Keep this window open. Nothing has changed yet.</p>
       <details><summary>What happens</summary><ol class="plan">
         ${renames.length? `<li>Rename ${renames.join(', ')}, read back.</li>` : ''}
         <li>On ${esc(left.ip)}: POST <code>speakerlink/association</code> {type: stereo, name: “${esc(wiz.base)}”, primary: left, secondary: serial ${esc(right.serial||'?')} right}. The left speaker becomes the primary.</li>
         <li>The right speaker leaves your Wi-Fi and joins the primary’s own network (SpeakerLink-${esc(left.serial||'?')}); the panel then reaches it through the primary.</li>
-        <li>Done when the right speaker answers through the primary as secondary with its clock in sync (up to 90 s).</li></ol></details>
+        <li>Done when the right speaker answers through the primary as secondary. It has 90 s to join; the wizard then waits up to 40 s for its clock to sync.</li></ol></details>
       <div class="row"><button class="big" id="wgo">Pair now</button><button class="ghost" id="wback">← Back</button><button class="ghost" data-wiz-close>Cancel</button></div><div class="prog" id="wprog"></div>`;
     $('#wback').onclick = () => { wiz.step = 3; renderWiz(); };
     $('#wgo').onclick = () => runPairing(left, right);
@@ -163,7 +163,7 @@ async function runPairing(left, right){
   prog.innerHTML = '';   // a retry starts with a clean list
   const go = $('#wgo'); if(go) go.disabled = true;
   ghosts = go? [...go.parentElement.querySelectorAll('button.ghost')] : []; ghosts.forEach(b => b.hidden = true);
-  const note = $('#wnote'); if(note) note.textContent = 'Takes up to two minutes. Keep this window open.';
+  const note = $('#wnote'); if(note) note.textContent = 'Takes up to two and a half minutes. Keep this window open.';
   if(!$('#wcancel')){ const cancel = document.createElement('button'); cancel.id = 'wcancel'; cancel.className = 'sm danger'; cancel.textContent = 'Cancel'; cancel.onclick = () => { wiz.abort = true; resetAll(); }; go?.after(cancel); }
   const nl = `${wiz.base} Left`, nr = `${wiz.base} Right`;
   // The plan was drawn from cached state: re-read both associations and send nothing if either speaker got paired meanwhile.
