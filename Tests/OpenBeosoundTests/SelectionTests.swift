@@ -207,7 +207,7 @@ import Testing
         #expect(Selection.testPlan(.both, lead: lead, group: group, paired: true) == .refuse("the secondary speaker is not reachable"))
         #expect(Selection.testPlan(.right, lead: lead, group: group, paired: true) == .refuse("that speaker is not reachable"))
         #expect(Selection.testPlan(.left, lead: lead, group: group, paired: true) == .play([Self.left.base]))
-        #expect(Selection.linkBadge(pairName: "Beolab 8", quality: "DOWN", detail: "the primary reports no secondary", leadOnline: true)?.text == "DOWN")
+        #expect(Selection.linkBadge(pairName: "Beolab 8", quality: "DOWN", detail: "the primary did not report a secondary", leadOnline: true)?.text == "DOWN")
     }
 
     // — nothing answers ——————————————————————————————————————————————

@@ -522,7 +522,7 @@ final class PairModel: ObservableObject {
     private func linkHealth(primary base: String) async -> (String, String) {
         guard let st = try? await link.json(base, "speakerlink/status", 4) as? [String: Any],
               let peers = st["speakers"] as? [[String: Any]], let peer = peers.first else {
-            return ("DOWN", "the primary reports no secondary")
+            return ("DOWN", "the primary did not report a secondary")
         }
         let health = peer["health"] as? String ?? "unknown"
         switch health {
