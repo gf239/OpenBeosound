@@ -264,10 +264,11 @@ var __checkWebFiles = typeof scriptArgs !== 'undefined' ? scriptArgs : arguments
   expect('a speaker that does not answer is shown offline', pairWord({ online: false }).join(), 'OFFLINE,off');
   expect('its settings are not compared yet', syncCheck(prim, sec)[0], 'secondary being checked — cannot compare');
   expect('nor are those of a missing one', syncCheck(prim, null)[0], 'secondary missing — cannot compare');
+  expect('nor those of one that answered without its state', syncCheck(prim, { online: true, state: null })[0], 'secondary sent no state — cannot compare');
   expect('a test is refused with the reason', testRefusal('both', [prim, sec]), 'the secondary speaker is being checked');
   expect('also for a primary being checked', testRefusal('both', [{ online: null }, sec]), 'the primary speaker is being checked');
   expect('a speaker that does not answer is not reachable', testRefusal('left', [{ online: false }]), 'the left speaker is not reachable');
-  expect('nor is a missing one', testRefusal('right', [null]), 'the right speaker is not reachable');
+  expect('a speaker with no card is missing', testRefusal('right', [null]), 'the right speaker is missing');
   expect('speakers that answer are sent the test', testRefusal('both', [prim, prim]), null);
   for (const base of [hub, sat]) speakers.delete(base);
   // pair.js: in a swapped pair the primary plays right. While its association is not known, Say “Left” and Say “Right” go by the side

@@ -115,10 +115,12 @@ function linkQuality(st, secOnline, rssi, txfDelta, clock){
 }
 // The word for one speaker of the pair, as its card shows it; MISSING while it has no card.
 const pairWord = spk => !spk? ['MISSING','off'] : spk.online? statusWord(spk.state) : spk.online===null? ['CHECKING','dim'] : ['OFFLINE','off'];
+// Why nothing is sent to a speaker of the pair: it has no card, its check has not returned yet, or it does not answer.
+const whyNotSent = spk => !spk? 'is missing' : spk.online===null? 'is being checked' : 'is not reachable';
 // Why a speaker test is not sent, or null when it can be: the first of its targets that is missing, being checked or not answering,
 // named by its side, or for Say “A” on both ([primary, secondary]) by its role.
 function testRefusal(side, targets){ const i = targets.findIndex(s => !s || !s.online); if(i < 0) return null;
-  return `the ${side!=='both'? side : i? 'secondary' : 'primary'} speaker ${targets[i]?.online===null? 'is being checked' : 'is not reachable'}`; }
+  return `the ${side!=='both'? side : i? 'secondary' : 'primary'} speaker ${whyNotSent(targets[i])}`; }
 // Where a speaker test goes: Say “A” on both to the primary and the secondary, Say “Left” and Say “Right” to the speaker of that side.
 // The primary's side is the one its association names or, while that is not known (a failed check clears it), the one the window shows.
 const testTargets = (side, prim, sec, shown) => side==='both'? [prim, sec] : [(prim.assoc?.primary?.channel || shown)===side? prim : sec];
@@ -280,7 +282,7 @@ function buildPairPanel(prim, sec, keepBadge){
   const pst = (k, cls, text, tip='') => { const b = $(`[data-pst="${k}"]`, panel); if(b){ b.className = 'st ' + cls; b.textContent = text; if(tip) b.dataset.tip = tip; else delete b.dataset.tip; if(cls==='pending'){ b.dataset.since = Date.now(); b.dataset.base = text; } else delete b.dataset.since; if(cls==='ok' || cls==='fail') announce(`Stereo pair: ${text}`); scheduleAlign(); } };
   const both = async (key, fn) => { const gen = RESET_GEN; pst(key, 'pending', 'sending…'); const r1 = await fn(prim); if(gen!==RESET_GEN){ pst(key, 'fail', 'cancelled by Reset'); return false; }   // Reset after the primary: the secondary is not written
     const secOn = !!(sec && sec.online), r2 = secOn? await fn(sec) : false; if(gen!==RESET_GEN){ pst(key, 'fail', 'cancelled by Reset'); return false; }
-    pst(key, r1 && r2? 'ok' : 'fail', r1 && r2? `applied on both ${hms()}` : !r1? 'primary failed' : secOn? 'secondary failed' : `applied on the primary only: the secondary ${sec?.online===null? 'is being checked' : 'is not reachable'}`); return !!(r1 && r2); };
+    pst(key, r1 && r2? 'ok' : 'fail', r1 && r2? `applied on both ${hms()}` : !r1? 'primary failed' : secOn? 'secondary failed' : `applied on the primary only: the secondary ${whyNotSent(sec)}`); return !!(r1 && r2); };
   $$('input[type=range]', panel).forEach(r => { r.addEventListener('input', () => $(`[data-pv="${r.dataset.pk}"]`, panel).textContent = fmt(r.dataset.pk, +r.value));
     const end = () => { delete r.dataset.drag; }; r.addEventListener('pointerdown', () => { r.dataset.drag = '1'; }); r.addEventListener('pointerup', end); r.addEventListener('pointercancel', end);   // WebKit does not focus a slider on click, so the repaint cannot go by focus
     r.addEventListener('change', () => { const k = r.dataset.pk, v = +r.value; if(k==='volume'){ pst('volume','pending','sending…'); prim.set('volume', v, false).then(ok => pst('volume', ok?'ok':'fail', ok? `applied ${hms()}`:'failed')); } else both(k, sp => sp.set(k, v, false)); }); });
@@ -309,7 +311,7 @@ function buildPairPanel(prim, sec, keepBadge){
     pst('test','pending','starting the stereo track…'); const t0 = Date.now() - 1000; const ok = await prim.apply({ key:'uri', label:'stereo test track', method:'POST', path:'playback/uri', body:{ location:`${INFO.media_base}/stereo-test.wav` }, expected:'started', verifyMs:[1500,3000,6000,10000],
       read: async () => { const v = await prim.readState(st => st.playback?.state?.value); return v==='started' && !(await mediaDownloads(t0, 'stereo-test.wav'))? 'started, but the primary has not fetched stereo-test.wav' : v; } });
     pst('test', ok? 'ok' : 'fail', ok? `stereo track playing ${hms()} — “Left” must come from the left, “Right” from the right` : 'the primary did not fetch and start the track'); pairEvent('speaker test: stereo track on the primary'); });
-  P('msync', () => { if(!sec || !sec.online){ pst('msync','fail', sec?.online===null? 'secondary being checked' : 'secondary not reachable'); return; } syncModes(prim, sec, pst); });
+  P('msync', () => { if(!sec || !sec.online){ pst('msync','fail', `the secondary ${whyNotSent(sec)}`); return; } syncModes(prim, sec, pst); });
   // Beosonic pad for the pair: same drawing as the cards, written to both speakers
   const ppad = $('[data-ppad]', panel); if(ppad){ const cv = $('canvas', ppad); pair.padCv = cv; const pos = e => { const r = cv.getBoundingClientRect(); return [((e.clientX - r.left)/r.width)*2-1, -(((e.clientY - r.top)/r.height)*2-1)]; }; let drag = false;
     const setTT = (x, y) => { x = Math.max(-1, Math.min(1, +(+x).toFixed(2))); y = Math.max(-1, Math.min(1, +(+y).toFixed(2))); drawPadOn(cv, x, y); setF(panel, 'tt.x', x.toFixed(2)); setF(panel, 'tt.y', y.toFixed(2)); both('tt', sp => sp.setTone(x, y, false)).then(ok => { if(ok) $$('[data-ptt]', panel).forEach(i => i.removeAttribute('data-dirty')); }); };
@@ -334,7 +336,7 @@ const macNorm = m => { const p = String(m||'').toUpperCase().split(':'); if(p.le
 const visible = el => typeof el.checkVisibility==='function'? el.checkVisibility({ visibilityProperty:true }) : true;
 // settings-sync chip: primary vs secondary sound settings from the last 5 s state reads; no extra requests
 function syncCheck(prim, sec){
-  if(!sec || !sec.online || !sec.state) return [`secondary ${!sec? 'missing' : sec.online===null? 'being checked' : !sec.online? 'offline' : 'state not read yet'} — cannot compare`, 'dim', 'Nothing is compared until the secondary answers and its state is read.'];
+  if(!sec || !sec.online || !sec.state) return [`secondary ${!sec? 'missing' : sec.online===null? 'being checked' : !sec.online? 'offline' : 'sent no state'} — cannot compare`, 'dim', 'Nothing is compared until the secondary answers with its state.'];
   const A = prim.state?.soundSettings || {}, B = sec.state?.soundSettings || {}, aA = A.adjustments || {}, aB = B.adjustments || {};
   const num = v => (v===undefined || v===null)? undefined : +v; const modeName = spk => (spk.modes||[]).find(m => m.id===spk.active)?.name;
   const rows = [['bass', aA.bass, aB.bass], ['treble', aA.treble, aB.treble], ['directivity', aA.directivity, aB.directivity], ['loudness', aA.loudness, aB.loudness], ['fade-in', aA.fadein, aB.fadein],
