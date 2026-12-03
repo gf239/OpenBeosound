@@ -223,6 +223,32 @@ var __checkWebFiles = typeof scriptArgs !== 'undefined' ? scriptArgs : arguments
   removeSpeaker('192.168.1.20');
   expect('a list emptied with Forget stays empty', read(), '');
 
+  // speaker.js and pair.js: Reset cancels every request in flight and checks each speaker again. Two stand-in cards form a watched
+  // pair. A request is answered at once, or, while `hold` says so, held until it is answered or cancelled.
+  const hub = '192.168.1.60', sat = hub + '/proxy/12345678', held = [];
+  const assoc = { type: 'stereo', primary: { channel: 'left' }, secondary: { channel: 'right', serialNumber: '12345678' } };
+  const replies = { 'speakerlink/association': assoc, 'speakerlink/status': { type: 'stereo', speakers: [{ health: 'good' }], roleInfo: { role: 'primary', clockSync: 'good' } },
+    network: { wireless: { networkInfo: { rssi: { level: -50 }, txInfo: { failed: 0 }, rxInfo: { bytes: 0, packets: 0 } } } } };
+  let hold = () => false;
+  g.AbortController = function () { const signal = { aborted: false }; this.signal = signal; this.abort = r => { signal.aborted = true; signal.reason = r; signal.onabort?.(); }; };
+  g.fetch = (url, o) => new Promise((done, fail) => { const [, base, path] = /^\/p\/(.+?)\/api\/v1\/(.+)$/.exec(url);
+    const reply = () => done({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify(replies[path] ?? {})) });
+    if (!hold(base, path)) return reply();
+    held.push({ base, path, reply }); o.signal.onabort = () => fail(Object.assign(new Error('aborted'), { name: 'AbortError' })); });
+  const card = (base, more) => Object.assign(Object.create(Speaker.prototype), { base, ip: hub, via: base === hub ? null : hub, serial: base === hub ? null : '12345678',
+    name: base, d: {}, state: {}, modes: [], online: true, loaded: true, firstCheck: false, assoc: null, el: inert(), paint() {}, paintHealth() {}, load() {} }, more);
+  const prim = card(hub, { assoc }), sec = card(sat);
+  speakers.set(hub, prim); speakers.set(sat, sec);
+  pairTick(); drainMicrotasks();
+  expect('the stand-in pair is watched', pair.lastQ, 'EXCELLENT');
+  const events = pair.events.length;
+  hold = () => true; prim.check(); pairTick(); resetAll(); drainMicrotasks();
+  expect('a check that Reset cancelled leaves its speaker being checked', prim.online, null);
+  expect('and keeps its association', prim.assoc?.secondary?.serialNumber, '12345678');
+  expect('an update of the pair window that Reset cancelled rates nothing', pair.lastQ, 'EXCELLENT');
+  expect('and logs no event', pair.events.length, events);
+  for (const base of [hub, sat]) speakers.delete(base);
+
   if (wrong.length) { for (const line of wrong) print('check-web: ' + line); throw new Error(wrong.length + ' of ' + checks + ' checks failed'); }
   print('web/js: ' + checks + ' checks passed');
 })();

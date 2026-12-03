@@ -140,12 +140,12 @@ async function pairTick(){
   if(!sec && pair.secondary){ pair.secondary = null; pairEvent('secondary card gone', 'e'); }
   pair.tick++; const slow = pair.tick % SLOW_EVERY === 1;
   // ---- fast set (every tick): link status both sides + secondary's Wi-Fi counters (its request also yields the RTT through the proxy)
-  const jobs = [timed(prim.base,'speakerlink/status')];
+  const gen = RESET_GEN, jobs = [timed(prim.base,'speakerlink/status')];
   const secOn = !!(sec && sec.online);
   if(secOn) jobs.push(timed(sec.base,'network'), timed(sec.base,'speakerlink/status'));
   if(slow) jobs.push(timed(prim.base,'network'), timed(prim.base,'state'), timed(prim.base,'speakerlink/association'), timed(prim.base,'beolink/latency'), timed(prim.base,'beolink/settings'));
   if(slow && secOn) jobs.push(timed(sec.base,'state'), timed(sec.base,'speakerlink/role'));
-  const res = await Promise.all(jobs); let i = 0;
+  const res = await Promise.all(jobs); if(gen!==RESET_GEN) return; let i = 0;   // reads that Reset cancelled say nothing about the link
   const [st, rP] = res[i++]; if(st) prim.d['speakerlink/status'] = st;
   let netS = null, rS = null, slS = null, readP = null;
   if(secOn){ [netS, rS] = res[i++]; [slS] = res[i++]; if(netS) sec.d.network = netS; if(slS) sec.d['speakerlink/status'] = slS; }

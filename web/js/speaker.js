@@ -264,9 +264,9 @@ class Speaker {
 
   // ---- health: every 5 s, GET state with a 3 s timeout; one-word status
   async check(){
-    const t = new Date(); let ok = false;
+    const t = new Date(), gen = RESET_GEN; let ok = false;
     try { const st = await api(this.base, 'GET', 'state', undefined, 3000); ok = true; this.state = st; } catch { ok = false; }
-    if(!isCurrent(this)) return;   // forgotten while the request was in flight
+    if(!isCurrent(this) || gen!==RESET_GEN) return;   // forgotten while the request was in flight, or cancelled by Reset, which checks again
     const was = this.online; this.online = ok; this.lastCheck = t; if(ok) this.lastOnline = t;
     this.paintHealth();
     // window auto-state: a card that is offline on its very first check (and has no stored state) minimises itself; it opens again the first time it is online while still marked auto
