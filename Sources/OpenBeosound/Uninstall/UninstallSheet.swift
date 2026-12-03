@@ -152,9 +152,9 @@ struct UninstallSheet: View {
         }
     }
 
-    /// The right-hand column of a row: a size for a file, on/off for the login-item registration.
+    /// The right-hand column of a row: a size for a file, and for the login item whether it is registered.
     private func status(of item: RemovalItem) -> String {
-        if item.path == nil { return item.exists ? "enabled" : "not enabled" }
+        if item.path == nil { return item.exists ? "registered" : "not registered" }
         return item.exists ? Uninstaller.size(item.bytes) : "not present"
     }
 

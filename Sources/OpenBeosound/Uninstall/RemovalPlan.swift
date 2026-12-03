@@ -86,7 +86,7 @@ enum RemovalIO {
         items.map { item in
             var measured = item
             guard let path = item.path else {
-                measured.exists = SMAppService.mainApp.status == .enabled
+                measured.exists = Settings.loginItemRegistered(SMAppService.mainApp.status)
                 return measured
             }
             measured.exists = FileManager.default.fileExists(atPath: path.path)
@@ -117,10 +117,14 @@ enum RemovalIO {
         try FileManager.default.removeItem(at: url)
     }
 
+    /// The titles of the rows still in place after the removal: a file or folder still on the disk, a login item
+    /// still registered.
     static func stillPresent(_ items: [RemovalItem]) async -> [String] {
         items.compactMap { item in
-            guard let path = item.path, FileManager.default.fileExists(atPath: path.path) else { return nil }
-            return item.title
+            guard let path = item.path else {
+                return Settings.loginItemRegistered(SMAppService.mainApp.status) ? item.title : nil
+            }
+            return FileManager.default.fileExists(atPath: path.path) ? item.title : nil
         }
     }
 }

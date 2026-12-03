@@ -197,9 +197,16 @@ final class Settings: ObservableObject {
     }
 
     // — start at login ————————————————————————————————————————————
-    /// Reads the live state from the system rather than a stored flag, so the switch cannot drift
-    /// from reality when the user removes the app from the login items in System Settings.
-    var startsAtLogin: Bool { SMAppService.mainApp.status == .enabled }
+    /// Read from the system each time rather than kept in a stored flag, so the switch can follow a change the
+    /// user makes in System Settings. A synchronous XPC call.
+    var loginItemStatus: SMAppService.Status { SMAppService.mainApp.status }
+
+    /// Whether the login item is registered, so that there is something to unregister. An item that waits for
+    /// the user's approval in System Settings is registered too: before the user allows it, and after the user
+    /// revokes consent there.
+    nonisolated static func loginItemRegistered(_ status: SMAppService.Status) -> Bool {
+        status == .enabled || status == .requiresApproval
+    }
 
     /// Where System Settings lists the login items. macOS 15 renamed the pane.
     nonisolated static var loginItemsPane: String {
@@ -221,6 +228,8 @@ final class Settings: ObservableObject {
                     return "macOS needs your approval: open \(Self.loginItemsPane) and allow OpenBeosound."
                 }
             } else {
+                // unregister() fails on an item that is not registered, and there is nothing to do then.
+                if !Self.loginItemRegistered(SMAppService.mainApp.status) { return nil }
                 try SMAppService.mainApp.unregister()
             }
             objectWillChange.send()
@@ -228,7 +237,7 @@ final class Settings: ObservableObject {
         } catch {
             objectWillChange.send()
             let s = SMAppService.mainApp.status
-            if s == .requiresApproval {
+            if on && s == .requiresApproval {      // switching it off needs no approval
                 return "macOS needs your approval: open \(Self.loginItemsPane) and allow OpenBeosound."
             }
             return "Could not \(on ? "enable" : "disable") start at login: \(error.localizedDescription)"

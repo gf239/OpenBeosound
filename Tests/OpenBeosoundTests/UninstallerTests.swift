@@ -1,4 +1,5 @@
 import Foundation
+import ServiceManagement
 import Testing
 @testable import OpenBeosound
 
@@ -186,5 +187,14 @@ import Testing
             #expect(path.path.hasPrefix(library), "\(item.id)")
             #expect([id, "OpenBeosound"].contains { name == $0 || name.hasPrefix($0 + ".") }, "\(item.id): \(name)")
         }
+    }
+
+    /// A login item that waits for the user's approval is registered, so the removal unregisters it and then
+    /// checks that it is gone.
+    @Test func aLoginItemWaitingForApprovalIsRegistered() {
+        #expect(Settings.loginItemRegistered(.enabled))
+        #expect(Settings.loginItemRegistered(.requiresApproval))
+        #expect(!Settings.loginItemRegistered(.notRegistered))
+        #expect(!Settings.loginItemRegistered(.notFound))
     }
 }

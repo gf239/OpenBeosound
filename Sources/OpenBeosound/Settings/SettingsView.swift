@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import ServiceManagement
 import SwiftUI
 
 /// Which tab the Settings window shows. It lives outside the view so the app can open a tab from a
@@ -55,7 +56,7 @@ struct SettingsView: View {
     @State private var voices: [String] = []
     @State private var voicesRequested = false
     @State private var loginError: String?
-    @State private var loginEnabled = false   // cached: settings.startsAtLogin is a synchronous XPC call
+    @State private var loginStatus = SMAppService.Status.notRegistered   // cached: reading it is a synchronous XPC call
     @State private var regenerating = false
     @State private var voicesLoaded = false
     @State private var showUninstall = false
@@ -77,9 +78,21 @@ struct SettingsView: View {
         .frame(minWidth: 560, idealWidth: 600, minHeight: 470, idealHeight: 600)
         .background(Theme.cream)
         .onAppear {
-            loginEnabled = settings.startsAtLogin
+            readLoginItem()
             loadVoices()
         }
+        // The login item can change in System Settings while this window stays open.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            readLoginItem()
+        }
+    }
+
+    /// Reads the login item's status again. A message about the login item was written for the status it had then,
+    /// so it goes once the status has changed: the request for approval goes once the user has allowed the item.
+    private func readLoginItem() {
+        let status = settings.loginItemStatus
+        if status != loginStatus { loginError = nil }
+        loginStatus = status
     }
 
     /// `say -v ?` takes a moment, so it runs off the main thread: the window must open at once.
@@ -495,10 +508,10 @@ struct SettingsView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     heading("Login")
                     Toggle("Start at login", isOn: Binding(
-                        get: { loginEnabled },
+                        get: { loginStatus == .enabled },
                         set: { on in
                             loginError = settings.setStartAtLogin(on)
-                            loginEnabled = settings.startsAtLogin   // re-read: request may end in .requiresApproval
+                            loginStatus = settings.loginItemStatus   // re-read: request may end in .requiresApproval
                         }))
                     if let message = loginError {
                         Text(message).font(Theme.body(11)).foregroundStyle(Theme.err)
@@ -577,7 +590,10 @@ struct SettingsView: View {
             removeCard
             ReleaseNotesView()
         }
-        .sheet(isPresented: $showUninstall) { UninstallSheet(uninstaller: Uninstaller.shared) }
+        // The removal unregisters the login item, so the switch reads it again once the sheet closes.
+        .sheet(isPresented: $showUninstall, onDismiss: { readLoginItem() }) {
+            UninstallSheet(uninstaller: Uninstaller.shared)
+        }
     }
 
     private var removeCard: some View {
