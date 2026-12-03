@@ -102,8 +102,9 @@ function trim(now){ const most = WINDOW_S * 1000 / TICK_MS;
   for(const k of Object.keys(pair.hist)){ const v = pair.hist[k], t = pair.at[k]; let drop = Math.max(0, t.length - most); while(drop < t.length && now - t[drop] > WINDOW_S * 1000) drop++; if(drop){ v.splice(0, drop); t.splice(0, drop); } } }
 const stats = a => { if(!a.length) return {}; const n = a.length, mean = a.reduce((x,y)=>x+y,0)/n; const sd = Math.sqrt(a.reduce((x,y)=>x+(y-mean)**2,0)/n); return { mean, sd, min: Math.min(...a), max: Math.max(...a), last: a[n-1] }; };
 async function timed(base, path, ms=2500){ const t0 = performance.now(); try { const v = await api(base,'GET',path, undefined, ms); return [v, Math.round(performance.now()-t0)]; } catch(e) { return [null, null]; } }
-function linkQuality(st, secOnline, rssi, txfDelta, clock){
-  if(!st || !secOnline) return ['DOWN','down', secOnline? 'no link status from the primary' : 'secondary not reachable'];
+// The link's word, class and reason. A secondary with no card is not asked (secMissing): the reason calls it missing, as the window does.
+function linkQuality(st, secOnline, rssi, txfDelta, clock, secMissing=false){
+  if(!st || !secOnline) return ['DOWN','down', secOnline? 'no link status from the primary' : secMissing? 'secondary missing' : 'secondary not reachable'];
   const sp = st.speakers?.[0] || {}; const reasons = []; const notes = []; let q = 'excellent';
   if(rssi!==null && rssi!==undefined){ if(rssi < -75) { q = 'poor'; reasons.push(`weak signal ${rssi} dBm`); } else if(rssi < FAIR_DBM) { q = 'fair'; reasons.push(`signal ${rssi} dBm`); } else if(rssi < -60) q = 'good'; }
   if(txfDelta > 20) { q = 'poor'; reasons.push(`${txfDelta.toFixed(0)} failed transmissions/s`); } else if(txfDelta > FAIR_TXF) { if(q!=='poor') q = 'fair'; reasons.push(`${txfDelta.toFixed(0)} failed transmissions/s`); }
@@ -177,7 +178,7 @@ async function pairTick(){
   const clock = slS?.roleInfo?.clockSync || null; const health = st?.speakers?.[0]?.health || null;
   if(health && health!==pair.lastHealth){ pairEvent(`link health → ${health}`, health==='good'?'g':'w'); pair.lastHealth = health; }
   if(clock && clock!==pair.lastClock){ pairEvent(`secondary clock sync → ${clock}`, clock==='good'?'g':'w'); pair.lastClock = clock; }
-  const [qWord, qCls, qWhy] = linkQuality(st, askS && !!netS, wS?.rssi?.level, txfDelta, clock);
+  const [qWord, qCls, qWhy] = linkQuality(st, askS && !!netS, wS?.rssi?.level, txfDelta, clock, !sec);
   if(qWord!==pair.lastQ){ if(pair.lastQ) pairEvent(`link quality ${pair.lastQ} → ${qWord} (${qWhy})`, (qCls==='poor'||qCls==='down')?'e':'g'); pair.lastQ = qWord; }
   pair.tickMs = Math.round(performance.now() - t0);
   if(!prim.assoc) return;   // a failed check cleared the association while this update waited for its reads: the window keeps its sides

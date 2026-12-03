@@ -265,6 +265,8 @@ var __checkWebFiles = typeof scriptArgs !== 'undefined' ? scriptArgs : arguments
   expect('its settings are not compared yet', syncCheck(prim, sec)[0], 'secondary being checked — cannot compare');
   expect('nor are those of a missing one', syncCheck(prim, null)[0], 'secondary missing — cannot compare');
   expect('nor those of one that answered without its state', syncCheck(prim, { online: true, state: null })[0], 'secondary sent no state — cannot compare');
+  expect('the link to a missing one is not called unreachable', linkQuality(null, false, undefined, 0, null, true)[2], 'secondary missing');
+  expect('the link to one that does not answer is', linkQuality(null, false, undefined, 0, null, false)[2], 'secondary not reachable');
   expect('a test is refused with the reason', testRefusal('both', [prim, sec]), 'the secondary speaker is being checked');
   expect('also for a primary being checked', testRefusal('both', [{ online: null }, sec]), 'the primary speaker is being checked');
   expect('a speaker that does not answer is not reachable', testRefusal('left', [{ online: false }]), 'the left speaker is not reachable');
