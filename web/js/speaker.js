@@ -201,12 +201,12 @@ class Speaker {
     // it reports that it is calibrating, a run state other than done/error, or a new time stamp. Without any of these the badge says "started", not "applied".
     A('rc-run', async () => { if(!confirm(`${this.name}: run the calibration? The speaker plays test sweeps.`)) return;
       const gen = RESET_GEN, before = this.state?.soundSettings?.roomCompensation?.lastRun?.timeStamp; let mine = false, polled = false;
-      const ok = await this.apply({ key:'rc', label:'room compensation', method:'PUT', path:'sound/settings/roomCompensation', body:{value:'simple'}, okText:'applied', expected:true, timeoutMs:30000, verifyMs:[1500, 4000, 8000, 15000, 30000, 60000, 90000],
+      const ok = await this.apply({ key:'rc', label:'room compensation', method:'PUT', path:'sound/settings/roomCompensation', body:{value:'simple'}, okText:'applied', expected:'done', timeoutMs:30000, verifyMs:[1500, 4000, 8000, 15000, 30000, 60000, 90000],
         read: () => this.readState(st => { const rc = st.soundSettings?.roomCompensation, r = rc?.lastRun; polled = true;
           if(st.systemState==='roomCompensation'){ mine = true; return 'calibrating'; }   // still measuring: lastRun is the previous run's until it ends
           if((r?.state && r.state!=='done' && r.state!=='error') || (r?.timeStamp && r.timeStamp!==before)) mine = true;
           if(!mine) return 'no new run reported yet';
-          return r?.state==='done' ? (rc.version?.coefficients > 0 ? true : 'done but no coefficients — microphone off?') : (r?.state==='error' ? `error: ${rcErrText(r.error) || r.error}` : r?.state); }) });
+          return r?.state==='done' ? (rc.version?.coefficients > 0 ? 'done' : 'done but no coefficients — microphone off?') : (r?.state==='error' ? `error: ${rcErrText(r.error) || r.error}` : r?.state); }) });
       if(!ok && polled && !mine && gen===RESET_GEN && isCurrent(this) && $('[data-st="rc"]', el).classList.contains('fail')){
         this.st('rc', 'sent', `started ${hms()}`, 'The speaker accepted the request but has not reported a new run within 90 s. See “Last run” above for what it holds.'); this.lastChange(`room compensation: started ${hms()}, no new run reported yet`); } });
     this.initPad($('[data-pad]', el));
@@ -313,9 +313,9 @@ class Speaker {
         log(`${this.name}: ${label} verified = ${j(actual)} (${took} s)`, 'g'); this.paint(); return true; }
     }
     if(stale()) return false;
-    this.st(key, 'fail', `mismatch: ${fmtv(actual)}`, `You set ${j(expected)}; the speaker reports ${j(actual)} after ${verifyMs.at(-1)/1000} s.`);
-    this.lastChange(`${label}: MISMATCH — set ${fmtv(expected)}, speaker reports ${fmtv(actual)}`, true);
-    log(`${this.name}: ${label} MISMATCH — set ${j(expected)}, speaker reports ${j(actual)}`, 'e'); this.paint(); return false;
+    this.st(key, 'fail', `mismatch: ${fmtv(actual)}`, `Expected ${j(expected)}; the speaker reports ${j(actual)} after ${verifyMs.at(-1)/1000} s.`);
+    this.lastChange(`${label}: MISMATCH — expected ${fmtv(expected)}, speaker reports ${fmtv(actual)}`, true);
+    log(`${this.name}: ${label} MISMATCH — expected ${j(expected)}, speaker reports ${j(actual)}`, 'e'); this.paint(); return false;
   }
   async readState(pick){ this.state = await api(this.base,'GET','state', undefined, 6000); return pick(this.state); }
   async readD(path, pick){ const v = await api(this.base,'GET',path, undefined, 6000); this.d[path] = v; return pick? pick(v) : v; }
@@ -567,7 +567,7 @@ class Speaker {
       for(const x of btd){ const wrap = document.createElement('span'); wrap.className = 'grp'; const b = document.createElement('button'); b.className = 'sm ghost' + (x.connected? ' on':''); b.textContent = (x.connected? '● ':'') + x.name; b.dataset.tip = `${x.address} · ${x.connected? 'connected' : 'paired, not connected'}`;
         b.tabIndex = -1; b.setAttribute('aria-disabled', 'true');   // it shows the device and does nothing: no Tab stop, read as unavailable. A button still, as the UI check finds the names it hides in pictures in .btlist button.ghost
         const f = document.createElement('button'); f.className = 'sm danger xs'; f.textContent = 'Forget'; f.dataset.tip = 'Remove this device from the speaker’s Bluetooth pairing list; it will have to pair again.';
-        f.onclick = () => { if(confirm(`${this.name}: forget Bluetooth device “${x.name}” (${x.address})?`)) this.apply({ key:'bt', label:`forget Bluetooth device ${x.name}`, method:'DELETE', path:`setup/bluetooth/devices/${encodeURIComponent(x.address)}`, okText:'removed', expected:false, verifyMs:[800,2000,4000], read: () => this.readD('setup/bluetooth/devices', v => (v.items||[]).some(y => y.address===x.address)) }); };
+        f.onclick = () => { if(confirm(`${this.name}: forget Bluetooth device “${x.name}” (${x.address})?`)) this.apply({ key:'bt', label:`forget Bluetooth device ${x.name}`, method:'DELETE', path:`setup/bluetooth/devices/${encodeURIComponent(x.address)}`, okText:'removed', expected:'removed', verifyMs:[800,2000,4000], read: () => this.readD('setup/bluetooth/devices', v => (v.items||[]).some(y => y.address===x.address)? 'still paired' : 'removed') }); };
         wrap.append(b, f); btBox.appendChild(wrap); } }
     // A secondary reports the type "standalone" and no speakers, since it leads none, and an association that is its type alone:
     // the pair's name and sides are kept by its primary. Its card says whose it is instead.
