@@ -27,9 +27,9 @@ function suggestPairing(){
       `<span><b>${cands.length} standalone speakers</b> online: ${cands.map(s => esc(s.name)).join(', ')}. ${cands.length===2? 'Set them up' : 'Set two of them up'} as a stereo pair?</span><button class="sm" data-b="go">Pair speakers…</button><button class="sm ghost" data-b="no" data-tip="Hides this notice. It waits in the Hidden strip of the header.">Not now</button>`);
     $('[data-b="go"]', body).onclick = () => openWizard(); $('[data-b="no"]', body).onclick = () => setWin('banner', 'closed'); return; }
   if(w.dataset.present!=='0'){ w.dataset.present = '0'; dockRender(); }
-  // While a LAN card is still being checked or loaded, the notice is withdrawn but not forgotten: when it comes back as the same kind, it
-  // is not new, so one the user hid stays hidden.
-  if(!notLoadedYet().length){ bannerKind = null; bannerHtml = null; }
+  // While a LAN card is still being checked or loaded, does not answer or has no known association, the notice is withdrawn but not
+  // forgotten: when it comes back as the same kind, it is not new, so one the user hid stays hidden.
+  if(![...speakers.values()].some(s => !s.via && !(s.online && s.loaded && s.assoc))){ bannerKind = null; bannerHtml = null; }
 }
 async function swapPair(primary){
   const a = primary.assoc; if(!a || a.type==='standalone') return;

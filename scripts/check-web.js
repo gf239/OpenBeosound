@@ -354,6 +354,12 @@ var __checkWebFiles = typeof scriptArgs !== 'undefined' ? scriptArgs : arguments
   const withdrawn = banner.dataset.present;
   spA.loaded = true; suggestPairing(); spB.loaded = true; suggestPairing();   // the loads end one at a time
   expect('Reset withdraws the pairing notice, and one the user hid stays hidden', `${withdrawn}|${banner.dataset.present}|${banner.dataset.state}`, '0|1|closed');
+  // So do a speaker's outage and a load that did not read its association. The notice keeps its kind, so one the user hid stays hidden
+  // once the speaker is loaded again.
+  const gone = [{ online: false, assoc: null }, { assoc: null }].map(lost => { const kept = spA.assoc;
+    Object.assign(spA, lost); suggestPairing(); const out = banner.dataset.present;
+    Object.assign(spA, { online: true, assoc: kept }); suggestPairing(); return `${out}|${banner.dataset.present}|${banner.dataset.state}`; });
+  expect('so do an outage and an association that was not read, and one the user hid stays hidden', gone.join(), '0|1|closed,0|1|closed');
   for (const sp of [spA, spB]) speakers.delete(sp.base);
   g.document = realDoc; g.CSS = realCSS;
 
