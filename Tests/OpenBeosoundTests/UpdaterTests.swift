@@ -85,6 +85,14 @@ import Testing
         #expect(!updater.showsReleasesLink)
     }
 
+    /// Before this run's first check, the Updates pane gives the time of the last successful check of an earlier
+    /// run, and says "Not checked yet." only when no check has succeeded.
+    @Test func givesTheLastCheckOfAnEarlierRun() {
+        let then = Date(timeIntervalSince1970: 1_800_000_000)
+        #expect(Updater.idleText(lastCheck: then) == "Last checked \(TimeText.stamp(then)).")
+        #expect(Updater.idleText(lastCheck: nil) == "Not checked yet.")
+    }
+
     /// The Updates pane links to the releases page whenever its text sends the user there.
     @Test func linksToTheReleasesPageWhenTheStatusSendsTheUserThere() {
         let failures: [Updater.Failure] = [

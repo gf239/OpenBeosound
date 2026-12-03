@@ -180,6 +180,12 @@ final class Updater: ObservableObject {
         return .available(info)
     }
 
+    /// What the Updates pane says before this run's first check. The time of the last successful check is kept
+    /// between runs, so after a relaunch the pane gives it rather than claim that no check was made.
+    nonisolated static func idleText(lastCheck: Date?) -> String {
+        lastCheck.map { "Last checked \(TimeText.stamp($0))." } ?? "Not checked yet."
+    }
+
     /// Reads the feed. Pure, so it is unit-tested.
     nonisolated static func parseFeed(_ data: Data, relativeTo feed: URL) throws -> UpdateInfo {
         guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
@@ -248,7 +254,8 @@ final class Updater: ObservableObject {
 extension Updater {
     var statusText: String {
         switch status {
-        case .idle:                return isAvailable ? "Not checked yet." : Failure.notConfigured.localizedDescription
+        case .idle:
+            return isAvailable ? Self.idleText(lastCheck: Settings.shared.lastUpdateCheck) : Failure.notConfigured.localizedDescription
         case .checking:            return "Checking for updates…"
         case .upToDate(let when):  return "Up to date. Last checked \(TimeText.stamp(when))."
         case .needsNewerMacOS(let version, let minimum, let when):
