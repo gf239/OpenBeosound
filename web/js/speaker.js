@@ -387,9 +387,16 @@ class Speaker {
     // release fails the user decides: nothing is dissolved without a yes.
     // Reset anywhere in the chain stops it right here: the dissolve is never sent after a cancelled release.
     this.unpairNote = null;   // why the last unpair stopped before anything was dissolved; the pair window shows it too
-    if(this.isSecondary()){ this.unpairNote = 'unpair from the primary’s card'; this.st('pair', 'fail', this.unpairNote, 'The pair is dissolved on its primary, which releases this speaker first.'); return false; }
-    const gen = RESET_GEN; const a = this.assoc; const serial = a?.secondary?.serialNumber;
+    const gen = RESET_GEN;
     const cancelled = why => { this.st('pair', 'fail', 'cancelled by Reset', why); this.lastChange(`unpair: cancelled by Reset — ${why}`, true); log(`${this.name}: unpair cancelled by Reset — ${why}`, 'w'); return false; };
+    // The association names the secondary to release. Without it, as after a failed check, a LAN card reads it first, and sends
+    // nothing more when that read fails or the answer has no type; otherwise the unpair goes on as with an association the card knew.
+    if(!this.via && !this.assoc){ this.st('pair', 'pending', 'reading the association…');
+      try { const x = await this.readD('speakerlink/association'); if(!x?.type) throw new Error('GET speakerlink/association answered without a type'); this.assoc = x; }
+      catch(e){ if(gen!==RESET_GEN || /cancelled by Reset/.test(e.message)) return cancelled('the association is untouched');
+        this.unpairNote = 'association not readable — nothing changed'; this.st('pair', 'fail', this.unpairNote, e.message); this.lastChange(`unpair: ${this.unpairNote}`, true); log(`${this.name}: unpair stopped — the association could not be read (${e.message}), nothing changed`, 'w'); return false; } }
+    if(this.isSecondary()){ this.unpairNote = 'unpair from the primary’s card'; this.st('pair', 'fail', this.unpairNote, 'The pair is dissolved on its primary, which releases this speaker first.'); return false; }
+    const a = this.assoc; const serial = a?.secondary?.serialNumber;
     if(serial && !/^[A-Za-z0-9_-]{1,64}$/.test(String(serial))){ this.unpairNote = 'the association names an invalid serial'; this.st('pair', 'fail', this.unpairNote, 'Nothing was sent. A serial number is 1 to 64 letters, digits, hyphens or underscores.'); return false; }   // the serial goes into the request path
     if(serial){ this.st('pair','pending','releasing secondary…'); let released = false;
       try { await api(`${this.ip}/proxy/${serial}`, 'PUT', 'speakerlink/role', { role:'none', channel:'all' }, 12000); released = true; log(`${this.name}: secondary ${serial} released`, 'g'); }

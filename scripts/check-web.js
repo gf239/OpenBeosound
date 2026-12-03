@@ -322,6 +322,23 @@ var __checkWebFiles = typeof scriptArgs !== 'undefined' ? scriptArgs : arguments
   hold = () => true; prim.unpair(); resetAll(); hold = () => false; drainMicrotasks();
   expect('an unpair whose release Reset cancelled says what may have happened', unpaired,
     'unpair: cancelled by Reset — the secondary may have taken the release; the association is untouched — run Unpair again');
+  // speaker.js: an unpair on a LAN card that does not know its association, as after a failed check, reads it first, then releases
+  // the secondary it names before anything else is sent. No timer fires here, so the unpair stops in its wait after the release.
+  const asked = [], relay = g.fetch; let refuse = false;
+  g.fetch = (url, o) => { asked.push(`${o.method} ${url.slice(3).replace('/api/v1/', ' ')}`);
+    return refuse && url.endsWith('/association') ? Promise.resolve({ ok: false, status: 500, text: () => Promise.resolve('refused') }) : relay(url, o); };
+  prim.assoc = null; prim.unpair(); drainMicrotasks();
+  expect('an unpair that does not know the association reads it, then releases the secondary', asked.join(' | '), `GET ${hub} speakerlink/association | PUT ${sat} speakerlink/role`);
+  // One whose read is refused or answered without a type sends nothing more and says why, as does one whose read Reset cancelled.
+  // Each starts with no last change recorded, and the checks that Reset starts are left out of what was sent.
+  const unread = reset => { asked.length = 0; unpaired = ''; prim.assoc = null; hold = () => reset; prim.unpair(); if (reset) resetAll(); hold = () => false; drainMicrotasks();
+    return `${asked.filter(r => !r.endsWith(' state')).join(' | ')} → ${unpaired}`; };
+  const notRead = `GET ${hub} speakerlink/association → unpair: association not readable — nothing changed`;
+  refuse = true; expect('one whose read of the association is refused sends nothing more and says why', unread(false), notRead); refuse = false;
+  replies['speakerlink/association'] = {}; expect('as does one whose read is answered without a type', unread(false), notRead); replies['speakerlink/association'] = swapped;
+  expect('and gives the stereo pair window the same reason', prim.unpairNote, 'association not readable — nothing changed');
+  expect('one whose read Reset cancelled sends nothing more and says so', unread(true), `GET ${hub} speakerlink/association → unpair: cancelled by Reset — the association is untouched`);
+  g.fetch = relay; prim.assoc = assoc;
   // pair.js: after Forget on the secondary's card, the window gives the reason for the link's DOWN: the secondary is missing.
   held.findLast(r => r.base === hub && r.path === 'state').reply(); drainMicrotasks();   // the primary answers the check of the last Reset
   const realDoc = g.document, reason = {};
