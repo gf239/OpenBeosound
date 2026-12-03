@@ -320,7 +320,7 @@ function buildPairPanel(prim, sec, keepBadge){
     pst('test','pending',`sending ${label}…`); const t0 = Date.now() - 1000;
     try { await Promise.all(targets.map(s => api(s.base,'POST','overlay/play',{ uri:{ location:`${INFO.media_base}/${file}` }, volumeAbsolute: testVol() }, 30000))); if(gen!==RESET_GEN) return;
       pst('test','pending',`${label} accepted — waiting for the fetch…`); pairEvent(`speaker test: ${label} → ${targets.map(s => s.name).join(' + ')}`);
-      const ok = await fetched(t0, file, targets.length); if(gen!==RESET_GEN) return;   // the media log is read outside INFLIGHT, so Reset cancelled nothing here: the badge stays as Reset or a test started since left it
+      const ok = await fetched(t0, file, targets.length); if(gen!==RESET_GEN) return;   // the media log is read outside INFLIGHT, so Reset cancelled nothing here, and this test leaves the badge as it is
       pst('test', ok? 'ok' : 'fail', ok? (targets.length > 1? `${label}: fetched ${targets.length} times ${hms()} — listen, it must come from both speakers` : `${label}: fetched by ${targets[0].name} ${hms()} — listen`) : `${label}: accepted, but ${targets.length > 1? `the clip was fetched fewer than ${targets.length} times` : 'the speaker did not fetch the clip'} within 10 s (is the test-sound listener ${INFO.media_base} reachable?)`); }
     catch(e){ if(gen===RESET_GEN || /cancelled by Reset$/.test(e.message)) pst('test','fail', failText(gen, e.message)); } };   // after a Reset, only a request it cancelled is named
   const has = f => (INFO.media_files||[]).includes(f);
