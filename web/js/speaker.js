@@ -448,7 +448,7 @@ class Speaker {
     this.refetching = true; try {
     const gen = RESET_GEN, G = p => api(this.base,'GET',p, undefined, 8000).catch(()=>undefined);
     const keys = ['state','sound/features','sound/listening-modes','sound/listening-modes/active','beolink/peers','beolink/listeners','speakerlink/status','speakerlink/secondaries','speakerlink/association','beolink/settings','beolink/latency','softwareupdate','proximity/settings','powerlink/settings','powerlink/status','sound/volume/settings','playback/queue/settings','state/microphones','setup/bluetooth/devices'];
-    const vals = await Promise.all(keys.map(G)); if(gen!==RESET_GEN || !isCurrent(this)) return;   // cancelled by Reset: nothing is written back, as in load(); Reset marked the card not loaded, so it is loaded again once the speaker answers a check
+    const vals = await Promise.all(keys.map(G)); if(gen!==RESET_GEN){ this.refetchAgain = false; return; } if(!isCurrent(this)) return;   // cancelled by Reset: nothing is written back, as in load(), and a follow-up asked for meanwhile is dropped; Reset marked the card not loaded, so it is loaded again once the speaker answers a check
     keys.forEach((k,i) => { if(vals[i]!==undefined) this.d[k] = vals[i]; });
     if(this.d.state) this.state = this.d.state; this.modes = this.d['sound/listening-modes'] || this.modes; this.active = this.d['sound/listening-modes/active']?.id ?? this.active; this.assoc = this.d['speakerlink/association'] || this.assoc; this.paint(); this.discoverSecondaries(); suggestPairing();
     } finally { this.refetching = false; if(this.refetchAgain){ this.refetchAgain = false; this.refetch(); } }

@@ -289,11 +289,12 @@ var __checkWebFiles = typeof scriptArgs !== 'undefined' ? scriptArgs : arguments
   sec.online = null; pairUnreachable(prim, { querySelectorAll: sel => [el(sel)], querySelector: () => null });
   expect('the window gives each speaker the word of its card', ['p.status', 's.status', 'bar.sum'].map(f => shown[`[data-f="${f}"]`]).join('|'),
     'OFFLINE|CHECKING|L CHECKING · R OFFLINE · vol – · –');
-  // speaker.js: a refetch that Reset cancelled writes nothing back and repaints nothing, so its card stays as Reset drew it.
+  // speaker.js: a refetch that Reset cancelled writes nothing back, repaints nothing and drops the follow-up asked for meanwhile, so its
+  // card stays as Reset drew it.
   let repainted = false;
   prim.online = true; prim.d.state = { powerState: { value: 'on' } }; prim.state = {}; prim.paint = () => { repainted = true; };
-  hold = () => true; prim.refetch(); resetAll(); hold = () => false; drainMicrotasks();
-  expect('a refetch that Reset cancelled repaints nothing', `${repainted}|${JSON.stringify(prim.state)}`, 'false|{}');
+  hold = () => true; prim.refetch(); prim.refetch(); resetAll(); hold = () => false; drainMicrotasks();   // the second call asks for a follow-up
+  expect('a refetch that Reset cancelled repaints nothing, nor does a follow-up asked for meanwhile', `${repainted}|${JSON.stringify(prim.state)}`, 'false|{}');
   // pair.js and speaker.js: a write that Reset cancelled says so, and an unpair says what the secondary may have done meanwhile.
   const badges = [];
   hold = () => true; syncModes(prim, sec, (k, cls, text) => badges.push(`${k} ${cls}: ${text}`)); resetAll(); hold = () => false; drainMicrotasks();
