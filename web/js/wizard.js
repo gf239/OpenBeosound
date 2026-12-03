@@ -129,7 +129,7 @@ function renderWizStep(){
         <button class="ghost" id="wback">← Back</button></div>`;
     const play = async () => { const s = $('#wsay'); s.className = 'st pending'; s.dataset.since = Date.now(); s.dataset.base = 'sending test sound…'; s.textContent = 'sending test sound…';
       try { await say(sp, letter); s.className = 'st ok'; s.textContent = `${wizClip(letter).what} sent at ${hms()} — listen`; }
-      catch(e){ s.className = 'st fail'; s.textContent = 'test sound failed: '+e.message; } };
+      catch(e){ s.className = 'st fail'; s.textContent = /cancelled by Reset$/.test(e.message)? 'test sound cancelled by Reset' : 'test sound failed: '+e.message; } };
     play(); $('#wagain').onclick = play; $('#wback').onclick = () => { wiz.step--; renderWiz(); };
     $$('[data-side]', body).forEach(b => b.onclick = () => { const side = b.dataset.side;
       if(wiz.step===2){ wiz.sideA = side; wiz.step = 3; } else { if(side===wiz.sideA){ const other = side==='left'? 'right' : 'left'; if(!confirm(`Both marked as ${side}. Is A the one on the ${other}?`)) return; wiz.sideA = other; } wiz.step = 4; } renderWiz(); });
@@ -158,10 +158,10 @@ async function runPairing(left, right){
   // alive(): not cancelled (Cancel button, wizard × / Esc, Reset) and the progress list is still the one on screen (wizard not closed and reopened meanwhile)
   const alive = () => !wiz.abort && gen===RESET_GEN && document.contains(prog);
   const set = (d, t, cls) => { if(cls!=='run' || d.className!=='run') announce(t); d.className = cls; d.textContent = `${hms()}  ${t}`; };   // read out as in unpairThenContinue
-  const line = (t, cls='') => { const d = document.createElement('div'); prog.appendChild(d); set(d, t, cls); log(`pairing: ${t}`, cls==='bad'?'e':cls==='ok'?'g':''); return d; };
+  const line = (t, cls='', lvl=cls==='bad'?'e':cls==='ok'?'g':'') => { const d = document.createElement('div'); prog.appendChild(d); set(d, t, cls); log(`pairing: ${t}`, lvl); return d; };
   let ghosts = [];   // Back and the plan's own Cancel: hidden while running, so there is one Cancel and no Back into a half-done pairing
   const bail = () => { const g = $('#wgo'); if(g) g.disabled = false; $('#wcancel')?.remove(); ghosts.forEach(b => b.hidden = false); return false; };
-  const stop = () => { if(document.contains(prog)){ $$('.run', prog).forEach(d => { d.className = 'bad'; }); line('Cancelled. Nothing more is sent.', 'bad'); } return bail(); };   // the line that was running stops spinning
+  const stop = () => { if(document.contains(prog)){ $$('.run', prog).forEach(d => { d.className = 'bad'; }); line('Cancelled. Nothing more is sent.', 'bad', 'w'); } return bail(); };   // the line that was running stops spinning; the log has a warning, not an error: the user stopped the pairing
   try {
   prog.innerHTML = '';   // a retry starts with a clean list
   const go = $('#wgo'); if(go) go.disabled = true;

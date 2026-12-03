@@ -120,7 +120,7 @@ function sweepHosts(cidr){
   const addr = o.reduce((v, x) => v * 256 + x, 0), first = addr - addr % size;
   return Array.from({ length: size > 2? size - 2 : size }, (_, i) => first + i + (size > 2? 1 : 0));
 }
-$('#scan').onclick = async () => {
+async function scanNetwork(){
   const btn = $('#scan'), st = $('#scanstat'), box = $('#scanres'), win = $('#w-scan'), prog = $('#scanprog'), grid = $('#scangrid'); btn.disabled = true; $('#scanagain').disabled = true; st.textContent = 'scanning…'; const t0 = Date.now();
   const F = (f, v) => setF(win, f, v), bar = win.querySelector('[data-f="scan.bar"]'), cells = new Map(), chips = new Map();
   const paint = (ip, cls, text) => { const c = cells.get(ip); if(c){ c.className = cls; if(text!==undefined && c._row){ const f = c._row._f, sp = document.createElement('span'); sp.innerHTML = `<b class="${cls}">■</b> ${esc(ip)}${text? ' '+esc(text) : ''}`; sp.style.marginRight = '10px'; f.appendChild(sp); f.title = f.textContent; } } };
@@ -161,7 +161,8 @@ $('#scan').onclick = async () => {
     st.textContent = `${cidr}: ${nFound} device${nFound===1?'':'s'} in ${secs} s · ${hms()}`; announce('Scan ' + st.textContent); log(`scan ${cidr}: ${nFound} device${nFound===1?'':'s'}, ${doneEv.open} host${doneEv.open===1?'':'s'} on port 80, ${secs} s`, 'g');
     lastScanAt = hms(); F('scan.sum', `${cidr} · ${nFound} device${nFound===1?'':'s'} · ${doneEv.open} on port 80 · ${secs} s · ${hms()}`);
     if(!nFound && !nOther) box.innerHTML = '<span class="sub" style="margin:0">No Bang &amp; Olufsen speakers found on this subnet.</span>';
-  } catch(e){ const msg = (e==='reset' || e?.name==='AbortError')? 'cancelled by Reset' : (e?.message || String(e)); st.textContent = 'scan failed: ' + msg; announce(st.textContent); log('scan failed: ' + msg, 'e'); bar.parentElement.classList.remove('busy');
-    lastScanAt = hms(); F('scan.sum', 'scan failed: ' + msg); F('scan.phase', 'Scan failed'); F('scan.detail', msg); }
+  } catch(e){ const rst = e==='reset' || e?.name==='AbortError', msg = e?.message || String(e), what = rst? 'scan cancelled by Reset' : 'scan failed: ' + msg; st.textContent = what; announce(st.textContent); log(what, rst? 'w' : 'e'); bar.parentElement.classList.remove('busy');
+    lastScanAt = hms(); F('scan.sum', what); F('scan.phase', rst? 'Scan cancelled by Reset' : 'Scan failed'); F('scan.detail', rst? '' : msg); }
   finally { INFLIGHT.delete(ctl); btn.disabled = false; $('#scanagain').disabled = false; updateSetupSum(); }
-};
+}
+$('#scan').onclick = scanNetwork;

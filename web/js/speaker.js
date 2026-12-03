@@ -334,7 +334,7 @@ class Speaker {
   out(which, v){ $(`[data-out="${which}"]`, this.el).textContent = typeof v==='string'? v : JSON.stringify(v, null, 1); }
   async call(method, path, body, timeoutMs){
     try { const r = await api(this.base, method, path, body, timeoutMs); log(`${this.name}: ${method} ${path}${body!==undefined?' '+j(body):''} ✓`); return r; }
-    catch(e){ log(`${this.name}: ${e.message}`, 'e'); throw e; }
+    catch(e){ log(`${this.name}: ${e.message}`, /cancelled by Reset$/.test(e.message)? 'w' : 'e'); throw e; }   // a request that Reset cancelled is a warning, not an error: Reset is the user's own action
   }
   async set(k, v, propagate){
     const map = { volume:['sound/volume/level',{level:v}, st => st.volume?.level?.level], bass:['sound/settings/adjustments/bass',{value:v}, st => st.soundSettings?.adjustments?.bass],

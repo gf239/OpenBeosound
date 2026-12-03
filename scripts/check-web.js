@@ -417,6 +417,35 @@ var __checkWebFiles = typeof scriptArgs !== 'undefined' ? scriptArgs : arguments
   expect('a refetch whose reads fail keeps the card\'s state, modes, active mode and association', `${quiet.state?.powerState?.value}|${quiet.modes[0]?.id}|${quiet.active}|${quiet.assoc}`, 'standby|2|2|null');
   for (const sp of [late, quiet]) speakers.delete(sp.base);
   delete replies.state;
+  // speaker.js, wizard.js and cards.js: Reset is the user's own action. The log has a warning, not an error, for a request of a card's
+  // call(), a pairing and a network scan that it cancelled; the test sound of the wizard and the scan say that Reset cancelled them. A
+  // stand-in log() keeps each line; a request times out when its controller is aborted with 'timeout', as api()'s own timer does.
+  const realLog = g.log, logged = [], asker = solo('192.168.1.90'), playAgain = {}, scanWin = { dataset: {}, querySelector: () => inert(), querySelectorAll: sel => [el(sel)] };
+  g.log = (msg, cls = '') => { logged.push(`${cls || '-'} ${msg}`); };
+  g.document = new Proxy({ querySelector: sel => sel === '#wagain' ? playAgain : sel === '#w-scan' ? scanWin : sel === '#cidr' ? { value: '' } : sel === '#wsay' || sel === '#scanstat' ? el(sel) : inert() },
+    { get: (o, k) => k in o ? o[k] : inert() });
+  hold = () => true; asker.call('PUT', 'sound/volume/level', { level: 10 }).catch(() => {}); resetAll(); drainMicrotasks();
+  asker.call('GET', 'state').catch(() => {}); for (const c of INFLIGHT) c.abort('timeout'); drainMicrotasks();
+  expect('a request that Reset cancelled is a warning in the log, one that timed out an error', logged.filter(l => l.includes(asker.base)).join(' | ').replace(/\d+ s$/, 'N s'),
+    'w 192.168.1.90: PUT sound/volume/level cancelled by Reset | e 192.168.1.90: GET state timed out after N s');
+  runPairing(solo('192.168.1.91'), solo('192.168.1.92')); resetAll(); drainMicrotasks();
+  expect('so is the line of a pairing that Reset stopped', logged.filter(l => l.includes('pairing:')).join(' | '), '- pairing: Checking both speakers… | w pairing: Cancelled. Nothing more is sent.');
+  // wizard.js: the test sound of the second step, then the same sent again with Play again, which times out.
+  const infoWas = INFO; INFO = { media_base: 'http://192.168.1.2:8790/static' };
+  wiz.step = 2; wiz.a = solo('192.168.1.93'); renderWizStep(); resetAll(); drainMicrotasks(); const cancelledSay = shown['#wsay'];
+  playAgain.onclick(); for (const c of INFLIGHT) c.abort('timeout'); drainMicrotasks(); INFO = infoWas;
+  expect('a test sound that Reset cancelled says so, one that timed out that it failed', `${cancelledSay} | ${shown['#wsay']}`.replace(/\d+ s$/, 'N s'),
+    'test sound cancelled by Reset | test sound failed: POST overlay/play timed out after N s');
+  // cards.js: a network scan that Reset cancels before the app answers, with the detail of a scan in progress shown, then one that the
+  // app answers with an error.
+  const apiFetch = g.fetch, scanText = () => ['#scanstat', '[data-f="scan.sum"]', '[data-f="scan.phase"]', '[data-f="scan.detail"]'].map(f => shown[f] || '–').join(' | ');
+  g.fetch = (url, o) => url.startsWith('/scan/stream') ? new Promise((_, fail) => { o.signal.onabort = () => fail(o.signal.reason); }) : apiFetch(url, o);
+  scanNetwork(); setF(scanWin, 'scan.detail', 'asking 192.168.1.20 who it is'); resetAll(); drainMicrotasks(); const scanSaid = [scanText()];
+  g.fetch = () => Promise.resolve({ ok: false, status: 503 }); scanNetwork(); drainMicrotasks(); scanSaid.push(scanText());
+  g.fetch = apiFetch; g.document = realDoc; g.log = realLog; hold = () => false;
+  expect('a scan that Reset cancelled says so and drops its detail, one that failed says why', scanSaid.join(' / '),
+    'scan cancelled by Reset | scan cancelled by Reset | Scan cancelled by Reset | – / scan failed: HTTP 503 | scan failed: HTTP 503 | Scan failed | HTTP 503');
+  expect('and the log has a warning for the one, an error for the other', logged.filter(l => l.includes('scan')).join(' | '), 'w scan cancelled by Reset | e scan failed: HTTP 503');
 
   if (wrong.length) { for (const line of wrong) print('check-web: ' + line); throw new Error(wrong.length + ' of ' + checks + ' checks failed'); }
   print('web/js: ' + checks + ' checks passed');
