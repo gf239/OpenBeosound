@@ -104,7 +104,7 @@ function renderWizStep(){
     if(cands.length < 2){
       const prim = [...speakers.values()].find(s => s.online && s.loaded && s.assoc && s.assoc.type!=='standalone' && !s.isSecondary());   // a pair is unpaired on its primary
       if(prim){ renderUnpairOffer(body, prim); return; }
-      const pending = [...speakers.values()].filter(s => !s.via && s.online!==false && !s.loaded).length;   // being checked or loaded, as after Reset or for a new card: whether they can be paired is not known yet
+      const pending = notLoadedYet().length;
       body.innerHTML = `<p>Pairing needs two speakers that are switched on and not paired. Found: ${cands.length}.${pending? ` Still being checked or loaded: ${pending}. Open Pair speakers… again in a few seconds.` : ''}</p><div class="row"><button class="ghost" data-wiz-close>Close</button></div>`; return; }
     const opts = sel => cands.map(s => `<option value="${esc(s.base)}"${sel===s?' selected':''}>${esc(s.name)} · ${esc(s.ip)}</option>`).join('');
     body.innerHTML = `<p>Pick the two speakers. Then the wizard plays a voice test on each so you can say which one stands on the <b>left</b>.</p>

@@ -90,7 +90,7 @@ function resetAll(){
   const n = INFLIGHT.size; for(const c of [...INFLIGHT]) c.abort('reset'); INFLIGHT.clear();
   const clearBadges = root => $$('.st', root).forEach(b => { b.className = 'st'; b.textContent = ''; delete b.dataset.tip; delete b.dataset.since; });
   for(const sp of speakers.values()){ clearBadges(sp.el); sp.clean('[data-dirty]'); sp.lastChange(`reset ${hms()} — ${n} request${n===1?'':'s'} cancelled`); sp.dropWs(); sp.online = null; sp.loaded = false; sp.paintHealth(); sp.check(); }
-  clearBadges($('#w-pair')); $$('#w-pair [data-dirty]').forEach(i => i.removeAttribute('data-dirty')); scheduleAlign();
+  clearBadges($('#w-pair')); $$('#w-pair [data-dirty]').forEach(i => i.removeAttribute('data-dirty')); scheduleAlign(); suggestPairing();   // no speaker is loaded now: the pairing notice is withdrawn
   wiz.abort = true; log(`RESET: cancelled ${n} request${n===1?'':'s'} in flight, reloading all speakers`, 'w');
 }
 

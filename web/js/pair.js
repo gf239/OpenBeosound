@@ -4,6 +4,8 @@
 // ---------- pairing notice: a window like every other region (title bar with minimise and close); present only while it has something to say ----------
 let bannerKind = null, bannerHtml = null;
 function standaloneOnline(){ return [...speakers.values()].filter(s => s.online && s.loaded && !s.via && s.assoc && s.assoc.type==='standalone'); }
+// LAN cards still being checked or loaded, as after Reset or for a new card: whether they can be paired is not known yet.
+function notLoadedYet(){ return [...speakers.values()].filter(s => !s.via && s.online!==false && !s.loaded); }
 function suggestPairing(){
   const w = $('#banner'), body = $('#bannerbody'); const paired = [...speakers.values()].find(s => s.online && s.assoc && s.assoc.type!=='standalone' && !s.isSecondary());
   const show = (kind, title, meta, sum, html) => {
@@ -24,7 +26,10 @@ function suggestPairing(){
     show('suggest', 'Pairing suggestion', `${cands.length} standalone online`, `${cands.length} standalone speakers online: ${cands.map(s => s.name).join(', ')} — set up a stereo pair?`,
       `<span><b>${cands.length} standalone speakers</b> online: ${cands.map(s => esc(s.name)).join(', ')}. ${cands.length===2? 'Set them up' : 'Set two of them up'} as a stereo pair?</span><button class="sm" data-b="go">Pair speakers…</button><button class="sm ghost" data-b="no" data-tip="Hides this notice. It waits in the Hidden strip of the header.">Not now</button>`);
     $('[data-b="go"]', body).onclick = () => openWizard(); $('[data-b="no"]', body).onclick = () => setWin('banner', 'closed'); return; }
-  if(w.dataset.present!=='0'){ w.dataset.present = '0'; dockRender(); } bannerKind = null; bannerHtml = null;
+  if(w.dataset.present!=='0'){ w.dataset.present = '0'; dockRender(); }
+  // While a LAN card is still being checked or loaded, the notice is withdrawn but not forgotten: when it comes back as the same kind, it
+  // is not new, so one the user hid stays hidden.
+  if(!notLoadedYet().length){ bannerKind = null; bannerHtml = null; }
 }
 async function swapPair(primary){
   const a = primary.assoc; if(!a || a.type==='standalone') return;

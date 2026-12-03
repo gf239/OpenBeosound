@@ -340,7 +340,21 @@ var __checkWebFiles = typeof scriptArgs !== 'undefined' ? scriptArgs : arguments
   checking.online = loading.online = false;
   expect('and none once they do not answer', step1(), needs);
   for (const sp of [ready, checking, loading, silent]) speakers.delete(sp.base);
-  g.document = realDoc;
+  // pair.js and core.js: Reset withdraws the pairing notice until the speakers are loaded again. The notice keeps its kind meanwhile, so
+  // one the user hid stays hidden when it comes back.
+  const realCSS = g.CSS, banner = { dataset: { state: 'open' }, classList: { toggle() {} }, querySelector: () => inert(), querySelectorAll: () => [] };
+  g.CSS = { escape: String };
+  const bannerDoc = { querySelector: sel => sel === '#banner' || sel === '.win[data-win="banner"]' ? banner : inert(), querySelectorAll: () => [] };
+  g.document = new Proxy(bannerDoc, { get: (o, k) => k in o ? o[k] : inert() });   // Reset also writes to the log
+  const spA = solo('192.168.1.80'), spB = solo('192.168.1.81');
+  for (const sp of [spA, spB]) speakers.set(sp.base, sp);
+  suggestPairing(); banner.dataset.state = 'closed';   // Not now
+  resetAll(); drainMicrotasks();
+  const withdrawn = banner.dataset.present;
+  spA.loaded = true; suggestPairing(); spB.loaded = true; suggestPairing();   // the loads end one at a time
+  expect('Reset withdraws the pairing notice, and one the user hid stays hidden', `${withdrawn}|${banner.dataset.present}|${banner.dataset.state}`, '0|1|closed');
+  for (const sp of [spA, spB]) speakers.delete(sp.base);
+  g.document = realDoc; g.CSS = realCSS;
 
   if (wrong.length) { for (const line of wrong) print('check-web: ' + line); throw new Error(wrong.length + ' of ' + checks + ' checks failed'); }
   print('web/js: ' + checks + ' checks passed');
