@@ -34,8 +34,8 @@ enum LocalNetwork {
         if recovered { AppLog.shared.add("local network access is working", .good) }
     }
 
-    /// True only when every attempt so far failed the blocked way and nothing has ever succeeded.
-    /// Asked once, a few seconds after launch, so a single startup failure is not enough to warn about.
+    /// True only when an attempt failed the blocked way and nothing has ever succeeded.
+    /// Asked once, a few seconds after launch, so that a success after an early failure still prevents the warning.
     static func shouldAnnounce() -> Bool {
         lock.withLock {
             guard blocked, !everWorked, !announced else { return false }

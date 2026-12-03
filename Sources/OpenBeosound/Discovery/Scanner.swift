@@ -64,8 +64,10 @@ enum Scanner {
 
     // — the Mac's own network ————————————————————————————————————————
 
-    /// The address and netmask of the first real interface: Wi-Fi or Ethernet, never a VPN tunnel,
-    /// never AWDL, never loopback — a scan of a tunnel's subnet finds nothing and wastes seconds.
+    /// The IPv4 address and netmask to scan from: of the interfaces left after the skips below, the one the
+    /// default route uses, else en0, else another en*, else the first. Skipped: an interface not flagged up and
+    /// running, a self-assigned 169.254 address, utun and ipsec tunnels (a scan of a tunnel's subnet finds
+    /// nothing and wastes seconds), AWDL, llw, bridges and loopback.
     private static func primaryInterface() -> (ip: String, mask: String)? {
         var head: UnsafeMutablePointer<ifaddrs>?
         guard getifaddrs(&head) == 0, let first = head else { return nil }
