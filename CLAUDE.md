@@ -4,7 +4,7 @@ Read [docs/architecture.md](docs/architecture.md) first; [CONTRIBUTING.md](CONTR
 apply to every change.
 
 - Build and test with `scripts/build-app.sh --debug` and `scripts/test.sh`. Both work with the Command Line
-  Tools alone; `scripts/sdk.sh` picks an SDK whose SwiftUI macros those tools can expand.
+  Tools alone; `scripts/sdk.sh` picks an SDK in which those tools can compile SwiftUI's `@State`.
 - No third-party dependencies, in Swift or in `web/`.
 - Never send requests to a real speaker to "see what happens": [docs/mozart-api.md](docs/mozart-api.md#cautions)
   lists requests that reset settings or make a speaker unreachable.
