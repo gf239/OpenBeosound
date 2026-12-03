@@ -30,10 +30,13 @@ enum UpdateStatus: Equatable {
     case idle
     case checking
     case upToDate(Date)
+    /// A newer build is out, but it needs a newer macOS than this Mac runs. Not a failed check.
+    case needsNewerMacOS(version: String, minimum: String, checked: Date)
     case available(UpdateInfo)
     case downloading
     case installing
-    case failed(String)
+    /// `releasesPage`: the message sends the user to the project's releases page.
+    case failed(String, releasesPage: Bool)
     case readyToRelaunch
 }
 
@@ -69,12 +72,19 @@ final class Updater: ObservableObject {
 
     @Published private(set) var status: UpdateStatus = .idle
 
-    let config = UpdateConfig.current
+    let config: UpdateConfig?
     var isAvailable: Bool { config != nil }
+
+    /// The app has one updater, `shared`; a test gives its own the configuration and the status it needs.
+    init(config: UpdateConfig? = UpdateConfig.current, status: UpdateStatus = .idle) {
+        self.config = config
+        self.status = status
+    }
 
     enum Failure: LocalizedError, Equatable {
         case notConfigured, badFeed(String), downloadFailed(Int), badSignature, systemTooOld(String)
         case badBundle(String), notABundle, translocated, notWritable(String), toolFailed(String, Int32)
+        case bundleGone(String), bundleNotWritable(String)
         var errorDescription: String? {
             switch self {
             case .notConfigured:        return "Updates are turned off in this build. Download new versions from the project's releases page."
@@ -85,10 +95,25 @@ final class Updater: ObservableObject {
             case .badBundle(let m):     return "The downloaded app was rejected: \(m)."
             case .notABundle:           return "OpenBeosound is not running from an app bundle, so it cannot update itself."
             case .translocated:         return "Move OpenBeosound to your Applications folder and open it from there, then try again."
+            case .bundleGone(let p):    return "OpenBeosound is no longer at \(p). Quit it and open it from where it is now, then try again. If it is in the Trash, take it out first."
             case .notWritable(let p):   return "OpenBeosound cannot replace itself in \(p). Move it to a folder you can write to, such as the Applications folder in your home folder, then try again."
+            case .bundleNotWritable(let p): return "OpenBeosound cannot replace itself: you cannot write to \(p). Download the new version from the project's releases page and replace the app with it."
             case .toolFailed(let t, let code): return "The update was not installed: \(t) failed with status \(code). The app is unchanged."
             }
         }
+
+        /// True when the message sends the user to the project's releases page.
+        var sendsToReleasesPage: Bool {
+            switch self {
+            case .notConfigured, .bundleNotWritable: return true
+            default: return false
+            }
+        }
+    }
+
+    /// The status after `error`: its message, and whether that sends the user to the releases page.
+    nonisolated static func failed(_ error: Error) -> UpdateStatus {
+        .failed(error.localizedDescription, releasesPage: (error as? Failure)?.sendsToReleasesPage ?? false)
     }
 
     // — checking ————————————————————————————————————————————————
@@ -115,7 +140,7 @@ final class Updater: ObservableObject {
     func check(manual: Bool) async {
         guard !busy else { return }
         guard let config else {
-            if manual { status = .failed(Failure.notConfigured.localizedDescription) }
+            if manual { status = Self.failed(Failure.notConfigured) }
             return
         }
         status = .checking
@@ -133,16 +158,26 @@ final class Updater: ObservableObject {
             }
             let info = try Self.parseFeed(data, relativeTo: config.feed)
             Settings.shared.lastUpdateCheck = Date()
-            if info.build > (Int(Version.build) ?? 0), UpdateInstaller.systemSatisfies(info.minimumSystemVersion) {
-                status = .available(info)
+            status = Self.outcome(of: info, currentBuild: Int(Version.build) ?? 0, at: Date())
+            if case .available = status {
                 AppLog.shared.add("update available: \(info.version) build \(info.build)", .good)
-            } else {
-                status = .upToDate(Date())
+            } else if case .needsNewerMacOS(_, let minimum, _) = status {
+                AppLog.shared.add("update \(info.version) build \(info.build) not offered: it needs macOS \(minimum) or later")
             }
         } catch {
-            status = .failed(error.localizedDescription)
+            status = Self.failed(error)
             AppLog.shared.add("update check failed: \(error.localizedDescription)", .warn)
         }
+    }
+
+    /// What a check that read `info` shows. When the newer build needs a newer macOS, it says so rather than
+    /// "Up to date". It reads nothing but its arguments and the running macOS version, so it is unit-tested.
+    nonisolated static func outcome(of info: UpdateInfo, currentBuild: Int, at date: Date) -> UpdateStatus {
+        guard info.build > currentBuild else { return .upToDate(date) }
+        if let minimum = info.minimumSystemVersion, !UpdateInstaller.systemSatisfies(minimum) {
+            return .needsNewerMacOS(version: info.version, minimum: minimum, checked: date)
+        }
+        return .available(info)
     }
 
     /// Reads the feed. Pure, so it is unit-tested.
@@ -174,6 +209,7 @@ final class Updater: ObservableObject {
         var scratch: URL?
         do {
             let installed = try UpdateInstaller.installedBundle()
+            try UpdateInstaller.checkWritable(installed)
             // Staged on the same volume as the app, so the final swap is a rename.
             let dir = try FileManager.default.url(for: .itemReplacementDirectory, in: .userDomainMask,
                                                   appropriateFor: installed, create: true)
@@ -189,7 +225,7 @@ final class Updater: ObservableObject {
             relaunch(installed)
         } catch {
             if let scratch { try? FileManager.default.removeItem(at: scratch) }
-            status = .failed(error.localizedDescription)
+            status = Self.failed(error)
             AppLog.shared.add("update failed: \(error.localizedDescription)", .error)
         }
     }
@@ -207,19 +243,22 @@ final class Updater: ObservableObject {
     }
 }
 
-// The Updates pane shows one sentence, whether something can be installed, and whether work is in progress.
+// The Updates pane shows one sentence, the releases link when that sentence sends the user there, whether
+// something can be installed and whether work is in progress.
 extension Updater {
     var statusText: String {
         switch status {
         case .idle:                return isAvailable ? "Not checked yet." : Failure.notConfigured.localizedDescription
         case .checking:            return "Checking for updates…"
         case .upToDate(let when):  return "Up to date. Last checked \(TimeText.stamp(when))."
+        case .needsNewerMacOS(let version, let minimum, let when):
+            return "OpenBeosound \(version) needs macOS \(minimum) or later. Last checked \(TimeText.stamp(when))."
         case .available(let info):
             let notes = info.notes.isEmpty ? "" : "\n\n\(info.notes)"
             return "Version \(info.version) is available.\(notes)"
         case .downloading:         return "Downloading…"
         case .installing:          return "Verifying and installing…"
-        case .failed(let message): return message
+        case .failed(let message, _): return message
         case .readyToRelaunch:     return "Installed. Restarting…"
         }
     }
@@ -227,6 +266,13 @@ extension Updater {
     var isFailed: Bool {
         if case .failed = status { return true }
         return false
+    }
+
+    /// True when the status text sends the user to the project's releases page: updates are off in this build,
+    /// or a failure's message says to download from there.
+    var showsReleasesLink: Bool {
+        if case .failed(_, releasesPage: true) = status { return true }
+        return !isAvailable
     }
 
     var busy: Bool {

@@ -548,7 +548,7 @@ struct SettingsView: View {
                         .font(Theme.body(12))
                         .foregroundStyle(updater.isFailed ? Theme.err : Theme.ink)
                         .fixedSize(horizontal: false, vertical: true)
-                    if !updater.isAvailable {
+                    if updater.showsReleasesLink {
                         Link("Latest release: github.com/gf239/OpenBeosound/releases/latest",
                              destination: URL(string: "https://github.com/gf239/OpenBeosound/releases/latest")!)
                             .font(Theme.body(11)).foregroundStyle(Theme.terraText)

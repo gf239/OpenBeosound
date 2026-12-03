@@ -34,14 +34,19 @@ final class Uninstaller: ObservableObject {
     var totalBytes: Int64 { items.reduce(0) { $0 + $1.bytes } }
     var foundCount: Int { items.filter(\.exists).count }
 
-    /// True when the bundle's folder cannot be written to, so the helper could not remove the app.
-    var bundleBlocked: Bool {
-        guard let bundle = items.first(where: { $0.id == "bundle" })?.path else { return false }
-        return !FileManager.default.isWritableFile(atPath: bundle.deletingLastPathComponent().path)
+    /// True when the bundle or its folder cannot be written to, so the helper could not remove the app.
+    var bundleBlocked: Bool { Self.blocked(items) }
+
+    /// A bundle that is no longer at its path, moved or put in the Trash while the app runs, is not blocked,
+    /// although `checkWritable` refuses it too.
+    static func blocked(_ items: [RemovalItem]) -> Bool {
+        guard let bundle = items.first(where: { $0.id == "bundle" })?.path,
+              FileManager.default.fileExists(atPath: bundle.path) else { return false }
+        do { try UpdateInstaller.checkWritable(bundle); return false } catch { return true }
     }
 
-    /// True when the removal leaves the app itself in place: the list has no row for it, or its
-    /// folder cannot be written to. False until the first scan has filled the list.
+    /// True when the removal leaves the app itself in place: the list has no row for it, or the bundle
+    /// or its folder cannot be written to. False until the first scan has filled the list.
     var appStays: Bool {
         !items.isEmpty && (!items.contains(where: { $0.id == "bundle" }) || bundleBlocked)
     }
@@ -120,11 +125,12 @@ final class Uninstaller: ObservableObject {
         NSApp.terminate(nil)
     }
 
-    /// The helper's arguments: the app bundle first (empty when this process has none to remove), then
-    /// every other path. Paths arrive as arguments, never interpolated into the script, so a space or
-    /// a quote in a path cannot turn into shell syntax.
+    /// The helper's arguments: the app bundle first, then every other path. The first is empty whenever the
+    /// app stays: when this process has no bundle to remove, and when the bundle is blocked, where `rm -rf`
+    /// would empty the bundle but leave it in place. Paths arrive as arguments, never interpolated into the
+    /// script, so a space or a quote in a path cannot turn into shell syntax.
     static func helperArguments(_ items: [RemovalItem]) -> [String] {
-        let bundle = items.first { $0.id == "bundle" }?.path?.path ?? ""
+        let bundle = blocked(items) ? "" : items.first { $0.id == "bundle" }?.path?.path ?? ""
         return [bundle] + items.filter { $0.id != "bundle" }.compactMap(\.path).map(\.path)
     }
 

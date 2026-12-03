@@ -71,7 +71,7 @@ struct UninstallSheet: View {
                         .font(Theme.body(12)).foregroundStyle(Theme.ink)
                         .fixedSize(horizontal: false, vertical: true)
                     if uninstaller.bundleBlocked {
-                        Text("The folder holding the app is not writable, so the app itself stays where it is. Drag it to the Trash afterwards.")
+                        Text("The app or the folder holding it is not writable, so the app itself stays where it is. Drag it to the Trash afterwards.")
                             .font(Theme.body(11)).foregroundStyle(Theme.pendingFg)
                             .fixedSize(horizontal: false, vertical: true)
                     } else if uninstaller.appStays && uninstaller.translocated {
