@@ -487,7 +487,7 @@ struct SettingsView: View {
     /// (possibly not installed) default voice, so the "no voices" branch could otherwise never show.
     @ViewBuilder private var voicePicker: some View {
         if voicesLoaded && voices.isEmpty {
-            note("No system voices found, so spoken clips fall back to beeps.")
+            note("No system voices found, so no spoken clips can be made. Without them, the full panel plays beeps in their place and the speaker tests in the popover and the Control window fail.")
         } else {
             HStack(spacing: 8) {
                 Text("Voice").font(Theme.body(12)).foregroundStyle(Theme.ink)

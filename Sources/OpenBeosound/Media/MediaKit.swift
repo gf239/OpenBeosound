@@ -90,7 +90,7 @@ enum MediaKit {
                 if !loggedSpeechFailure {
                     loggedSpeechFailure = true
                     let message = error.errorDescription ?? "unknown error"
-                    AppLog.shared.add("speech synthesis with voice “\(Prefs.speechVoice)” failed: \(message) — keeping any existing clips, falling back to tones where none exist", .warn)
+                    AppLog.shared.add("speech synthesis with voice “\(Prefs.speechVoice)” failed: \(message) — keeping any existing clips; where none exist, the full panel plays beeps in their place and the speaker tests in the popover and the Control window fail", .warn)
                 }
                 return nil
             case .success(let pcm):
