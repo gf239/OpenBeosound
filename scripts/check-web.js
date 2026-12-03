@@ -262,6 +262,15 @@ var __checkWebFiles = typeof scriptArgs !== 'undefined' ? scriptArgs : arguments
   expect('nor is a missing one', testRefusal('right', [null]), 'the right speaker is not reachable');
   expect('speakers that answer are sent the test', testRefusal('both', [prim, prim]), null);
   for (const base of [hub, sat]) speakers.delete(base);
+  // pair.js: in a swapped pair the primary plays right. While its association is not known, Say “Left” and Say “Right” go by the side
+  // the window shows the primary on.
+  const lead = { assoc: null }, other = {};
+  expect('Say “Left” goes to the secondary', testTargets('left', lead, other, 'right')[0], other);
+  expect('Say “Right” goes to the primary', testTargets('right', lead, other, 'right')[0], lead);
+  lead.assoc = { primary: { channel: 'left' } };
+  expect('the association decides once it is known', testTargets('left', lead, other, 'right')[0], lead);
+  const both = testTargets('both', lead, other, 'right');
+  expect('Say “A” on both goes to both', both.length === 2 && both[0] === lead && both[1] === other, true);
 
   if (wrong.length) { for (const line of wrong) print('check-web: ' + line); throw new Error(wrong.length + ' of ' + checks + ' checks failed'); }
   print('web/js: ' + checks + ' checks passed');

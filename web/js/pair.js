@@ -119,6 +119,9 @@ const pairWord = spk => !spk? ['MISSING','off'] : spk.online? statusWord(spk.sta
 // named by its side, or for Say “A” on both ([primary, secondary]) by its role.
 function testRefusal(side, targets){ const i = targets.findIndex(s => !s || !s.online); if(i < 0) return null;
   return `the ${side!=='both'? side : i? 'secondary' : 'primary'} speaker ${targets[i]?.online===null? 'is being checked' : 'is not reachable'}`; }
+// Where a speaker test goes: Say “A” on both to the primary and the secondary, Say “Left” and Say “Right” to the speaker of that side.
+// The primary's side is the one its association names or, while that is not known (a failed check clears it), the one the window shows.
+const testTargets = (side, prim, sec, shown) => side==='both'? [prim, sec] : [(prim.assoc?.primary?.channel || shown)===side? prim : sec];
 // The speakers report a byte count as a signed 32-bit number: the secondary's was seen negative and still climbing with the traffic.
 // u32 reads a count as it was meant. grown is how far one moved between two readings, also across the sign change and across the
 // start again at 4 GB. rate is that in kbit/s between two readings of rxInfo, or null where it cannot be told: no earlier reading,
@@ -289,11 +292,10 @@ function buildPairPanel(prim, sec, keepBadge){
   // speaker tests: the clip goes to the speaker of that side (overlays are local to the speaker that receives them). The app's media log
   // is the evidence: one download (a GET, not a HEAD probe) per speaker asked. It shows that the clip was downloaded that often, not by whom.
   const fetched = async (t0, file, n, ms=[1500, 3000, 6000, 10000]) => { for(const m of ms){ await sleep(Math.max(50, m - (Date.now() - t0))); if(await mediaDownloads(t0, file) >= n) return true; } return false; };
-  const sideSpk = side => (prim.assoc?.primary?.channel||'left')===side? prim : sec;
   // The clip is chosen at the click, not when the panel is built: the list of clips can arrive or change later.
   const test = (side, spoken, beep, said, beeped) => async () => { const gen = RESET_GEN; if(!INFO.media_base){ pst('test','fail','test sounds are unavailable: check the port and the LAN address in the app’s Settings › Sound tests'); return; }
     const file = has(spoken)? spoken : beep, label = has(spoken)? said : beeped;
-    const targets = side==='both'? [prim, sec] : [sideSpk(side)], no = testRefusal(side, targets); if(no){ pst('test','fail', no); return; }
+    const targets = testTargets(side, prim, sec, sideOfRole('primary')), no = testRefusal(side, targets); if(no){ pst('test','fail', no); return; }
     pst('test','pending',`sending ${label}…`); const t0 = Date.now() - 1000;
     try { await Promise.all(targets.map(s => api(s.base,'POST','overlay/play',{ uri:{ location:`${INFO.media_base}/${file}` }, volumeAbsolute: testVol() }, 30000))); if(gen!==RESET_GEN) return;
       pst('test','pending',`${label} accepted — waiting for the fetch…`); pairEvent(`speaker test: ${label} → ${targets.map(s => s.name).join(' + ')}`);
