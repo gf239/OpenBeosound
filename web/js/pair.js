@@ -103,7 +103,7 @@ function trim(now){ const most = WINDOW_S * 1000 / TICK_MS;
 const stats = a => { if(!a.length) return {}; const n = a.length, mean = a.reduce((x,y)=>x+y,0)/n; const sd = Math.sqrt(a.reduce((x,y)=>x+(y-mean)**2,0)/n); return { mean, sd, min: Math.min(...a), max: Math.max(...a), last: a[n-1] }; };
 async function timed(base, path, ms=2500){ const t0 = performance.now(); try { const v = await api(base,'GET',path, undefined, ms); return [v, Math.round(performance.now()-t0)]; } catch(e) { return [null, null]; } }
 function linkQuality(st, secOnline, rssi, txfDelta, clock){
-  if(!st || !secOnline) return ['DOWN','down','secondary not reachable'];
+  if(!st || !secOnline) return ['DOWN','down', secOnline? 'no link status from the primary' : 'secondary not reachable'];
   const sp = st.speakers?.[0] || {}; const reasons = []; const notes = []; let q = 'excellent';
   if(rssi!==null && rssi!==undefined){ if(rssi < -75) { q = 'poor'; reasons.push(`weak signal ${rssi} dBm`); } else if(rssi < FAIR_DBM) { q = 'fair'; reasons.push(`signal ${rssi} dBm`); } else if(rssi < -60) q = 'good'; }
   if(txfDelta > 20) { q = 'poor'; reasons.push(`${txfDelta.toFixed(0)} failed transmissions/s`); } else if(txfDelta > FAIR_TXF) { if(q!=='poor') q = 'fair'; reasons.push(`${txfDelta.toFixed(0)} failed transmissions/s`); }
