@@ -78,9 +78,9 @@ remove.</td>
 ## Screenshots
 
 <p align="center">
-  <img src="docs/images/popover-light.png" width="340" align="top" alt="The menu bar popover in light appearance: a stereo pair with volume, bass, treble, Beosonic, directivity, loudness, listening modes, playback and speaker tests">
+  <img src="docs/images/popover-light.png" width="340" align="top" vspace="3" alt="The menu bar popover in light appearance: a stereo pair with volume, bass, treble, Beosonic, directivity, loudness, listening modes, playback and speaker tests">
   &nbsp;
-  <img src="docs/images/popover-dark.png" width="340" align="top" alt="The same popover in dark appearance">
+  <img src="docs/images/popover-dark.png" width="340" align="top" vspace="3" alt="The same popover in dark appearance">
 </p>
 
 <p align="center"><sub>The menu bar popover with a stereo pair, in light and dark.</sub></p>
