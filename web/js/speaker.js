@@ -107,7 +107,7 @@ class Speaker {
         <div class="row"><span class="grp">${L('Directivity',TIP.directivity)}<select data-m="dir" aria-label="Directivity"><option>narrow</option><option>wide</option><option>omni</option><option>front</option><option>left</option><option>right</option><option>standalone</option></select></span>
           <span class="grp">${L('Beosonic',TIP.beosonic)}<input type="number" step="0.05" min="-1" max="1" data-m="x" placeholder="x" style="width:68px"><input type="number" step="0.05" min="-1" max="1" data-m="y" placeholder="y" style="width:68px"></span>
           <span class="grp">${L('PL preset',TIP.plpreset)}<input type="number" step="1" min="0" data-m="preset" aria-label="PL preset" style="width:64px"></span>
-          <span class="grp">${L('Room comp.',TIP.rcmode)}<select data-m="rc" aria-label="Room compensation"><option value="">as is</option><option value="on">correction on</option><option value="off">bypass</option></select></span></div>
+          <span class="grp">${L('Room comp.',TIP.rcedit)}<select data-m="rc" aria-label="Room compensation"><option value="">as is</option><option value="on">correction on</option><option value="off">bypass</option></select></span></div>
         <div class="row"><button class="sm" data-a="mode-save" title="${esc(TIP.exp)}">Save</button><span class="st" data-st="modesave"></span></div>
       </div>
 

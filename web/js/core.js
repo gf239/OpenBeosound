@@ -122,6 +122,7 @@ const TIP = {
   exp: 'Undocumented route, verified on Beolab 8. See docs/mozart-api.md at https://github.com/gf239/OpenBeosound/.',
   bt: 'Bluetooth sink (A2DP). Status = whether a device is connected and streaming. Forget removes a device from the speaker’s pairing list. Pairing mode can only be started on the speaker itself.',
   rcmode: 'Room compensation per listening mode: “correction on” stores the speaker’s own correction in the mode, “bypass” stores none — the speaker then plays that mode uncorrected. The mode is activated again after the write and the stored value is read back.',
+  rcedit: 'Room compensation for this mode: “correction on” stores the speaker’s own correction, “bypass” stores none, so the mode plays uncorrected, and “as is” keeps the current setting (a new mode then has no setting and follows the speaker’s default). Save does not activate the mode: after changing this for the active mode, click that mode under Modes so that the change takes effect.',
   overlay: 'An overlay is a short clip the speaker fetches and plays over whatever is on (the music ducks, then resumes). Speech is rendered on this Mac with the built-in synthesiser and served by the app’s test-sound listener — nothing goes to the cloud. “fetched by speaker” = the app saw the speaker fetch the clip.',
 };
 
