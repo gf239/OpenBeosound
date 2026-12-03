@@ -61,8 +61,9 @@ func upright(_ context: CGContext, _ image: CGImage, _ frame: CGRect) {
     context.restoreGState()
 }
 
-/// A window lifted off the page: its shadow, the picture cut to rounded corners, a hairline.
-/// `cut` false leaves the picture's own transparent corners in charge of the shape.
+/// A window lifted off the page: its shadow, the picture cut to rounded corners, a hairline. With `cut` false the
+/// picture is drawn as it is and casts the shadow itself, its own transparent corners give the shape, there is no
+/// hairline, and `radius` and `line` have no effect.
 func window(_ context: CGContext, _ image: CGImage, _ frame: CGRect, radius: CGFloat, shadow: CGColor, line: CGColor, cut: Bool = true) {
     let shape = CGPath(roundedRect: frame, cornerWidth: radius, cornerHeight: radius, transform: nil)
     let pixels = abs(context.ctm.d)   // a shadow is measured in pixels, whatever the scale; negative is down
