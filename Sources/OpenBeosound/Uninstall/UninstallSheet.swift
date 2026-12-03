@@ -53,9 +53,9 @@ struct UninstallSheet: View {
         switch uninstaller.phase {
         case .review:
             if uninstaller.scanning { return "Looking for the data OpenBeosound keeps on this Mac…" }
-            return "\(uninstaller.foundCount) of \(uninstaller.items.count) locations present · \(Uninstaller.size(uninstaller.totalBytes)) in total"
+            return "\(uninstaller.foundCount) of \(uninstaller.goingItems.count) locations present · \(Uninstaller.size(uninstaller.totalBytes)) in total"
         case .working:  return "Removing…"
-        case .finished: return "Freed \(Uninstaller.size(uninstaller.freed)) · \(uninstaller.onQuitItems.count) items go when the app quits"
+        case .finished: return "Freed \(Uninstaller.size(uninstaller.freed)) · \(uninstaller.onQuitText) when the app quits"
         }
     }
 
@@ -74,6 +74,10 @@ struct UninstallSheet: View {
                         Text("The app or the folder holding it is not writable, so the app itself stays where it is. Drag it to the Trash afterwards.")
                             .font(Theme.body(11)).foregroundStyle(Theme.pendingFg)
                             .fixedSize(horizontal: false, vertical: true)
+                    } else if uninstaller.bundleGone {
+                        Text("The app is no longer where it was opened from, so the removal does not touch it. If it is not in the Trash yet, drag it there afterwards.")
+                            .font(Theme.body(11)).foregroundStyle(Theme.pendingFg)
+                            .fixedSize(horizontal: false, vertical: true)
                     } else if uninstaller.appStays && uninstaller.translocated {
                         Text("macOS is running OpenBeosound from a temporary location, so the app itself stays where you opened it from. Drag it to the Trash afterwards.")
                             .font(Theme.body(11)).foregroundStyle(Theme.pendingFg)
@@ -84,10 +88,15 @@ struct UninstallSheet: View {
 
             itemGroup("Removed straight away", uninstaller.liveItems)
             itemGroup("Removed the moment the app quits", uninstaller.onQuitItems)
+            if !uninstaller.stayingItems.isEmpty {
+                itemGroup("Stays where it is", uninstaller.stayingItems)
+            }
 
             CardBox {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("The app cannot delete files it is still using, such as itself, its settings and its log. A small shell helper waits for the app to quit and removes them. This is all of it:")
+                    Text(uninstaller.appStays
+                         ? "The app cannot delete files it is still using, such as its settings and its log. A small shell helper waits for the app to quit and removes them. This is all of it:"
+                         : "The app cannot delete files it is still using, such as itself, its settings and its log. A small shell helper waits for the app to quit and removes them. This is all of it:")
                         .font(Theme.body(11)).foregroundStyle(Theme.muted)
                         .fixedSize(horizontal: false, vertical: true)
                     Text(Uninstaller.helperScript(trash: uninstaller.moveToTrash))
@@ -160,7 +169,9 @@ struct UninstallSheet: View {
                              ? "Everything removable while running is gone."
                              : "\(uninstaller.failures) \(uninstaller.failures == 1 ? "step" : "steps") failed. The log below says which.")
                             .font(Theme.body(13, weight: .semibold)).foregroundStyle(Theme.ink)
-                        Text(uninstaller.appStays
+                        Text(uninstaller.bundleGone
+                             ? "\(Uninstaller.size(uninstaller.freed)) freed. Quitting now removes the settings, the log, the panel data, the caches, the cookies and the saved window state. The app itself is not touched: if it is not in the Trash yet, drag it there."
+                             : uninstaller.appStays
                              ? "\(Uninstaller.size(uninstaller.freed)) freed. Quitting now removes the settings, the log, the panel data, the caches, the cookies and the saved window state. The app itself stays: drag it to the Trash by hand."
                              : "\(Uninstaller.size(uninstaller.freed)) freed. Quitting now removes the settings, the log, the panel data, the caches, the cookies, the saved window state and the app itself (\(uninstaller.moveToTrash ? "moved to the Trash" : "deleted permanently")).")
                             .font(Theme.body(12)).foregroundStyle(Theme.ink)
@@ -250,7 +261,8 @@ struct UninstallSheet: View {
                 Text("Removing…").font(Theme.body(11)).foregroundStyle(Theme.muted)
                 Spacer()
             case .finished:
-                Text("Closing this window leaves the last \(uninstaller.onQuitItems.count) items in place.")
+                Text(uninstaller.onQuitCount == 1 ? "Closing this window leaves the last item in place."
+                     : "Closing this window leaves the last \(uninstaller.onQuitCount) items in place.")
                     .font(Theme.body(11)).foregroundStyle(Theme.muted)
                 Spacer()
                 Button("Not now") { dismiss() }

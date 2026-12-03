@@ -28,27 +28,48 @@ final class Uninstaller: ObservableObject {
     @Published private(set) var failures = 0
     /// Recoverable by default: the app can be dragged back out of the Trash; `rm -rf` cannot be undone.
     @Published var moveToTrash = true
+    /// True when the bundle or its folder was not writable when the list was read, so the helper could not
+    /// remove the app. Read once per scan, with the list; `helperArguments` reads the disk again at quit.
+    @Published private(set) var bundleBlocked = false
 
-    var liveItems: [RemovalItem] { items.filter { $0.when == .now } }
-    var onQuitItems: [RemovalItem] { items.filter { $0.when == .onQuit } }
-    var totalBytes: Int64 { items.reduce(0) { $0 + $1.bytes } }
-    var foundCount: Int { items.filter(\.exists).count }
+    /// The app has one uninstaller, `shared`; a test gives its own the list it needs.
+    init(items: [RemovalItem] = []) {
+        take(items)
+    }
 
-    /// True when the bundle or its folder cannot be written to, so the helper could not remove the app.
-    var bundleBlocked: Bool { Self.blocked(items) }
+    /// Every row except the app's while the app stays where it is: what goes, and all that the sheet and the
+    /// log count.
+    var goingItems: [RemovalItem] { appStays ? items.filter { $0.id != "bundle" } : items }
+    /// The app's row while the app or its folder is not writable, so the app stays where it is.
+    var stayingItems: [RemovalItem] { bundleBlocked ? items.filter { $0.id == "bundle" } : [] }
+    var liveItems: [RemovalItem] { goingItems.filter { $0.when == .now } }
+    var onQuitItems: [RemovalItem] { goingItems.filter { $0.when == .onQuit } }
+    var totalBytes: Int64 { goingItems.reduce(0) { $0 + $1.bytes } }
+    var foundCount: Int { goingItems.filter(\.exists).count }
+    /// How many of the rows that go the moment the app quits are on the disk.
+    var onQuitCount: Int { onQuitItems.filter(\.exists).count }
+    /// "1 item goes", "3 items go": what the sheet and the log say goes the moment the app quits.
+    var onQuitText: String { onQuitCount == 1 ? "1 item goes" : "\(onQuitCount) items go" }
 
-    /// A bundle that is no longer at its path, moved or put in the Trash while the app runs, is not blocked,
-    /// although `checkWritable` refuses it too.
+    /// True when the bundle or its folder cannot be written to, so the helper could not remove the app. A bundle
+    /// that is no longer at its path, moved or put in the Trash while the app runs, is not blocked, although
+    /// `checkWritable` refuses it too.
     static func blocked(_ items: [RemovalItem]) -> Bool {
         guard let bundle = items.first(where: { $0.id == "bundle" })?.path,
               FileManager.default.fileExists(atPath: bundle.path) else { return false }
         do { try UpdateInstaller.checkWritable(bundle); return false } catch { return true }
     }
 
-    /// True when the removal leaves the app itself in place: the list has no row for it, or the bundle
-    /// or its folder cannot be written to. False until the first scan has filled the list.
+    /// True when the app was no longer at the path it was opened from when the list was read: it was moved,
+    /// put in the Trash or deleted while it runs. Neither `goingItems` nor `stayingItems` then holds its row.
+    var bundleGone: Bool { items.contains { $0.id == "bundle" && !$0.exists } }
+
+    /// True when the removal leaves the app itself in place: when the list has no row for it, when the app is
+    /// no longer at its path and when the app or its folder is not writable. False until the first scan has
+    /// filled the list.
     var appStays: Bool {
-        !items.isEmpty && (!items.contains(where: { $0.id == "bundle" }) || bundleBlocked)
+        guard let app = items.first(where: { $0.id == "bundle" }) else { return !items.isEmpty }
+        return !app.exists || bundleBlocked
     }
 
     /// True when macOS runs the app from a temporary location, as it does with a downloaded app opened
@@ -65,14 +86,20 @@ final class Uninstaller: ObservableObject {
         lines = []
         freed = 0
         failures = 0
-        items = await RemovalIO.measure(RemovalPlan.candidates())
+        take(await RemovalIO.measure(RemovalPlan.candidates()))
         scanning = false
+    }
+
+    /// Takes a list read from the disk, and reads with it whether the app's bundle is blocked.
+    private func take(_ list: [RemovalItem]) {
+        items = list
+        bundleBlocked = Self.blocked(list)
     }
 
     func removeEverything() async {
         guard phase == .review else { return }
         phase = .working
-        log(.note, "Removal started. \(foundCount) of \(items.count) locations are present on this Mac.")
+        log(.note, "Removal started. \(foundCount) of \(goingItems.count) locations are present on this Mac.")
 
         for item in liveItems {
             guard item.exists else {
@@ -105,7 +132,7 @@ final class Uninstaller: ObservableObject {
         } else {
             log(.fail, "still present after removal: \(left.joined(separator: ", "))")
         }
-        log(.note, "Freed \(Self.size(freed)). The last \(onQuitItems.count) items are removed the moment this app quits.")
+        log(.note, "Freed \(Self.size(freed)). \(onQuitText) the moment this app quits.")
         phase = .finished
     }
 
@@ -125,10 +152,11 @@ final class Uninstaller: ObservableObject {
         NSApp.terminate(nil)
     }
 
-    /// The helper's arguments: the app bundle first, then every other path. The first is empty whenever the
-    /// app stays: when this process has no bundle to remove, and when the bundle is blocked, where `rm -rf`
-    /// would empty the bundle but leave it in place. Paths arrive as arguments, never interpolated into the
-    /// script, so a space or a quote in a path cannot turn into shell syntax.
+    /// The helper's arguments: the app bundle first, then every other path. The first is empty when `items`
+    /// has no row for the app, as `onQuitItems` has none while the app stays, and when the bundle is blocked
+    /// by the time the app quits, where `rm -rf` would empty the bundle but leave it in place. Paths arrive as
+    /// arguments, never interpolated into the script, so a space or a quote in a path cannot turn into shell
+    /// syntax.
     static func helperArguments(_ items: [RemovalItem]) -> [String] {
         let bundle = blocked(items) ? "" : items.first { $0.id == "bundle" }?.path?.path ?? ""
         return [bundle] + items.filter { $0.id != "bundle" }.compactMap(\.path).map(\.path)

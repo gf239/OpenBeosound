@@ -71,6 +71,73 @@ import Testing
         #expect(!Uninstaller.blocked([RemovalItem(id: "bundle", title: "", detail: "", path: gone, when: .onQuit)]))
     }
 
+    /// When the app stays where it is, it is listed apart from what goes, and the counts and the total that
+    /// the sheet and the log show leave it out. What goes at quit is counted from the rows on the disk. Whether
+    /// the app can be written to is read with the list, so the sheet goes by what the last scan found.
+    @Test func anAppThatStaysIsNotCountedWithWhatGoes() throws {
+        let fm = FileManager.default
+        let home = fm.temporaryDirectory.appendingPathComponent("obs-uninstall-\(UUID().uuidString)")
+        let app = home.appendingPathComponent("Applications/OpenBeosound.app")
+        try fm.createDirectory(at: app, withIntermediateDirectories: true)
+        defer {
+            try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: app.path)
+            try? fm.removeItem(at: home)
+        }
+        func row(_ id: String, _ when: RemovalItem.When, bytes: Int64, at path: URL? = nil) -> RemovalItem {
+            RemovalItem(id: id, title: "", detail: "", path: path ?? home.appendingPathComponent(id), when: when,
+                        bytes: bytes, exists: bytes > 0)
+        }
+        let rows = [row("support", .now, bytes: 100), row("log", .onQuit, bytes: 20), row("cookies", .onQuit, bytes: 0),
+                    row("bundle", .onQuit, bytes: 5000, at: app)]
+        let writable = Uninstaller(items: rows)
+        #expect(!writable.appStays)
+        #expect(writable.stayingItems.isEmpty)
+        #expect(writable.onQuitItems.map(\.id) == ["log", "cookies", "bundle"])
+        #expect(writable.goingItems.count == 4)
+        #expect(writable.foundCount == 3)
+        #expect(writable.totalBytes == 5120)
+        #expect(writable.onQuitCount == 2)
+        #expect(writable.onQuitText == "2 items go")
+
+        try fm.setAttributes([.posixPermissions: 0o555], ofItemAtPath: app.path)
+        #expect(!writable.appStays)
+        let locked = Uninstaller(items: rows)
+        #expect(locked.bundleBlocked)
+        #expect(!locked.bundleGone)
+        #expect(locked.appStays)
+        #expect(locked.stayingItems.map(\.id) == ["bundle"])
+        #expect(locked.liveItems.map(\.id) == ["support"])
+        #expect(locked.onQuitItems.map(\.id) == ["log", "cookies"])
+        #expect(locked.goingItems.count == 3)
+        #expect(locked.foundCount == 2)
+        #expect(locked.totalBytes == 120)
+        #expect(locked.onQuitCount == 1)
+        #expect(locked.onQuitText == "1 item goes")
+    }
+
+    /// An app that is no longer where it was opened from stays wherever it is now. Like an app the list has no
+    /// row for, it is listed neither with what goes nor with what stays, and the helper does not get its path.
+    @Test func anAppThatIsGoneIsLeftOutOfTheRemoval() {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent("obs-uninstall-\(UUID().uuidString)")
+        let log = RemovalItem(id: "log", title: "", detail: "", path: home.appendingPathComponent("OpenBeosound.log"),
+                              when: .onQuit, bytes: 20, exists: true)
+        let gone = RemovalItem(id: "bundle", title: "", detail: "",
+                               path: home.appendingPathComponent("Applications/OpenBeosound.app"), when: .onQuit)
+        let uninstaller = Uninstaller(items: [log, gone])
+        #expect(uninstaller.bundleGone)
+        #expect(!uninstaller.bundleBlocked)
+        #expect(uninstaller.appStays)
+        #expect(uninstaller.stayingItems.isEmpty)
+        #expect(uninstaller.goingItems.map(\.id) == ["log"])
+        #expect(uninstaller.onQuitItems.map(\.id) == ["log"])
+        #expect(uninstaller.foundCount == 1)
+        #expect(uninstaller.totalBytes == 20)
+        #expect(Uninstaller.helperArguments(uninstaller.onQuitItems) == ["", home.appendingPathComponent("OpenBeosound.log").path])
+
+        #expect(Uninstaller(items: [log]).appStays)
+        #expect(!Uninstaller().appStays)
+    }
+
     /// Runs the helper for real with `home` as its home folder and returns its exit status. A process that
     /// has already exited stands in for the app the helper waits for.
     private func runHelper(trash: Bool, home: URL, _ items: [RemovalItem]) throws -> Int32 {
