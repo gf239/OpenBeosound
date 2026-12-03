@@ -279,7 +279,7 @@ class Speaker {
     else if(ok) this.paint();
     else if(!ok && was!==false) { log(`${this.name} [${this.base}]: OFFLINE (no answer within 3 s)`, 'e'); this.dropWs(); this.assoc = null; suggestPairing(); }
   }
-  // The card's dot from the power state the speaker last reported, for a speaker that answers.
+  // The card's dot from the power state the card holds, for a speaker that answers.
   paintDot(){ const pw = this.state?.powerState?.value || '?'; $('.dot', this.el).className = 'dot ' + (pw==='on'?'on': pw.includes('tandby')?'standby':''); }
   paintHealth(){
     const h = $('.health', this.el), s = $('.hstat', this.el);
