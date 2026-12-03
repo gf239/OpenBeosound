@@ -54,7 +54,7 @@ GitHub account and check that it shows the form.
    - Title: `OpenBeosound <version>`.
    - Description: the line below, then the version's section of `CHANGELOG.md`.
      ```markdown
-     Download `OpenBeosound-<version>.zip` and follow [Install](https://github.com/gf239/OpenBeosound/#install). `appcast.json` is for the app's updater.
+     OpenBeosound needs a Mac with Apple silicon and macOS 14 or later. Download `OpenBeosound-<version>.zip`, not **Source code (zip)**, and follow [Install](https://github.com/gf239/OpenBeosound/#install). `appcast.json` is for the app's updater.
      ```
    - Files: `OpenBeosound-<version>.zip` and `appcast.json` from `.build/dist/`.
    - Publish it as the latest release, not as a draft or a pre-release. The README's **Download** link and the

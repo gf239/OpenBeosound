@@ -12,7 +12,7 @@
 - No third-party dependencies. The app uses Apple frameworks and its own code only; the full panel loads
   nothing from the internet.
 - Every setting written to a speaker is read back before the UI says "applied". A command with nothing to read
-  back (next or previous track) says "sent".
+  back, such as next or previous track, says "sent".
 - Left is shown on the left and right on the right, whatever order the speakers were added in.
 - Write British English in the UI and in the docs, for example "Behaviour" and "Minimise". Keep sentences
   short and plain. Write "for example", never "e.g.". Use no serial comma in simple lists.

@@ -47,7 +47,7 @@ Volume, bass, treble, Beosonic, listening modes, directivity, loudness and playb
 a stereo pair, in a popover that opens from the menu bar or in the Control window.</td>
 <td width="50%" valign="top"><b>Confirmed settings</b><br>
 After each change the app reads the value back from the speaker and shows "applied" only when the speaker
-reports it. Next and previous track have nothing to read back and show "sent".</td>
+reports it. Commands with nothing to read back, such as next and previous track, show "sent".</td>
 </tr>
 <tr>
 <td valign="top"><b>Stereo pairs</b><br>
@@ -126,30 +126,37 @@ of the speakers saved in the app.
 ## Install
 
 1. Download `OpenBeosound-<version>.zip` from the
-   [latest release](https://github.com/gf239/OpenBeosound/releases/latest), unzip it and move
-   **OpenBeosound** to your Applications folder.
+   [latest release](https://github.com/gf239/OpenBeosound/releases/latest), not GitHub's **Source code (zip)**,
+   which downloads under the same name. Unzip it and move **OpenBeosound** to your Applications folder so that
+   it can update itself. On a standard account, use the Applications folder in your home folder, and create it
+   if it is not there.
 2. Open it. macOS blocks the first launch, because the app is not notarised by Apple. Close the warning
    without moving the app to the Trash. Open **System Settings › Privacy & Security**, scroll down to
    **Security**, click **Open Anyway** next to OpenBeosound and confirm. The button is there for about an hour
-   after the blocked launch. You do this once.
+   after the blocked launch. You do this again for each new version downloaded from the release page; updates
+   installed from the app do not need it.
 3. On macOS 15 or later, macOS asks whether OpenBeosound may find devices on your local network. Click
    **Allow**: without this permission the app cannot reach your speakers. You can change it later in
    **System Settings › Privacy & Security › Local Network**.
-4. Click the OpenBeosound icon in the menu bar to open the popover; its **Full panel** button opens the full
+4. If the macOS firewall is on, it may ask whether you want OpenBeosound to accept incoming network
+   connections. Click **Allow**: the speakers fetch the test sounds from the Mac.
+5. Click the OpenBeosound icon in the menu bar to open the popover; its **Full panel** button opens the full
    panel. Right-click the icon for its menu, which has **Control window**, **Full panel**, **Settings…** and
    **Quit OpenBeosound**. By default the app has no Dock icon and opens no window at launch;
    **Settings › General** changes both. On its first launch the app scans your subnet. If it finds one speaker
    or one stereo pair, it saves it; if it finds more, click **Add** next to yours in **Settings › Speakers**. On
-   macOS 15 or later this scan can run before you click **Allow** and find nothing. The app then scans once more
-   when you open the popover.
+   macOS 15 or later this scan can run before you allow local network access and find nothing. The app then
+   scans once more when you open the popover.
 
 **Updates.** Updates come from the project's GitHub releases. In **Settings › Updates**, choose **Daily** or
 **Weekly** for automatic checks, or click **Check now**. An update is installed only when you click its button,
-for example **Install 1.1.0 and restart**, after its signature is verified.
+for example **Install 1.1.0 and restart**, after its signature is verified. On macOS 15 or later, macOS may then
+ask again for local network access, because the app's code signature changes with every release. Click **Allow**.
 
-**Uninstall.** Click **Remove OpenBeosound…** in **Settings › About**. The app first lists what it will delete,
+**Uninstall.** Click **Remove OpenBeosound…** in **Settings › About**. The app first lists what it will remove,
 with sizes: itself, its settings, log, test sounds, panel data, caches, cookies, saved window state and the
-login-item registration.
+login-item registration. It moves itself to the Trash unless you choose **Delete it permanently**; the rest is
+deleted. Dragging the app to the Trash leaves the rest behind.
 
 ## Troubleshooting
 
@@ -204,8 +211,9 @@ removing addresses, serial numbers and names.
   changed it in **Settings › Sound tests**, and serves only these sound files.
 - The full panel is a web page that the app serves on this Mac only (`127.0.0.1`). It refuses any request that
   does not come from the app's own window. See [docs/architecture.md](docs/architecture.md#security-model).
-- The app keeps a log at `~/Library/Logs/OpenBeosound.log`, at most 1 MB. It holds the Mac's address on your
-  network and your speakers' names, addresses and serial numbers, and never leaves your Mac.
+- The app keeps a log at `~/Library/Logs/OpenBeosound.log`, up to about 1 MB. It holds the Mac's address on your
+  network, your speakers' names, addresses and serial numbers, and where the app is when an update runs into a
+  problem. It never leaves your Mac.
 
 To report a security problem, see [SECURITY.md](SECURITY.md).
 
