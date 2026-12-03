@@ -287,7 +287,7 @@ function buildPairPanel(prim, sec, keepBadge){
   // The clip is chosen at the click, not when the panel is built: the list of clips can arrive or change later.
   const test = (side, spoken, beep, said, beeped) => async () => { const gen = RESET_GEN; if(!INFO.media_base){ pst('test','fail','test sounds are unavailable: check the port and the LAN address in the app’s Settings › Sound tests'); return; }
     const file = has(spoken)? spoken : beep, label = has(spoken)? said : beeped;
-    const targets = side==='both'? [prim, sec] : [sideSpk(side)]; if(targets.some(s => !s || !s.online)){ pst('test','fail', `the ${side==='both'? 'secondary' : side} speaker is not reachable`); return; }
+    const targets = side==='both'? [prim, sec] : [sideSpk(side)]; if(targets.some(s => !s || !s.online)){ pst('test','fail', `the ${side!=='both'? side : prim.online===false? 'primary' : 'secondary'} speaker is not reachable`); return; }
     pst('test','pending',`sending ${label}…`); const t0 = Date.now() - 1000;
     try { await Promise.all(targets.map(s => api(s.base,'POST','overlay/play',{ uri:{ location:`${INFO.media_base}/${file}` }, volumeAbsolute: testVol() }, 30000))); if(gen!==RESET_GEN) return;
       pst('test','pending',`${label} accepted — waiting for the fetch…`); pairEvent(`speaker test: ${label} → ${targets.map(s => s.name).join(' + ')}`);
