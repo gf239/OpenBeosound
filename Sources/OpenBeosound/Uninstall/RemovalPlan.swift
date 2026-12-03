@@ -25,7 +25,7 @@ struct RemovalItem: Identifiable, Sendable {
     }
 }
 
-/// Everything OpenBeosound puts on this Mac, in one list. Built from paths only — no I/O — so the
+/// The app and the data it keeps on this Mac, in one list. Built from paths only — no I/O — so the
 /// list itself is the auditable answer to "what would you delete?", and measuring or deleting
 /// it is a separate step.
 enum RemovalPlan {

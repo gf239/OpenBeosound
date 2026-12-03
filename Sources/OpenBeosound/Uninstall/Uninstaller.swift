@@ -2,7 +2,7 @@ import AppKit
 import Combine
 import Foundation
 
-/// Removes the app and everything it has written, and logs each step while it does it.
+/// Removes the app and the data it keeps on this Mac, and logs each step while it does it.
 /// Nothing is deleted until the user has seen the list, the sizes and the exact commands that run after
 /// the app quits.
 @MainActor

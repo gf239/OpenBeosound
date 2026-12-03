@@ -52,7 +52,7 @@ struct UninstallSheet: View {
     private var subtitle: String {
         switch uninstaller.phase {
         case .review:
-            if uninstaller.scanning { return "Looking for everything this app has written…" }
+            if uninstaller.scanning { return "Looking for the data OpenBeosound keeps on this Mac…" }
             return "\(uninstaller.foundCount) of \(uninstaller.items.count) locations present · \(Uninstaller.size(uninstaller.totalBytes)) in total"
         case .working:  return "Removing…"
         case .finished: return "Freed \(Uninstaller.size(uninstaller.freed)) · \(uninstaller.onQuitItems.count) items go when the app quits"
@@ -66,8 +66,8 @@ struct UninstallSheet: View {
             CardBox {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(uninstaller.appStays
-                         ? "This removes everything OpenBeosound has stored on this Mac, but not the app itself. Nothing outside the list below is touched. Your speakers are never contacted and keep their own settings."
-                         : "This removes the app and everything it has stored on this Mac. Nothing outside the list below is touched. Your speakers are never contacted and keep their own settings.")
+                         ? "This removes the data OpenBeosound keeps on this Mac, but not the app itself. Nothing outside the list below is touched. Your speakers are never contacted and keep their own settings."
+                         : "This removes the app and the data it keeps on this Mac. Nothing outside the list below is touched. Your speakers are never contacted and keep their own settings.")
                         .font(Theme.body(12)).foregroundStyle(Theme.ink)
                         .fixedSize(horizontal: false, vertical: true)
                     if uninstaller.bundleBlocked {
