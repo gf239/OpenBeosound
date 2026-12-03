@@ -265,7 +265,7 @@ class Speaker {
   // ---- health: every 5 s, GET state with a 3 s timeout; one-word status
   async check(){
     const t = new Date(), gen = RESET_GEN; let ok = false;
-    try { const st = await api(this.base, 'GET', 'state', undefined, 3000); ok = true; this.state = st; } catch { ok = false; }
+    try { const n = this.askState(), st = await api(this.base, 'GET', 'state', undefined, 3000); ok = true; this.takeState(st, n); } catch { ok = false; }
     if(!isCurrent(this) || gen!==RESET_GEN) return;   // forgotten while the request was in flight, or cancelled by Reset, which checks again
     const was = this.online; this.online = ok; this.lastCheck = t; if(ok) this.lastOnline = t;
     this.paintHealth();
@@ -324,7 +324,12 @@ class Speaker {
     this.lastChange(`${label}: MISMATCH — expected ${fmtv(expected)}, speaker reports ${fmtv(actual)}`, true);
     log(`${this.name}: ${label} MISMATCH — expected ${j(expected)}, speaker reports ${j(actual)}`, 'e'); this.paint(); return false;
   }
-  async readState(pick){ this.state = await api(this.base,'GET','state', undefined, 6000); return pick(this.state); }
+  // askState() numbers a reading of the state as it is asked for, and an event that changes a shown part of the state takes the next
+  // number as it arrives (onEvent). takeState() stores a reading only if it brought a state and its number is higher than that of the
+  // state the card holds, so a load or a refetch that waited for its other reads does not put back an older state.
+  askState(){ return this.stateAsked = (this.stateAsked||0) + 1; }
+  takeState(st, n){ if(st && n > (this.stateN||0)){ this.state = st; this.stateN = n; } }
+  async readState(pick){ const n = this.askState(), st = await api(this.base,'GET','state', undefined, 6000); this.takeState(st, n); return pick(st); }
   async readD(path, pick){ const v = await api(this.base,'GET',path, undefined, 6000); this.d[path] = v; return pick? pick(v) : v; }
   out(which, v){ $(`[data-out="${which}"]`, this.el).textContent = typeof v==='string'? v : JSON.stringify(v, null, 1); }
   async call(method, path, body, timeoutMs){
@@ -442,9 +447,9 @@ class Speaker {
     catch(e){ if(gen!==RESET_GEN || !isCurrent(this)) return; $('.dot', this.el).className = 'dot err'; log(`${this.base}: ${e.message}`, 'e'); return; }
     const keys = ['state','sound/features','sound/listening-modes','sound/listening-modes/active','beolink/peers','beolink/listeners','speakerlink/status','speakerlink/secondaries','speakerlink/association','beolink/settings','beolink/latency',
       'playback/sources','setup/presets','scenes','remote/keys','remote','product/info','network','softwareupdate','softwareupdate/settings','proximity/settings','powerlink/settings','powerlink/status','sound/volume/settings','playback/queue/settings','setup/bluetooth/devices','setup/remotes','alarms','timers','state/microphones','setup/mode'];
-    const vals = await Promise.all(keys.map(G)); if(gen!==RESET_GEN || !isCurrent(this)) return;   // aborted by Reset: keep the old data, the next check() reloads. Forgotten meanwhile: write nothing back
+    const n = this.askState(), vals = await Promise.all(keys.map(G)); if(gen!==RESET_GEN || !isCurrent(this)) return;   // aborted by Reset: keep the old data, the next check() reloads. Forgotten meanwhile: write nothing back
     keys.forEach((k,i) => this.d[k] = vals[i]);
-    this.state = this.d['state'] || this.state; this.modes = this.d['sound/listening-modes'] || []; this.active = this.d['sound/listening-modes/active']?.id ?? null; this.assoc = this.d['speakerlink/association'] || null; this.loaded = true;
+    this.takeState(this.d['state'], n); this.modes = this.d['sound/listening-modes'] || []; this.active = this.d['sound/listening-modes/active']?.id ?? null; this.assoc = this.d['speakerlink/association'] || null; this.loaded = true;
     this.paint(); this.paintStatic(); if(!this.via) this.connectWs(); log(`${this.name} [${this.base}]: loaded`); this.discoverSecondaries(); suggestPairing();
     } finally { this.loading = false; }
   }
@@ -454,9 +459,10 @@ class Speaker {
     this.refetching = true; try {
     const gen = RESET_GEN, G = p => api(this.base,'GET',p, undefined, 8000).catch(()=>undefined);
     const keys = ['state','sound/features','sound/listening-modes','sound/listening-modes/active','beolink/peers','beolink/listeners','speakerlink/status','speakerlink/secondaries','speakerlink/association','beolink/settings','beolink/latency','softwareupdate','proximity/settings','powerlink/settings','powerlink/status','sound/volume/settings','playback/queue/settings','state/microphones','setup/bluetooth/devices'];
-    const vals = await Promise.all(keys.map(G)); if(gen!==RESET_GEN){ this.refetchAgain = false; return; } if(!isCurrent(this)) return;   // cancelled by Reset: nothing is written back, as in load(), and a follow-up asked for meanwhile is dropped; Reset marked the card not loaded, so it is loaded again once the speaker answers a check
-    keys.forEach((k,i) => { if(vals[i]!==undefined) this.d[k] = vals[i]; });
-    if(this.d.state) this.state = this.d.state; this.modes = this.d['sound/listening-modes'] || this.modes; this.active = this.d['sound/listening-modes/active']?.id ?? this.active; this.assoc = this.d['speakerlink/association'] || this.assoc; this.paint(); this.discoverSecondaries(); suggestPairing();
+    const n = this.askState(), vals = await Promise.all(keys.map(G)); if(gen!==RESET_GEN){ this.refetchAgain = false; return; } if(!isCurrent(this)) return;   // cancelled by Reset: nothing is written back, as in load(), and a follow-up asked for meanwhile is dropped; Reset marked the card not loaded, so it is loaded again once the speaker answers a check
+    // The card's state, modes, active mode and association come only from what this refetch read: a failed read leaves each as it is.
+    const got = {}; keys.forEach((k,i) => { if(vals[i]!==undefined) this.d[k] = got[k] = vals[i]; });
+    this.takeState(got.state, n); this.modes = got['sound/listening-modes'] || this.modes; this.active = got['sound/listening-modes/active']?.id ?? this.active; this.assoc = got['speakerlink/association'] || this.assoc; this.paint(); this.discoverSecondaries(); suggestPairing();
     } finally { this.refetching = false; if(this.refetchAgain){ this.refetchAgain = false; this.refetch(); } }
   }
   // a primary lists its secondaries with a proxy baseUrl → add cards for them
@@ -486,15 +492,15 @@ class Speaker {
     ws.onmessage = ev => { let d; try{ d = JSON.parse(ev.data);}catch{ return; } if(!d || typeof d.eventType!=='string') return; if(!isCurrent(this)){ ws.close(); return; } this.onEvent(d.eventType, d.eventData); };
   }
   onEvent(type, data){
-    const st = this.state || (this.state = {}); const short = type.replace('WebSocketEvent','');
+    const st = () => { this.stateN = this.askState(); return this.state || (this.state = {}); }; const short = type.replace('WebSocketEvent','');   // st(): the state, numbered as the newest (takeState)
     switch(type){
-      case 'WebSocketEventVolume': st.volume = data; break;
-      case 'WebSocketEventSoundSettings': st.soundSettings = data; break;
-      case 'WebSocketEventPowerState': st.powerState = data; break;
-      case 'WebSocketEventPlaybackState': (st.playback ||= {}).state = data; break;
-      case 'WebSocketEventPlaybackMetadata': (st.playback ||= {}).metadata = data; break;
-      case 'WebSocketEventPlaybackProgress': (st.playback ||= {}).progress = data; return;
-      case 'WebSocketEventSourceChange': st.source = data; break;
+      case 'WebSocketEventVolume': st().volume = data; break;
+      case 'WebSocketEventSoundSettings': st().soundSettings = data; break;
+      case 'WebSocketEventPowerState': st().powerState = data; break;
+      case 'WebSocketEventPlaybackState': (st().playback ||= {}).state = data; break;
+      case 'WebSocketEventPlaybackMetadata': (st().playback ||= {}).metadata = data; break;
+      case 'WebSocketEventPlaybackProgress': ((this.state ||= {}).playback ||= {}).progress = data; return;   // not shown: a number would only keep readings asked for before it from being stored
+      case 'WebSocketEventSourceChange': st().source = data; break;
       case 'WebSocketEventActiveListeningMode': this.active = data?.id ?? null; break;
       case 'WebSocketEventRole': break;   // the role itself is read from speakerlink/status
       case 'WebSocketEventRoomCompensationState': case 'WebSocketEventRoomCompensationCurrentMeasurementEvent': log(`${this.name}: ${short} ${j(data).slice(0,160)}`,'w'); setTimeout(()=>this.refetch(), 1500); return;

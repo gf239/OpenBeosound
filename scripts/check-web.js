@@ -224,7 +224,7 @@ var __checkWebFiles = typeof scriptArgs !== 'undefined' ? scriptArgs : arguments
   expect('a list emptied with Forget stays empty', read(), '');
 
   // speaker.js and pair.js: Reset cancels every request in flight and checks each speaker again. Two stand-in cards form a watched
-  // pair. A request is answered at once, or, while `hold` says so, held until it is answered or cancelled.
+  // pair. A request is answered at once, or, while `hold` says so, held until it is answered, fails or is cancelled.
   const hub = '192.168.1.60', sat = hub + '/proxy/12345678', held = [];
   const assoc = { type: 'stereo', primary: { channel: 'left' }, secondary: { channel: 'right', serialNumber: '12345678' } };
   const replies = { 'speakerlink/association': assoc, 'speakerlink/status': { type: 'stereo', speakers: [{ health: 'good' }], roleInfo: { role: 'primary', clockSync: 'good' } },
@@ -234,7 +234,7 @@ var __checkWebFiles = typeof scriptArgs !== 'undefined' ? scriptArgs : arguments
   g.fetch = (url, o) => new Promise((done, fail) => { const [, base, path] = /^\/p\/(.+?)\/api\/v1\/(.+)$/.exec(url);
     const reply = () => done({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify(replies[path] ?? {})) });
     if (!hold(base, path)) return reply();
-    held.push({ base, path, reply }); o.signal.onabort = () => fail(Object.assign(new Error('aborted'), { name: 'AbortError' })); });
+    held.push({ base, path, reply, fail }); o.signal.onabort = () => fail(Object.assign(new Error('aborted'), { name: 'AbortError' })); });
   const card = (base, more) => Object.assign(Object.create(Speaker.prototype), { base, ip: hub, via: base === hub ? null : hub, serial: base === hub ? null : '12345678',
     name: base, d: {}, state: {}, modes: [], online: true, loaded: true, firstCheck: false, assoc: null, el: inert(), paint() {}, paintHealth() { this.painted = this.online; }, load() {} }, more);
   const prim = card(hub, { assoc }), sec = card(sat);
@@ -272,6 +272,12 @@ var __checkWebFiles = typeof scriptArgs !== 'undefined' ? scriptArgs : arguments
   expect('a speaker that does not answer is not reachable', testRefusal('left', [{ online: false }]), 'the left speaker is not reachable');
   expect('a speaker with no card is missing', testRefusal('right', [null]), 'the right speaker is missing');
   expect('speakers that answer are sent the test', testRefusal('both', [prim, prim]), null);
+  // pair.js: a slow update of the window reads both speakers' state. While it waits, the primary's event says it went to standby,
+  // and a check of the secondary, asked after those reads, finds it in standby too. Neither card takes the update's older readings.
+  const slowAt = held.length; pair.tick = 0; hold = () => true; pairTick(); sec.check(); prim.onEvent('WebSocketEventPowerState', { value: 'standby' });
+  replies.state = { powerState: { value: 'standby' } }; held.at(-1).reply(); drainMicrotasks();   // the check of the secondary
+  delete replies.state; hold = () => false; for (const r of held.slice(slowAt, -1)) r.reply(); drainMicrotasks();   // the update's reads
+  expect('the states the cards store while a slow update of the window waits outlast its older readings', `${prim.state?.powerState?.value}|${sec.state?.powerState?.value}`, 'standby|standby');
   // An update of the window that was waiting for its reads when a failed check cleared the association draws nothing from it. In
   // a swapped pair, the window would show the primary on the left.
   const swapped = { type: 'stereo', primary: { channel: 'right' }, secondary: { channel: 'left', serialNumber: '12345678' } };
@@ -296,7 +302,7 @@ var __checkWebFiles = typeof scriptArgs !== 'undefined' ? scriptArgs : arguments
   // speaker.js: a refetch that Reset cancelled writes nothing back, repaints nothing and drops the follow-up asked for meanwhile, so its
   // card stays as Reset drew it.
   let repainted = false;
-  prim.online = true; prim.d.state = { powerState: { value: 'on' } }; prim.state = {}; prim.paint = () => { repainted = true; };
+  prim.online = true; prim.state = {}; prim.paint = () => { repainted = true; };
   hold = () => true; prim.refetch(); prim.refetch(); resetAll(); hold = () => false; drainMicrotasks();   // the second call asks for a follow-up
   expect('a refetch that Reset cancelled repaints nothing, nor does a follow-up asked for meanwhile', `${repainted}|${JSON.stringify(prim.state)}`, 'false|{}');
   // speaker.js: the first check that answers after an outage, a Reset or on a new card colours the dot; the load it starts paints only
@@ -370,6 +376,30 @@ var __checkWebFiles = typeof scriptArgs !== 'undefined' ? scriptArgs : arguments
   expect('so do an outage and an association that was not read, and one the user hid stays hidden', gone.join(), '0|1|closed,0|1|closed');
   for (const sp of [spA, spB]) speakers.delete(sp.base);
   g.document = realDoc; g.CSS = realCSS;
+  // speaker.js: a load past its first read, a refetch, a check and a write's read-back wait for their reads while the speaker goes to
+  // standby and the event that says so arrives. Then the reads of the state are answered with the speaker on, and the others fail. The
+  // stand-in's own load() does nothing, so the real one is called.
+  const late = solo('192.168.1.90'); late.discoverSecondaries = () => { late.ended = (late.ended || 0) + 1; };   // load() and refetch() call it after takeState()
+  speakers.set(late.base, late); replies.state = { powerState: { value: 'on' } };
+  hold = (b, p) => b === late.base && p !== 'beolink/self'; Speaker.prototype.load.call(late); drainMicrotasks(); late.refetch(); late.check(); late.readState(st => late.readBack = st);
+  late.onEvent('WebSocketEventPowerState', { value: 'standby' });
+  hold = () => false; for (const r of held.filter(h => h.base === late.base)) r.path === 'state' ? r.reply() : r.fail(new Error('refused')); drainMicrotasks();
+  expect('the state an event brings while a load, a refetch, a check and a read-back wait outlasts their older readings', late.state?.powerState?.value, 'standby');
+  expect('and the load and the refetch still run to their end', late.ended, 2);
+  expect('a read-back that the card does not store still gives the state it read', late.readBack?.powerState?.value, 'on');
+  late.check(); drainMicrotasks();
+  expect('a check asked for after the event stores the state it reads', late.state?.powerState?.value, 'on');
+  // A refetch whose reads fail keeps the card's own values, not the older ones its last load read: also the association that a failed
+  // check cleared while the refetch waited.
+  const quiet = solo('192.168.1.91');
+  Object.assign(quiet, { state: { powerState: { value: 'standby' } }, modes: [{ id: 2 }], active: 2,
+    d: { state: { powerState: { value: 'on' } }, 'sound/listening-modes': [], 'sound/listening-modes/active': { id: 1 }, 'speakerlink/association': { type: 'standalone' } } });   // d: what the last load read
+  speakers.set(quiet.base, quiet); hold = b => b === quiet.base; quiet.refetch();
+  Object.assign(quiet, { online: false, assoc: null });   // what a failed check does
+  hold = () => false; for (const r of held.filter(h => h.base === quiet.base)) r.fail(new Error('refused')); drainMicrotasks();
+  expect('a refetch whose reads fail keeps the card\'s state, modes, active mode and association', `${quiet.state?.powerState?.value}|${quiet.modes[0]?.id}|${quiet.active}|${quiet.assoc}`, 'standby|2|2|null');
+  for (const sp of [late, quiet]) speakers.delete(sp.base);
+  delete replies.state;
 
   if (wrong.length) { for (const line of wrong) print('check-web: ' + line); throw new Error(wrong.length + ' of ' + checks + ' checks failed'); }
   print('web/js: ' + checks + ' checks passed');

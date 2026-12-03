@@ -166,14 +166,15 @@ async function pairTick(){
   const gen = RESET_GEN, jobs = [timed(prim.base,'speakerlink/status')];
   const askS = !!sec && sec.online!==false;   // a secondary still being checked is asked too: its own answers, not its open check, rate the link
   if(askS) jobs.push(timed(sec.base,'network'), timed(sec.base,'speakerlink/status'));
+  const nP = slow && prim.askState(), nS = slow && askS && sec.askState();   // the numbers of the state readings asked for below (takeState)
   if(slow) jobs.push(timed(prim.base,'network'), timed(prim.base,'state'), timed(prim.base,'speakerlink/association'), timed(prim.base,'beolink/latency'), timed(prim.base,'beolink/settings'));
   if(slow && askS) jobs.push(timed(sec.base,'state'), timed(sec.base,'speakerlink/role'));
   const res = await Promise.all(jobs); if(gen!==RESET_GEN) return; let i = 0;   // reads that Reset cancelled say nothing about the link
   const [st, rP] = res[i++]; if(st) prim.d['speakerlink/status'] = st;
   let netS = null, rS = null, slS = null, readP = null;
   if(askS){ [netS, rS] = res[i++]; [slS] = res[i++]; if(netS) sec.d.network = netS; if(slS) sec.d['speakerlink/status'] = slS; }
-  if(slow){ const [netP] = res[i++]; if(netP){ prim.d.network = netP; readP = netP.wireless?.networkInfo; } const [stP] = res[i++]; if(stP) prim.state = stP; const [asc] = res[i++]; if(asc) prim.assoc = asc; const [lat] = res[i++]; if(lat) prim.d['beolink/latency'] = lat; const [bls] = res[i++]; if(bls) prim.d['beolink/settings'] = bls;
-    if(askS){ const [stS] = res[i++]; if(stS) sec.state = stS; const [roleS] = res[i++]; if(roleS) sec.d['speakerlink/role'] = roleS; } }
+  if(slow){ const [netP] = res[i++]; if(netP){ prim.d.network = netP; readP = netP.wireless?.networkInfo; } const [stP] = res[i++]; prim.takeState(stP, nP); const [asc] = res[i++]; if(asc) prim.assoc = asc; const [lat] = res[i++]; if(lat) prim.d['beolink/latency'] = lat; const [bls] = res[i++]; if(bls) prim.d['beolink/settings'] = bls;
+    if(askS){ const [stS] = res[i++]; sec.takeState(stS, nS); const [roleS] = res[i++]; if(roleS) sec.d['speakerlink/role'] = roleS; } }
   // ---- derived metrics
   const now = Date.now(), wS = netS?.wireless?.networkInfo, wP = prim.d.network?.wireless?.networkInfo;
   const L = pair.last; let txfDelta = 0, thrS = null;
