@@ -94,9 +94,9 @@ final class Updater: ObservableObject {
             case .systemTooOld(let v):  return "This update needs macOS \(v) or later."
             case .badBundle(let m):     return "The downloaded app was rejected: \(m)."
             case .notABundle:           return "OpenBeosound is not running from an app bundle, so it cannot update itself."
-            case .translocated:         return "Move OpenBeosound to your Applications folder and open it from there, then try again."
+            case .translocated:         return "Move OpenBeosound to your Applications folder. Then quit it, open it from there and try again."
             case .bundleGone(let p):    return "OpenBeosound is no longer at \(p). Quit it and open it from where it is now, then try again. If it is in the Trash, take it out first."
-            case .notWritable(let p):   return "OpenBeosound cannot replace itself in \(p). Move it to a folder you can write to, such as the Applications folder in your home folder, then try again."
+            case .notWritable(let p):   return "OpenBeosound cannot replace itself in \(p). Move it to a folder you can write to, such as the Applications folder in your home folder. Then quit it, open it from there and try again."
             case .bundleNotWritable(let p): return "OpenBeosound cannot replace itself: you cannot write to \(p). Download the new version from the project's releases page and replace the app with it."
             case .toolFailed(let t, let code): return "The update was not installed: \(t) failed with status \(code). The app is unchanged."
             }
