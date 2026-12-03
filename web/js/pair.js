@@ -70,15 +70,15 @@ function pairGone(p){
   if(p.assoc.type==='standalone') return 'pair dissolved';
   pair.lostAt = pair.lostAt || Date.now(); return Date.now() - pair.lostAt > 15000? `pair ended: ${p.name} is no longer its primary` : null;   // answers, is paired, but not as primary: wait out a re-negotiation
 }
-// The pair window while its primary does not answer: the last readings stay, the link badge says why they are old.
+// The pair window while its primary is not found: the last readings stay, the link badge says why they are old.
 function pairUnreachable(p, panel){
-  const off = p.online===false, why = off? `primary not reachable — last answer ${p.lastOnline? hms(p.lastOnline) : 'never'}` : 'waiting for the primary to answer';
+  const off = p.online===false, why = off? `primary not reachable — last answer ${p.lastOnline? hms(p.lastOnline) : 'never'}` : p.online? 'the primary answers; the pair is not confirmed yet' : 'waiting for the primary to answer';
   if(off && pair.lastQ!=='DOWN'){ pairEvent(`link quality ${pair.lastQ || '?'} → DOWN (primary not reachable)`, 'e'); pair.lastQ = 'DOWN'; }
   if(off) pair.qClsCur = 'down';
   for(const q of panel.querySelectorAll('[data-f="q"]')){ if(off){ if(q.textContent!=='DOWN') q.textContent = 'DOWN'; const cn = (q.dataset.cls || 'q') + ' down'; if(q.className!==cn) q.className = cn; } q.dataset.tip = why; q.removeAttribute('title'); }
-  setF(panel, 'qwhy', why); setF(panel, 'upd', `${off? 'primary not reachable' : 'checking the primary'} · ${hms()}`);
-  // The secondary's word follows its card, and the window bar gives both words, so no word from before an outage or a Reset stays.
-  const sec = pair.secondary && isCurrent(pair.secondary)? pair.secondary : null, words = { p: off? ['OFFLINE','off'] : ['CHECKING','dim'], s: pairWord(sec) };
+  setF(panel, 'qwhy', why); setF(panel, 'upd', `${off? 'primary not reachable' : p.online? 'pair not confirmed' : 'checking the primary'} · ${hms()}`);
+  // Each speaker's word follows its card, and the window bar gives both words, so no word from before an outage or a Reset stays.
+  const sec = pair.secondary && isCurrent(pair.secondary)? pair.secondary : null, words = { p: pairWord(p), s: pairWord(sec) };
   for(const P of ['p','s']) panel.querySelectorAll(`[data-f="${P}.status"]`).forEach(h => { const [word, cls] = words[P], cn = 'health ' + cls; if(h.textContent!==word) h.textContent = word; if(h.className!==cn) h.className = cn; });
   setF(panel, 'bar.sum', barSum(p, words.p[0], words.s[0], pair.sides || 'left'));
   paintPairEvents(panel);
