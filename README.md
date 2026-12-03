@@ -3,8 +3,8 @@
 <h1 align="center">OpenBeosound</h1>
 
 <p align="center"><b>Bang &amp; Olufsen Beolab 8 speakers, from the Mac menu bar.</b><br>
-Volume, bass, treble, Beosonic, listening modes, playback, stereo pairing and room compensation over the speakers'
-local API.<br>
+Volume, bass, treble, Beosonic, listening modes, playback, stereo pairing and room compensation over the
+speakers' local API.<br>
 No account, no cloud, no tracking. Not affiliated with Bang &amp; Olufsen.</p>
 
 <p align="center">
@@ -60,8 +60,8 @@ speakers), and the round-trip time of a request through it, live.</td>
 </tr>
 <tr>
 <td valign="top"><b>Room compensation</b><br>
-Start a calibration, see when it last ran and how it ended, and apply or bypass the correction per
-listening mode. Response curves are drawn for speakers that report them; the Beolab 8 speakers tested do not.</td>
+Start a calibration, see when it last ran and how it ended, and apply or bypass the correction per listening
+mode. Response curves are drawn for speakers that report them; the Beolab 8 speakers tested do not.</td>
 <td valign="top"><b>Network scan</b><br>
 The app sweeps your subnet for speakers and shows its progress. Bonjour is not needed.</td>
 </tr>
@@ -92,7 +92,8 @@ remove.</td>
   </picture>
 </p>
 
-<p align="center"><sub>A stereo pair in the full panel: the link between the speakers over the last two minutes, and the controls that act on both.</sub></p>
+<p align="center"><sub>A stereo pair in the full panel: the link between the speakers over the last two minutes,
+and the controls that act on both.</sub></p>
 
 <p align="center">
   <picture>
@@ -103,7 +104,8 @@ remove.</td>
 
 <p align="center"><sub>A network scan: one cell per address it probes.</sub></p>
 
-<p align="center"><sub>Addresses, serial numbers and the Wi-Fi name in the pictures on this page are not the real ones.</sub></p>
+<p align="center"><sub>Addresses, serial numbers and the Wi-Fi name in the pictures on this page are not the
+real ones.</sub></p>
 
 ## Requirements
 
@@ -151,7 +153,8 @@ of the speakers saved in the app.
 **Updates.** Updates come from the project's GitHub releases. In **Settings › Updates**, choose **Daily** or
 **Weekly** for automatic checks, or click **Check now**. An update is installed only when you click its button,
 for example **Install 1.1.0 and restart**, after its signature is verified. On macOS 15 or later, macOS may then
-ask again for local network access, because the app's code signature changes with every release. Click **Allow**.
+ask again for local network access, because the app's code signature changes with every release. Click
+**Allow**.
 
 **Uninstall.** Click **Remove OpenBeosound…** in **Settings › About**. The app first lists what it will remove,
 with sizes: itself, its settings, log, test sounds, speech clips, panel data, caches, cookies, saved window
@@ -169,9 +172,9 @@ add a speaker by its address under **Add by address**.
 
 **The menu bar icon is missing.** macOS hides menu bar icons that do not fit, for example next to the camera
 housing of a MacBook. On macOS 26 or later, also check that OpenBeosound is turned on under
-**System Settings › Menu Bar › Allow in the Menu Bar**. Open OpenBeosound again from the Applications folder: with
-no window open, this shows the Control window, or the full panel if that opens at launch. To get a Dock icon,
-turn off **Hide the Dock icon** in **Settings › General**.
+**System Settings › Menu Bar › Allow in the Menu Bar**. Open OpenBeosound again from the Applications folder:
+with no window open, this shows the Control window, or the full panel if that opens at launch. To get a Dock
+icon, turn off **Hide the Dock icon** in **Settings › General**.
 
 **Only one speaker of a stereo pair has an address.** That is how a pair works: the secondary speaker leaves
 the Wi-Fi and is reached through its primary. The app finds it from the primary. An address saved for the
@@ -234,8 +237,8 @@ scripts/test.sh
 ```
 
 `scripts/build-app.sh` builds `.build/app/OpenBeosound.app`; the first build takes a few minutes.
-`scripts/test.sh` runs the unit tests and checks the full panel's scripts. A locally built app has updates turned
-off. See [docs/architecture.md](docs/architecture.md) for how the app is put together and
+`scripts/test.sh` runs the unit tests and checks the full panel's scripts. A locally built app has updates
+turned off. See [docs/architecture.md](docs/architecture.md) for how the app is put together and
 [docs/releasing.md](docs/releasing.md) for publishing a release.
 
 ## The speaker API
