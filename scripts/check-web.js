@@ -303,6 +303,14 @@ var __checkWebFiles = typeof scriptArgs !== 'undefined' ? scriptArgs : arguments
   hold = () => true; prim.unpair(); resetAll(); hold = () => false; drainMicrotasks();
   expect('an unpair whose release Reset cancelled says what may have happened', unpaired,
     'unpair: cancelled by Reset — the secondary may have taken the release; the association is untouched — run Unpair again');
+  // pair.js: after Forget on the secondary's card, the window gives the reason for the link's DOWN: the secondary is missing.
+  held.findLast(r => r.base === hub && r.path === 'state').reply(); drainMicrotasks();   // the primary answers the check of the last Reset
+  const realDoc = g.document, reason = {};
+  const field = sel => new Proxy({}, { get: (o, k) => k === 'textContent' ? reason[sel] : inert(), set: (o, k, v) => { if (k === 'textContent') reason[sel] = v; return true; } });
+  const wPair = new Proxy({}, { get: (o, k) => k === 'querySelectorAll' ? sel => [field(sel)] : inert() });
+  g.document = { querySelector: sel => sel === '#w-pair' ? wPair : inert(), querySelectorAll: () => [] };
+  speakers.delete(sat); pair.tick = 1; pairTick(); drainMicrotasks(); g.document = realDoc;
+  expect('the link to a secondary with no card is down because it is missing', reason['[data-f="qwhy"]'], 'secondary missing');
   for (const base of [hub, sat]) speakers.delete(base);
   // pair.js: in a swapped pair the primary plays right. While its association is not known, Say “Left” and Say “Right” go by the side
   // the window shows the primary on.
@@ -316,7 +324,7 @@ var __checkWebFiles = typeof scriptArgs !== 'undefined' ? scriptArgs : arguments
   expect('Say “A” on both goes to both', both.length === 2 && both[0] === lead && both[1] === other, true);
   // wizard.js: opened while speakers are still being checked or loaded, as after Reset, the first step counts them apart. A speaker
   // that does not answer is not counted.
-  const realDoc = g.document, wizBody = { innerHTML: '' };
+  const wizBody = { innerHTML: '' };
   g.document = { querySelector: sel => sel === '#wizbody' ? wizBody : inert(), querySelectorAll: () => [] };
   const solo = ip => card(ip, { ip, via: null, assoc: { type: 'standalone' } });
   const ready = solo('192.168.1.70'), checking = solo('192.168.1.71'), loading = solo('192.168.1.72'), silent = solo('192.168.1.73');
