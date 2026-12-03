@@ -67,6 +67,7 @@ struct SettingsView: View {
             }
             .pickerStyle(.segmented)
             .labelsHidden()
+            .segmentedTint()
             .padding(12)
             Divider().overlay(Theme.line)
             ScrollView {
@@ -123,7 +124,9 @@ struct SettingsView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     heading("Add by address")
                     HStack(spacing: 8) {
-                        TextField("192.168.1.20", text: $newSpeaker)
+                        TextField("", text: $newSpeaker)
+                            .fieldHint("192.168.1.20", shown: newSpeaker.isEmpty)
+                            .textFieldTint()
                             .textFieldStyle(.roundedBorder)
                             .font(Theme.mono(12))
                             .frame(maxWidth: 260)
@@ -205,7 +208,9 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: 8) {
                 heading("Network scan")
                 HStack(spacing: 8) {
-                    TextField(detectedCIDR.isEmpty ? "detected automatically" : detectedCIDR, text: $settings.scanCIDR)
+                    TextField("", text: $settings.scanCIDR)
+                        .fieldHint(detectedCIDR.isEmpty ? "detected automatically" : detectedCIDR, shown: settings.scanCIDR.isEmpty)
+                        .textFieldTint()
                         .textFieldStyle(.roundedBorder)
                         .font(Theme.mono(12))
                         .frame(maxWidth: 200)
@@ -373,6 +378,7 @@ struct SettingsView: View {
                     }
                     .pickerStyle(.segmented)
                     .labelsHidden()
+                    .segmentedTint()
                     note("System follows macOS. Light and Dark apply to every window, the menu bar popover and the full panel.")
                     Toggle("Show times in UTC", isOn: $settings.showTimesInUTC)
                     note("Off: times use this Mac's time zone and format. The log file always records UTC.")
@@ -398,16 +404,22 @@ struct SettingsView: View {
                     heading("How the speakers reach this Mac")
                     HStack(spacing: 8) {
                         Text("Test-sound port").font(Theme.body(12)).foregroundStyle(Theme.ink)
-                        TextField("8790", value: mediaPort, format: .number.grouping(.never))
+                        // No placeholder (see fieldHint) and no hint: this field is empty only while it is edited,
+                        // and emptying it leaves mediaPort as it was, so this view cannot tell that it is empty.
+                        // The note below names the default.
+                        TextField("", value: mediaPort, format: .number.grouping(.never))
+                            .textFieldTint()
                             .textFieldStyle(.roundedBorder)
                             .font(Theme.mono(12))
                             .frame(width: 90)
                             .accessibilityLabel("Test-sound port")
                     }
-                    note("0 means pick a free port. The speakers download the test sounds from this Mac, so the port has to be reachable on the LAN. A new port is bound at the next launch.")
+                    note("8790 by default. 0 means pick a free port. The speakers download the test sounds from this Mac, so the port has to be reachable on the LAN. A new port is bound at the next launch.")
                     HStack(spacing: 8) {
                         Text("LAN address").font(Theme.body(12)).foregroundStyle(Theme.ink)
-                        TextField(detectedLANIP.isEmpty ? "detected automatically" : detectedLANIP, text: $settings.mediaHostOverride)
+                        TextField("", text: $settings.mediaHostOverride)
+                            .fieldHint(detectedLANIP.isEmpty ? "detected automatically" : detectedLANIP, shown: settings.mediaHostOverride.isEmpty)
+                            .textFieldTint()
                             .textFieldStyle(.roundedBorder)
                             .font(Theme.mono(12))
                             .frame(maxWidth: 200)
@@ -519,6 +531,7 @@ struct SettingsView: View {
                     }
                     .pickerStyle(.segmented)
                     .labelsHidden()
+                    .segmentedTint()
                     .accessibilityLabel("Check for updates")
                     .disabled(!updater.isAvailable)
                     if updater.isAvailable {
@@ -541,7 +554,7 @@ struct SettingsView: View {
                             .font(Theme.body(11)).foregroundStyle(Theme.terraText)
                     }
                     if updater.busy {
-                        ProgressView().progressViewStyle(.linear).tint(Theme.terra)
+                        ProgressView().progressViewStyle(.linear).tint(Theme.controlTint)
                     }
                     HStack(spacing: 8) {
                         Button("Check now") { updater.checkNow() }
@@ -645,7 +658,7 @@ struct SettingsView: View {
                 Text(String(format: "%.0f", value.wrappedValue) + suffix)
                     .font(Theme.mono(11)).foregroundStyle(Theme.muted)
             }
-            SnappingSlider(value: value, range: range, step: step).tint(Theme.terra)
+            SnappingSlider(value: value, range: range, step: step).tint(Theme.controlTint)
                 .accessibilityLabel(title)
         }
     }

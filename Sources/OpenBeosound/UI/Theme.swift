@@ -30,13 +30,21 @@ enum Theme {
     static let err        = dyn((0.659, 0.227, 0.165), (0.878, 0.478, 0.408))   // #a83a2a / #e07a68
 
     // Terracotta and olive for text, at 4.5:1 or more on every ground they are written on; terra and olive
-    // are for fills, lines and the tint. onAccent is the label on a terracotta or olive fill.
+    // are for fills, lines and tints. onAccent is the label on a terracotta or olive fill.
     static let terraText  = dyn((0.639, 0.271, 0.165), (0.882, 0.471, 0.337))   // #a3452a / #e17856
     static let oliveText  = dyn((0.337, 0.396, 0.180), (0.620, 0.694, 0.365))   // #56652e / #9eb15d
     static let onAccent   = dyn((1.000, 1.000, 1.000), (0.118, 0.098, 0.086))   // #ffffff / #1e1916
 
+    // The tint of the controls macOS draws: checkboxes, radio buttons, sliders, progress bars, pop-up buttons and,
+    // in light only, segmented pickers (View.segmentedTint). In dark, macOS draws a tint darker than it is given:
+    // from the dark terracotta, a checked checkbox came out at 2.5:1 to 2.9:1 on a card, from this one at 3.2:1 to
+    // 3.8:1, with its check mark at 3.3:1 or more on it. Text fields keep terra (View.textFieldTint): macOS draws
+    // their caret in the tint and their selection from it. In dark, selected text came out at 4.00:1 on a selection
+    // drawn from this one, at 4.55:1 from terra, and the caret at 3.49:1 on the field from terra.
+    static let controlTint = dyn((0.741, 0.337, 0.216), (1.000, 0.561, 0.388))   // #bd5637 / #ff8f63
+
     // The tint of the three prominent buttons, Open Settings, Remove… and Quit and finish: the light terracotta in
-    // both appearances. From the dark terracotta macOS draws their label at about 85 % white, 4.4:1 on the fill;
+    // both appearances. From the dark terracotta, macOS draws their label at about 85 % white, 4.4:1 on the fill;
     // from this one 5.0:1. The label stays macOS's own, which is dark on the white bezel of a window that is not key.
     static let prominentTint = dyn((0.741, 0.337, 0.216), (0.741, 0.337, 0.216))   // #bd5637 / #bd5637
 

@@ -256,10 +256,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         #endif
         popover.contentViewController = host
         // Left to itself a popover does not follow the app's Light or Dark setting. It is given the app's
-        // appearance, also while it is open.
+        // appearance, also while it is open, and measured again: its segmented pickers are 2 pt taller in dark.
         appearanceObserver = NSApp.observe(\.effectiveAppearance, options: [.initial, .new]) { [weak self] app, _ in
             let appearance = app.effectiveAppearance
-            DispatchQueue.main.async { self?.popover.appearance = appearance }
+            DispatchQueue.main.async {
+                self?.popover.appearance = appearance
+                self?.remeasurePopover()
+            }
         }
     }
 
@@ -290,8 +293,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let available = (screen?.visibleFrame.height ?? 800) - 24
 
         // Measured at the popover's width, so text that wraps there (the version line) is counted
-        // with all its lines.
-        let probe = NSHostingView(rootView: ControlView(model: model, compact: true, scrolls: false))
+        // with all its lines, and with the tint of the popover's content, so it measures what is shown.
+        let probe = NSHostingView(rootView: ControlView(model: model, compact: true, scrolls: false).tinted())
         probe.translatesAutoresizingMaskIntoConstraints = false
         probe.widthAnchor.constraint(equalToConstant: width).isActive = true
         probe.layoutSubtreeIfNeeded()

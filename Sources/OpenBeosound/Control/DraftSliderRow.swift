@@ -87,7 +87,7 @@ struct DraftSliderRow<Trailing: View>: View {
                         if let pending = pending, pending != value { onCommit(pending) }
                     }
                 })
-                .tint(Theme.terra)
+                .tint(Theme.controlTint)
                 .accessibilityLabel(title)
             }
         }

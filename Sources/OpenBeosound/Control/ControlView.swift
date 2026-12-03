@@ -262,7 +262,7 @@ struct ControlView: View {
             Image(systemName: muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
         }
         .buttonStyle(.bordered)
-        .tint(muted ? Theme.terra : Theme.olive)
+        .tint(muted ? Theme.controlTint : Theme.olive)
         .help(muted ? "Unmute" : "Mute")
         .accessibilityLabel(muted ? "Unmute" : "Mute")
     }
@@ -293,6 +293,7 @@ struct ControlView: View {
                         }
                         .pickerStyle(.segmented)
                         .labelsHidden()
+                        .segmentedTint()
                         ApplyBadge(state: applyState("directivity"))
                     }
                     VStack(alignment: .leading, spacing: 4) {
@@ -303,6 +304,7 @@ struct ControlView: View {
                         }
                         .pickerStyle(.segmented)
                         .labelsHidden()
+                        .segmentedTint()
                         ApplyBadge(state: applyState("loudness"))
                     }
                 }
@@ -457,7 +459,7 @@ struct ControlView: View {
         HStack(spacing: 8) {
             Button("Full panel") { onOpenFullPanel?() }
                 .buttonStyle(.bordered)
-                .tint(Theme.terra)
+                .tint(Theme.controlTint)
                 .help("Open the full panel")
             Spacer(minLength: 8)
             Button {
