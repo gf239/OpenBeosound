@@ -281,15 +281,17 @@ function buildPairPanel(prim, sec, keepBadge){
   if(kept){ const b = $('[data-pst="pair"]', panel); b.className = kept[0]; b.textContent = kept[1]; if(kept[2]) b.dataset.tip = kept[2]; }
   // ---- wire controls once
   const pst = (k, cls, text, tip='') => { const b = $(`[data-pst="${k}"]`, panel); if(b){ b.className = 'st ' + cls; b.textContent = text; if(tip) b.dataset.tip = tip; else delete b.dataset.tip; if(cls==='pending'){ b.dataset.since = Date.now(); b.dataset.base = text; } else delete b.dataset.since; if(cls==='ok' || cls==='fail') announce(`Stereo pair: ${text}`); scheduleAlign(); } };
+  // What the badge of a write that did not succeed says: after a Reset, that Reset cancelled it, as the speaker may still have taken it.
+  const failText = (gen, text) => gen!==RESET_GEN? 'cancelled by Reset' : text;
   const both = async (key, fn) => { const gen = RESET_GEN; pst(key, 'pending', 'sending…'); const r1 = await fn(prim); if(gen!==RESET_GEN){ pst(key, 'fail', 'cancelled by Reset'); return false; }   // Reset after the primary: the secondary is not written
     const secOn = !!(sec && sec.online), r2 = secOn? await fn(sec) : false; if(gen!==RESET_GEN){ pst(key, 'fail', 'cancelled by Reset'); return false; }
     pst(key, r1 && r2? 'ok' : 'fail', r1 && r2? `applied on both ${hms()}` : !r1? 'primary failed' : secOn? 'secondary failed' : `applied on the primary only: the secondary ${whyNotSent(sec)}`); return !!(r1 && r2); };
   $$('input[type=range]', panel).forEach(r => { r.addEventListener('input', () => $(`[data-pv="${r.dataset.pk}"]`, panel).textContent = fmt(r.dataset.pk, +r.value));
     const end = () => { delete r.dataset.drag; }; r.addEventListener('pointerdown', () => { r.dataset.drag = '1'; }); r.addEventListener('pointerup', end); r.addEventListener('pointercancel', end);   // WebKit does not focus a slider on click, so the repaint cannot go by focus
-    r.addEventListener('change', () => { const k = r.dataset.pk, v = +r.value; if(k==='volume'){ pst('volume','pending','sending…'); prim.set('volume', v, false).then(ok => pst('volume', ok?'ok':'fail', ok? `applied ${hms()}`:'failed')); } else both(k, sp => sp.set(k, v, false)); }); });
+    r.addEventListener('change', () => { const k = r.dataset.pk, v = +r.value; if(k==='volume'){ const gen = RESET_GEN; pst('volume','pending','sending…'); prim.set('volume', v, false).then(ok => pst('volume', ok?'ok':'fail', ok? `applied ${hms()}` : failText(gen, 'failed'))); } else both(k, sp => sp.set(k, v, false)); }); });
   $$('[data-pdir]', panel).forEach(b => b.onclick = () => both('dirloud', sp => sp.set('directivity', b.dataset.pdir, false)));
   $$('[data-ploud]', panel).forEach(b => b.onclick = () => both('dirloud', sp => sp.set('loudness', b.dataset.ploud==='true', false)));
-  $('[data-f="modes"]', panel).onclick = e => { const b = e.target.closest('[data-pm]'); if(!b) return; pst('mode','pending','sending…'); prim.apply({ key:'mode', label:`mode ${b.textContent}`, method:'POST', path:`sound/listening-modes/${encodeURIComponent(b.dataset.pm)}/activate`, expected:+b.dataset.pm, read: () => prim.readD('sound/listening-modes/active', v => { prim.active = v?.id ?? null; return v?.id; }) }).then(ok => pst('mode', ok?'ok':'fail', ok? `applied ${hms()}`:'failed')); };
+  $('[data-f="modes"]', panel).onclick = e => { const b = e.target.closest('[data-pm]'); if(!b) return; const gen = RESET_GEN; pst('mode','pending','sending…'); prim.apply({ key:'mode', label:`mode ${b.textContent}`, method:'POST', path:`sound/listening-modes/${encodeURIComponent(b.dataset.pm)}/activate`, expected:+b.dataset.pm, read: () => prim.readD('sound/listening-modes/active', v => { prim.active = v?.id ?? null; return v?.id; }) }).then(ok => pst('mode', ok?'ok':'fail', ok? `applied ${hms()}` : failText(gen, 'failed'))); };
   const P = (name, fn) => { const b = $(`[data-pa="${name}"]`, panel); if(b) b.onclick = fn; };
   P('mute', () => { const m = !(prim.state?.volume?.muted?.muted); prim.apply({ key:'volume', label:'mute', method:'PUT', path:'sound/volume/mute', body:{muted:m}, expected:m, read: () => prim.readState(x => !!x.volume?.muted?.muted) }); });
   // speaker tests: the clip goes to the speaker of that side (overlays are local to the speaker that receives them). The app's media log
@@ -300,18 +302,18 @@ function buildPairPanel(prim, sec, keepBadge){
     const file = has(spoken)? spoken : beep, label = has(spoken)? said : beeped;
     const targets = testTargets(side, prim, sec, sideOfRole('primary')), no = testRefusal(side, targets); if(no){ pst('test','fail', no); return; }
     pst('test','pending',`sending ${label}…`); const t0 = Date.now() - 1000;
-    try { await Promise.all(targets.map(s => api(s.base,'POST','overlay/play',{ uri:{ location:`${INFO.media_base}/${file}` }, volumeAbsolute: testVol() }, 30000))); if(gen!==RESET_GEN) return;
+    try { await Promise.all(targets.map(s => api(s.base,'POST','overlay/play',{ uri:{ location:`${INFO.media_base}/${file}` }, volumeAbsolute: testVol() }, 30000))); if(gen!==RESET_GEN){ pst('test','fail','cancelled by Reset'); return; }
       pst('test','pending',`${label} accepted — waiting for the fetch…`); pairEvent(`speaker test: ${label} → ${targets.map(s => s.name).join(' + ')}`);
-      const ok = await fetched(t0, file, targets.length); if(gen!==RESET_GEN) return;
+      const ok = await fetched(t0, file, targets.length); if(gen!==RESET_GEN){ pst('test','fail','cancelled by Reset'); return; }
       pst('test', ok? 'ok' : 'fail', ok? (targets.length > 1? `${label}: fetched ${targets.length} times ${hms()} — listen, it must come from both speakers` : `${label}: fetched by ${targets[0].name} ${hms()} — listen`) : `${label}: accepted, but ${targets.length > 1? `the clip was fetched fewer than ${targets.length} times` : 'the speaker did not fetch the clip'} within 10 s (is the test-sound listener ${INFO.media_base} reachable?)`); }
-    catch(e){ if(gen===RESET_GEN) pst('test','fail', e.message); } };
+    catch(e){ pst('test','fail', failText(gen, e.message)); } };
   const has = f => (INFO.media_files||[]).includes(f);
   P('test-left', test('left', 'word-left-mono.wav', 'beep-a.wav', '“Left” to the left speaker', 'one beep to the left speaker')); P('test-right', test('right', 'word-right-mono.wav', 'beep-b.wav', '“Right” to the right speaker', 'two beeps to the right speaker')); P('test-both', test('both', 'speaker-a.wav', 'beep-a.wav', '“A” on both', 'one beep on both'));
   P('test-stereo', async () => { if(!INFO.media_base){ pst('test','fail','test sounds are unavailable: check the port and the LAN address in the app’s Settings › Sound tests'); return; } if(!has('stereo-test.wav')){ pst('test','fail','stereo-test.wav is missing — regenerate the test sounds in the app’s Settings › Sound tests'); return; } if(!confirm('Play the stereo test track on the pair? It replaces what is playing now.')) return;
     // "started" is also what music that was already on reports, so the track counts only once the primary has downloaded it as well
-    pst('test','pending','starting the stereo track…'); const t0 = Date.now() - 1000; const ok = await prim.apply({ key:'uri', label:'stereo test track', method:'POST', path:'playback/uri', body:{ location:`${INFO.media_base}/stereo-test.wav` }, expected:'started', verifyMs:[1500,3000,6000,10000],
+    const gen = RESET_GEN; pst('test','pending','starting the stereo track…'); const t0 = Date.now() - 1000; const ok = await prim.apply({ key:'uri', label:'stereo test track', method:'POST', path:'playback/uri', body:{ location:`${INFO.media_base}/stereo-test.wav` }, expected:'started', verifyMs:[1500,3000,6000,10000],
       read: async () => { const v = await prim.readState(st => st.playback?.state?.value); return v==='started' && !(await mediaDownloads(t0, 'stereo-test.wav'))? 'started, but the primary has not fetched stereo-test.wav' : v; } });
-    pst('test', ok? 'ok' : 'fail', ok? `stereo track playing ${hms()} — “Left” must come from the left, “Right” from the right` : 'the primary did not fetch and start the track'); pairEvent('speaker test: stereo track on the primary'); });
+    pst('test', ok? 'ok' : 'fail', ok? `stereo track playing ${hms()} — “Left” must come from the left, “Right” from the right` : failText(gen, 'the primary did not fetch and start the track')); pairEvent('speaker test: stereo track on the primary'); });
   P('msync', () => { if(!sec || !sec.online){ pst('msync','fail', `the secondary ${whyNotSent(sec)}`); return; } syncModes(prim, sec, pst); });
   // Beosonic pad for the pair: same drawing as the cards, written to both speakers
   const ppad = $('[data-ppad]', panel); if(ppad){ const cv = $('canvas', ppad); pair.padCv = cv; const pos = e => { const r = cv.getBoundingClientRect(); return [((e.clientX - r.left)/r.width)*2-1, -(((e.clientY - r.top)/r.height)*2-1)]; }; let drag = false;
@@ -322,10 +324,10 @@ function buildPairPanel(prim, sec, keepBadge){
     ppad.onpointermove = e => { if(!drag) return; const [x,y] = pos(e); drawPadOn(cv, x, y); };
     ppad.onpointerup = e => { drag = false; pair.padDrag = false; const [x,y] = pos(e); setTT(x, y); };
     P('tt-apply', () => setTT($('[data-ptt="x"]', panel).value || 0, $('[data-ptt="y"]', panel).value || 0)); P('tt-reset', () => setTT(0, 0)); drawPadOn(cv, 0, 0); }
-  P('standby', () => { pst('pair','pending','sending…'); prim.apply({ key:'standby', label:'standby', method:'PUT', path:'state/standby', expected:true, read: () => prim.readState(x => /standby/i.test(x.powerState?.value||'')) }).then(ok => pst('pair', ok?'ok':'fail', ok? `standby ${hms()}`:'failed')); });
+  P('standby', () => { const gen = RESET_GEN; pst('pair','pending','sending…'); prim.apply({ key:'standby', label:'standby', method:'PUT', path:'state/standby', expected:true, read: () => prim.readState(x => /standby/i.test(x.powerState?.value||'')) }).then(ok => pst('pair', ok?'ok':'fail', ok? `standby ${hms()}` : failText(gen, 'failed'))); });
   // swapPair asks first and resolves undefined when nothing was sent; the badge then goes back to empty
-  P('swap', () => { const run = swapPair(prim); pst('pair','pending','swapping channels…'); run.then(ok => pst('pair', ok===undefined? '' : ok? 'ok' : 'fail', ok===undefined? '' : ok? `swapped ${hms()}${pair.swapNote? ' · names unchanged' : ''}` : 'swap failed', ok && pair.swapNote || '')); });
-  P('unpair', () => { if(!confirm('Unpair the two speakers?')) return; pst('pair','pending','unpairing…'); prim.unpair().then(ok => pst('pair', ok?'ok':'fail', ok? `unpaired ${hms()}` : prim.unpairNote || 'unpair failed')); });
+  P('swap', () => { const gen = RESET_GEN, run = swapPair(prim); pst('pair','pending','swapping channels…'); run.then(ok => pst('pair', ok===undefined? '' : ok? 'ok' : 'fail', ok===undefined? '' : ok? `swapped ${hms()}${pair.swapNote? ' · names unchanged' : ''}` : failText(gen, 'swap failed'), ok && pair.swapNote || '')); });
+  P('unpair', () => { if(!confirm('Unpair the two speakers?')) return; const gen = RESET_GEN; pst('pair','pending','unpairing…'); prim.unpair().then(ok => pst('pair', ok?'ok':'fail', ok? `unpaired ${hms()}` : failText(gen, prim.unpairNote || 'unpair failed'))); });
   pair.eventsDirty = true; pair.modesKey = null; scheduleAlign();
 }
 // every data-f key may appear several times (bar, glance strip, Details column) — update all of them, only when the text changed

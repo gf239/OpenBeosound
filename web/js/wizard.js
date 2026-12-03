@@ -219,16 +219,16 @@ async function runPairing(left, right){
 // Wi-Fi: undoing while it is between networks would leave it searching for a primary that no longer exists.
 async function pairFailed(left, right, prog){
   $('#wcancel')?.remove(); $('#wgo')?.remove();
-  let onWifi = false; try { await api(right.base, 'GET', 'state', undefined, 3000); onWifi = true; } catch {}
+  const gen = RESET_GEN; let onWifi = false; try { await api(right.base, 'GET', 'state', undefined, 3000); onWifi = true; } catch {}
   if(!document.contains(prog)) return false;
   const note = document.createElement('p'), row = document.createElement('div'); note.className = 'sub'; note.style.marginTop = '10px'; row.className = 'row';
   if(onWifi){
     note.textContent = `${right.name} never left your Wi-Fi, so the pair is not working. Undo it, then try again.`;
     const undo = document.createElement('button'); undo.className = 'big'; undo.textContent = 'Undo and try again';
-    undo.onclick = async () => { undo.disabled = true; undo.textContent = 'Undoing…'; const ok = await left.unpair({ secondaryOffLink:true }); if(!document.contains(undo)) return;
-      if(ok){ wiz.step = 4; renderWiz(); } else { undo.disabled = false; undo.textContent = 'Undo failed. Try again'; } };
+    undo.onclick = async () => { const gen = RESET_GEN; undo.disabled = true; undo.textContent = 'Undoing…'; const ok = await left.unpair({ secondaryOffLink:true }); if(!document.contains(undo)) return;
+      if(ok){ wiz.step = 4; renderWiz(); } else { undo.disabled = false; undo.textContent = gen!==RESET_GEN? 'Undo cancelled by Reset. Try again' : 'Undo failed. Try again'; } };
     row.append(undo);
-  } else note.textContent = `${right.name} left your Wi-Fi but does not answer through ${left.name} yet. Wait a minute, then open Pair speakers… again: it shows whether the pair works and offers to unpair if not.`;
+  } else note.textContent = (gen!==RESET_GEN? `Reset cancelled the check whether ${right.name} still answers on your Wi-Fi.` : `${right.name} left your Wi-Fi but does not answer through ${left.name} yet.`) + ' Wait a minute, then open Pair speakers… again: it shows whether the pair works and offers to unpair if not.';
   const close = document.createElement('button'); close.className = 'ghost'; close.textContent = 'Close'; close.onclick = wizClose; row.append(close);
   prog.after(note, row);
   return false;
