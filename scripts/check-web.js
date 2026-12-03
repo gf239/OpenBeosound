@@ -372,6 +372,22 @@ var __checkWebFiles = typeof scriptArgs !== 'undefined' ? scriptArgs : arguments
   checking.online = loading.online = false;
   expect('and none once they do not answer', step1(), needs);
   for (const sp of [ready, checking, loading, silent]) speakers.delete(sp.base);
+  // wizard.js: with a pair loaded and fewer than two speakers found not paired, the first step offers to unpair the pair. It counts the
+  // other LAN cards still being checked or loaded when, with those found not paired, they make two or more. A LAN card with the
+  // secondary's serial number is one of the pair's.
+  const duo = card('192.168.1.74', { ip: '192.168.1.74', via: null, serial: '11111111', assoc: { type: 'stereo', secondary: { serialNumber: '22222222' } } });
+  const lanTwin = Object.assign(solo('192.168.1.75'), { serial: '22222222', online: null, loaded: false });   // being checked
+  const lone = solo('192.168.1.76'), unsure = Object.assign(solo('192.168.1.77'), { online: null, loaded: false });
+  for (const sp of [duo, lanTwin, lone, unsure]) speakers.set(sp.base, sp);
+  const offer = () => { wiz.step = 1; renderWizStep(); return [...wizBody.innerHTML.matchAll(/<p class="sub">(.*?)<\/p>/g)].map(m => m[1]).join(' | '); };
+  const unpairNow = 'Click Unpair. The wizard continues on its own when both speakers are back.';
+  expect('the offer to unpair counts the other speakers still being checked or loaded', offer(),
+    `${unpairNow} | Still being checked or loaded: 1. To pair other speakers instead, open Pair speakers… again in a few seconds.`);
+  lone.online = false;
+  expect('but not when, with those found not paired, they are fewer than two', offer(), unpairNow);
+  Object.assign(lanTwin, { online: true, loaded: true });   // the secondary never left the home Wi-Fi
+  expect('the secondary\'s own LAN card is not counted as a speaker found not paired', offer(), unpairNow);
+  for (const sp of [duo, lanTwin, lone, unsure]) speakers.delete(sp.base);
   // pair.js and core.js: Reset withdraws the pairing notice until the speakers are loaded again. The notice keeps its kind meanwhile, so
   // one the user hid stays hidden when it comes back.
   const realCSS = g.CSS, banner = { dataset: { state: 'open' }, classList: { toggle() {} }, querySelector: () => inert(), querySelectorAll: () => [] };

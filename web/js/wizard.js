@@ -22,8 +22,11 @@ function renderUnpairOffer(body, prim){
   const cards = serial? [...speakers.values()].filter(s => String(s.serial)===serial && (s.via===prim.ip || !s.via)) : [];
   const other = (cards.find(s => s.via && s.loaded) || cards.find(s => s.loaded))?.name || 'the other speaker';
   const joined = !!serial && (prim.d['speakerlink/secondaries']||[]).some(x => String(x.serialNumber)===serial);
+  // LAN cards other than the pair's that are still being checked or loaded are counted when, with those found not paired, they make two
+  // or more: two of those could then be paired instead. A LAN card with the secondary's serial number is one of the pair's.
+  const pending = notLoadedYet().filter(s => !cards.includes(s)).length, found = standaloneOnline().filter(s => !cards.includes(s)).length;
   body.innerHTML = `<p class="lead">${joined? `<b>${esc(prim.name)}</b> and <b>${esc(other)}</b> are already paired.` : `<b>${esc(prim.name)}</b> is set up as a pair, but <b>${esc(other)}</b> never joined it.`}</p>
-    <p class="sub">Click Unpair. The wizard continues on its own when both speakers are back.</p>
+    <p class="sub">Click Unpair. The wizard continues on its own when both speakers are back.</p>${pending && found + pending >= 2? `<p class="sub">Still being checked or loaded: ${pending}. To pair other speakers instead, open Pair speakers… again in a few seconds.</p>` : ''}
     <div class="row"><button class="big" id="wunpair">Unpair</button><button class="ghost" data-wiz-close>Cancel</button></div><div class="prog" id="wprog"></div>`;
   $('#wunpair').onclick = () => unpairThenContinue(prim, serial, other);
 }
