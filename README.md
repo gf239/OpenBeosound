@@ -52,7 +52,7 @@ reports it. Commands with nothing to read back, such as next and previous track,
 <tr>
 <td valign="top"><b>Stereo pairs</b><br>
 A wizard, opened with <b>Pair speakers…</b> in the full panel, plays a voice test on each speaker so you can say
-which one stands on the left, then pairs them. The app can also unpair them, swap sides and keep listening modes
+which one stands on the left, then pairs them. The app can also unpair them, swap sides and make listening modes
 identical on both speakers.</td>
 <td valign="top"><b>Link monitor</b><br>
 Signal strength, failed transmissions and throughput of SpeakerLink (the wireless link between paired

@@ -6,7 +6,7 @@ Newest first. Each version lists its features and fixes; the app shows this file
 ### Features
 - Menu bar control: volume, bass, treble, Beosonic, listening modes, directivity, loudness and playback, for one speaker or a stereo pair.
 - Confirmed settings: every setting you change is read back from the speaker before the app shows it as applied.
-- Stereo pairs: a wizard plays a voice test on each speaker so you can say which one stands on the left, then pairs them. The app can also unpair them, swap sides and keep listening modes identical on both speakers.
+- Stereo pairs: a wizard plays a voice test on each speaker so you can say which one stands on the left, then pairs them. The app can also unpair them, swap sides and make listening modes identical on both speakers.
 - Link monitor: live signal strength, failed transmissions and throughput of SpeakerLink (the wireless link between paired speakers), and the round-trip time of a request through it.
 - Room compensation: start a calibration, see its state and last result, and apply or bypass the correction per listening mode.
 - Network scan: the app sweeps the local subnet for speakers and shows its progress. Bonjour is not needed.
