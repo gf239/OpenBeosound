@@ -314,6 +314,21 @@ var __checkWebFiles = typeof scriptArgs !== 'undefined' ? scriptArgs : arguments
   expect('the association decides once it is known', testTargets('left', lead, other, 'right')[0], lead);
   const both = testTargets('both', lead, other, 'right');
   expect('Say “A” on both goes to both', both.length === 2 && both[0] === lead && both[1] === other, true);
+  // wizard.js: opened while speakers are still being checked or loaded, as after Reset, the first step counts them apart. A speaker
+  // that does not answer is not counted.
+  const realDoc = g.document, wizBody = { innerHTML: '' };
+  g.document = { querySelector: sel => sel === '#wizbody' ? wizBody : inert(), querySelectorAll: () => [] };
+  const solo = ip => card(ip, { ip, via: null, assoc: { type: 'standalone' } });
+  const ready = solo('192.168.1.70'), checking = solo('192.168.1.71'), loading = solo('192.168.1.72'), silent = solo('192.168.1.73');
+  Object.assign(checking, { online: null, loaded: false }); Object.assign(loading, { loaded: false }); Object.assign(silent, { online: false, loaded: false });
+  for (const sp of [ready, checking, loading, silent]) speakers.set(sp.base, sp);
+  const step1 = () => { wiz.step = 1; renderWizStep(); return /<p>(.*?)<\/p>/.exec(wizBody.innerHTML)?.[1]; };
+  const needs = 'Pairing needs two speakers that are switched on and not paired. Found: 1.';
+  expect('the wizard counts the speakers still being checked or loaded', step1(), `${needs} Still being checked or loaded: 2. Open Pair speakers… again in a few seconds.`);
+  checking.online = loading.online = false;
+  expect('and none once they do not answer', step1(), needs);
+  for (const sp of [ready, checking, loading, silent]) speakers.delete(sp.base);
+  g.document = realDoc;
 
   if (wrong.length) { for (const line of wrong) print('check-web: ' + line); throw new Error(wrong.length + ' of ' + checks + ' checks failed'); }
   print('web/js: ' + checks + ' checks passed');
