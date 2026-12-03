@@ -131,10 +131,12 @@ final class ScanModel: ObservableObject {
         task = nil
         switch end {
         case .finished:
-            log("scan finished: \(found.count) device(s) on \(cidr), \(added.count) added — \(hosts) addresses, \(open) with port 80 open, \(seconds) s",
+            log("scan finished: \(Self.count(found.count, "device", "devices")) on \(cidr), \(added.count) added — "
+                + "\(Self.count(hosts, "address", "addresses")), \(open) with port 80 open, \(seconds) s",
                 found.isEmpty ? .warn : .good)
         case .stopped:
-            log("scan stopped after \(done) of \(hosts) addresses; \(found.count) device(s) so far", .warn)
+            log("scan stopped after \(done) of \(Self.count(hosts, "address", "addresses")); "
+                + "\(Self.count(found.count, "device", "devices")) so far", .warn)
         case .failed(let message):
             log("scan failed: \(message)", .error)
         default:
@@ -142,4 +144,7 @@ final class ScanModel: ObservableObject {
         }
         if !added.isEmpty { PairModel.shared.refreshNow() }
     }
+
+    /// A count with its noun for the log: "1 address", "254 addresses".
+    private static func count(_ n: Int, _ one: String, _ many: String) -> String { "\(n) \(n == 1 ? one : many)" }
 }

@@ -111,6 +111,15 @@ $('#reset').onclick = resetAll;
 $('#add').onclick = () => { const v = $('#ip').value.trim(); if(!v) return; if(!addSpeaker(v, { reveal:true })){ alert('Not a speaker address. Enter an address on your own network, such as 192.168.1.20 (10.x, 172.16–31.x, 192.168.x or 169.254.x).'); return; } $('#ip').value=''; };
 $('#ip').addEventListener('keydown', e => { if(e.key==='Enter') $('#add').click(); });
 $('#refresh').onclick = () => speakers.forEach(s => s.load());
+// The addresses a sweep of cidr probes, in order, as numbers: those Scanner.sweepHosts lists. That is every address of a /31 or a /32,
+// and all but the network and broadcast addresses of a larger subnet. An address with a prefix length stands for its subnet. Nothing
+// for anything that is no subnet in CIDR form or is larger than a /20, which a sweep never takes.
+function sweepHosts(cidr){
+  const m = /^(\d+)\.(\d+)\.(\d+)\.(\d+)\/(\d+)$/.exec(cidr) || [], o = m.slice(1, 5).map(Number), bits = +m[5], size = 2 ** (32 - bits);
+  if(o.length < 4 || o.some(x => x > 255) || !(bits >= 20 && bits <= 32)) return [];
+  const addr = o.reduce((v, x) => v * 256 + x, 0), first = addr - addr % size;
+  return Array.from({ length: size > 2? size - 2 : size }, (_, i) => first + i + (size > 2? 1 : 0));
+}
 $('#scan').onclick = async () => {
   const btn = $('#scan'), st = $('#scanstat'), box = $('#scanres'), win = $('#w-scan'), prog = $('#scanprog'), grid = $('#scangrid'); btn.disabled = true; $('#scanagain').disabled = true; st.textContent = 'scanning…'; const t0 = Date.now();
   const F = (f, v) => setF(win, f, v), bar = win.querySelector('[data-f="scan.bar"]'), cells = new Map(), chips = new Map();
@@ -125,15 +134,15 @@ $('#scan').onclick = async () => {
     const reader = r.body.getReader(), dec = new TextDecoder(); let buf = '', doneEv = null;
     const handle = ev => {
       switch(ev.ev){
-        case 'start': { nHosts = ev.hosts; cidr = ev.cidr; const [net, bits] = cidr.split('/'), o = net.split('.').map(Number), first = ((o[0]<<24)|(o[1]<<16)|(o[2]<<8)|o[3])>>>0, n = 2**(32-+bits), frag = document.createDocumentFragment();
+        case 'start': { nHosts = ev.hosts; cidr = ev.cidr; const hosts = sweepHosts(cidr), last = hosts.at(-1), frag = document.createDocumentFragment();
           const PER = 64; let row = null;   // 64 columns per row (a /24 = 4 rows); a cell sits in the column of its last octet, so every row lines up
-          for(let i = 1; i < n-1; i++){ const v = (first + i)>>>0, o = v & 255, ip = [v>>>24, (v>>>16)&255, (v>>>8)&255, o].join('.'), c = document.createElement('i'); c.dataset.tip = ip; cells.set(ip, c);
-            if(!row || o % PER === 0){ const base = ip.replace(/\.\d+$/, ''), lo = o - (o % PER), hi = Math.min(v - o + lo + PER - 1, first + n - 2) & 255;   // row range: its first address … the last address of the row or of the subnet
-              const l = document.createElement('span'); l.className = 'rl'; l.textContent = `${base}.${o} – ${hi}`; row = document.createElement('div'); row.className = 'rr'; const f = document.createElement('span'); f.className = 'rf'; row._f = f; frag.append(l, row, f); }
+          for(const v of hosts){ const o = v & 255, ip = [v>>>24, (v>>>16)&255, (v>>>8)&255, o].join('.'), c = document.createElement('i'); c.dataset.tip = ip; cells.set(ip, c);
+            if(!row || o % PER === 0){ const base = ip.replace(/\.\d+$/, ''), lo = o - (o % PER), hi = Math.min(v - o + lo + PER - 1, last) & 255;   // row range: its first address … the last address of the row or of the sweep
+              const l = document.createElement('span'); l.className = 'rl'; l.textContent = hi===o? ip : `${base}.${o} – ${hi}`; row = document.createElement('div'); row.className = 'rr'; const f = document.createElement('span'); f.className = 'rf'; row._f = f; frag.append(l, row, f); }
             c.style.gridColumn = String((o % PER) + 1); row.appendChild(c); c._row = row; }
-          grid.appendChild(frag); F('scan.phase', `Phase 1 of 2 — sweeping ${cidr}`); F('scan.detail', `${nHosts} addresses · TCP port 80 · ${ev.parallel} in parallel · ${ev.port_timeout} s per host`); break; }
+          grid.appendChild(frag); F('scan.sum', `scanning ${cidr}…`); F('scan.phase', `Phase 1 of 2 — sweeping ${cidr}`); F('scan.detail', `${nHosts} address${nHosts===1?'':'es'} · TCP port 80 · ${ev.parallel} in parallel · ${ev.port_timeout} s per host`); break; }
         case 'open': { nOpen++; paint(ev.ip, 'open'); chip(ev.ip, `<b>${esc(ev.ip)}</b> · port 80 open · identifying…`, 'pending', 'Answers on TCP port 80; the Mozart API is being asked who it is.'); break; }
-        case 'progress': { for(const ip of ev.closed||[]) paint(ip, 'no'); const pct = nHosts? Math.round(ev.done/nHosts*100) : 0; bar.style.width = pct + '%'; F('scan.detail', `${ev.done} / ${nHosts} addresses · ${nOpen} answering on port 80 · ${ev.secs} s`); st.textContent = `scanning… ${pct}%`; break; }
+        case 'progress': { for(const ip of ev.closed||[]) paint(ip, 'no'); const pct = nHosts? Math.round(ev.done/nHosts*100) : 0; bar.style.width = pct + '%'; F('scan.detail', `${ev.done} / ${nHosts} address${nHosts===1?'':'es'} · ${nOpen} answering on port 80 · ${ev.secs} s`); st.textContent = `scanning… ${pct}%`; break; }
         case 'identify': { F('scan.phase', `Phase 2 of 2 — identifying ${ev.hosts.length} host${ev.hosts.length===1?'':'s'} with port 80 open`); F('scan.detail', ev.hosts.length? `asking ${ev.hosts.join(', ')} who ${ev.hosts.length===1? 'it is' : 'they are'}` : 'nothing answered on port 80'); bar.style.width = '100%'; if(ev.hosts.length) bar.parentElement.classList.add('busy'); break; }
         case 'found': { nFound++; const silent = ev.api!=='ok'; paint(ev.ip, silent? 'silent' : 'bo', ev.name || ev.model); if(ev.serial) serials.set(ev.ip, ev.serial);
           const c = chip(ev.ip, `<b>${esc(ev.name || ev.model)}</b> · ${esc(ev.ip)}${ev.serial? ' · serial '+esc(ev.serial):''}${ev.mac? ' · '+esc(ev.mac):''}${silent? ' · <span style="color:var(--err-t)">API not responding</span>':''}`, silent? 'silent' : '', ev.jid || 'Port 80 open and a Bang & Olufsen MAC, but the Mozart API did not answer. Switch the speaker off and on.');

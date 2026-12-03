@@ -3,9 +3,56 @@ import Foundation
 import Testing
 @testable import OpenBeosound
 
-/// The network scan's sweeps and their connect batches, on loopback only. One test at a time: every batch in the
-/// process takes its turn on one queue.
+/// The network scan's sweeps: the addresses a sweep probes, then its connect batches, on loopback only. One test at a
+/// time: every batch in the process takes its turn on one queue.
 @Suite(.serialized) struct SweepTests {
+    /// Why `Scanner.sweepHosts` refused `cidr`, in short, or nil when it did not. A pattern names the module, as
+    /// Foundation has a Scanner too.
+    private static func refusal(_ cidr: String) -> String? {
+        do { _ = try Scanner.sweepHosts(cidr); return nil }
+        catch OpenBeosound.Scanner.Failure.badCIDR { return "not a subnet" }
+        catch OpenBeosound.Scanner.Failure.tooLarge { return "too large" }
+        catch OpenBeosound.Scanner.Failure.notPrivate { return "not private" }
+        catch { return "\(error)" }
+    }
+
+    /// A subnet is probed without its network and broadcast addresses, where nothing answers. An address typed with a
+    /// prefix length stands for its subnet, and the sweep reports the subnet: the full panel draws its grid from that.
+    @Test(arguments: ["192.168.1.0/24", "192.168.1.20/24"])
+    func sweepsASubnetWithoutItsNetworkAndBroadcastAddresses(_ cidr: String) throws {
+        let swept = try Scanner.sweepHosts(cidr)
+        #expect(swept.subnet == "192.168.1.0/24")
+        #expect(swept.hosts == (1...254).map { "192.168.1.\($0)" })
+    }
+
+    /// A /31 has no network or broadcast address (RFC 3021), and a /32 is one address: each is probed whole.
+    @Test func sweepsEveryAddressOfASlash31OrASlash32() throws {
+        let two = try Scanner.sweepHosts("10.0.0.5/31"), one = try Scanner.sweepHosts("10.0.0.5/32")
+        #expect(two.subnet == "10.0.0.4/31" && two.hosts == ["10.0.0.4", "10.0.0.5"])
+        #expect(one.subnet == "10.0.0.5/32" && one.hosts == ["10.0.0.5"])
+    }
+
+    /// A /20 is the most a sweep takes: 4,094 addresses.
+    @Test func sweepsUpToASlash20() throws {
+        let swept = try Scanner.sweepHosts("172.16.20.30/20")
+        #expect(swept.subnet == "172.16.16.0/20")
+        #expect(swept.hosts.count == 4094 && swept.hosts.first == "172.16.16.1" && swept.hosts.last == "172.16.31.254")
+        #expect(Self.refusal("172.16.20.30/19") == "too large")
+        #expect(Self.refusal("10.0.0.0/0") == "too large")
+    }
+
+    /// Only private and link-local ranges, as SpeakerAPI.validate accepts.
+    @Test(arguments: ["8.8.8.8/32", "100.64.0.0/24", "127.0.0.1/32", "172.32.0.0/24", "192.169.0.0/24"])
+    func refusesASubnetThatIsNotPrivate(_ cidr: String) {
+        #expect(Self.refusal(cidr) == "not private")
+    }
+
+    @Test(arguments: ["", "192.168.1.0", "192.168.1.0/", "192.168.1/24", "192.168.1.256/24", "192.168.1.0/33",
+                      "192.168.1.0/-1", "192.168.1.0/24/24", "router/24"])
+    func refusesWhatIsNotASubnet(_ cidr: String) {
+        #expect(Self.refusal(cidr) == "not a subnet")
+    }
+
     /// A port bound on 127.0.0.1 that nothing listens on: a connect to it is never answered, as one to an empty
     /// address on the network.
     final class SilentPort {

@@ -97,11 +97,11 @@ remove.</td>
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/panel-scan-dark.png">
-    <img src="docs/images/panel-scan-light.png" width="830" alt="Scan results in the full panel: a grid with one cell per address of the subnet, the speaker found marked in it">
+    <img src="docs/images/panel-scan-light.png" width="830" alt="Scan results in the full panel: a grid with one cell per address the scan probes, the speaker found marked in it">
   </picture>
 </p>
 
-<p align="center"><sub>A network scan: one cell per address.</sub></p>
+<p align="center"><sub>A network scan: one cell per address it probes.</sub></p>
 
 <p align="center"><sub>Addresses, serial numbers and the Wi-Fi name in the pictures on this page are not the real ones.</sub></p>
 

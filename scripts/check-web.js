@@ -141,6 +141,16 @@ var __checkWebFiles = typeof scriptArgs !== 'undefined' ? scriptArgs : arguments
   expect('the legend counts the points', curves.includes('measured (3 points)') && curves.includes('correction (3 points)') && !curves.includes('reference'), true);
   expect('no curves, no chart', rcChart({}), '');
 
+  // cards.js: the scan grid has a cell for each address the sweep probes, which it works out from the subnet the sweep's events name.
+  const swept = cidr => { const v = sweepHosts(cidr), ip = n => [n >>> 24, (n >>> 16) & 255, (n >>> 8) & 255, n & 255].join('.');
+    return v.length > 2 ? `${v.length}: ${ip(v[0])} … ${ip(v.at(-1))}` : v.map(ip).join(', '); };
+  expect('a /24 without its network and broadcast addresses', swept('192.168.1.0/24'), '254: 192.168.1.1 … 192.168.1.254');
+  expect('an address with a prefix length stands for its subnet', swept('192.168.1.20/24'), '254: 192.168.1.1 … 192.168.1.254');
+  expect('a /20, the most a sweep takes', swept('172.16.16.0/20'), '4094: 172.16.16.1 … 172.16.31.254');
+  expect('both addresses of a /31', swept('10.0.0.5/31'), '10.0.0.4, 10.0.0.5');
+  expect('the one address of a /32', swept('10.0.0.5/32'), '10.0.0.5');
+  expect('no cells for anything else', ['10.0.0.0/19', '10.0.0.0/33', '10.0.0.256/24', '10.0.0.0', undefined].map(swept).join('|'), '||||');
+
   // speaker.js: the remote menu draws each folder with the items in it that can be triggered, in the order the speaker links them.
   const drawn = m => remoteMenu(m).map(g => `${g.label}${g.folder? ' (folder)' : ''}: ${g.leaves.map(l => l.text).join(', ')}`).join(' | ');
   const menu = { M: { label:'MUSIC', firstChildMenuItemId:'m1' }, m1: { label:'Radio', parentMenuItemId:'M', nextSiblingMenuItemId:'m2', actionList:[{ type:'scene' }] },

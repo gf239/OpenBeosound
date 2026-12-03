@@ -193,6 +193,14 @@ enum Scanner {
     static func scan(cidr requested: String?, onEvent: @escaping (ScanEvent) -> Void) async throws {
         let trimmed = requested?.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let cidr = (trimmed?.isEmpty == false ? trimmed : localCIDR()) else { throw Failure.noNetwork }
+        let (subnet, hosts) = try sweepHosts(cidr)
+        try await scan(hosts, of: subnet, onEvent: onEvent)
+    }
+
+    /// The subnet a sweep of `cidr` covers, as "<network>/<bits>", and the addresses it probes, in order. An address
+    /// typed with a prefix length stands for its subnet: 192.168.1.20/24 is 192.168.1.0/24. The full panel draws a
+    /// cell for each address (sweepHosts in web/js/cards.js), from the subnet in the sweep's events.
+    static func sweepHosts(_ cidr: String) throws -> (subnet: String, hosts: [String]) {
         let parts = cidr.split(separator: "/", omittingEmptySubsequences: false)
         guard parts.count == 2, let base = ipv4(String(parts[0])), let bits = Int(parts[1]), (0...32).contains(bits) else {
             throw Failure.badCIDR(cidr)
@@ -211,7 +219,7 @@ enum Scanner {
         let hosts: [String] = size == 1 ? [text(network)]
             : size == 2 ? [text(network), text(network &+ 1)]
             : (1..<(size - 1)).map { text(network &+ UInt32($0)) }
-        try await scan(hosts, of: cidr, onEvent: onEvent)
+        return ("\(text(network))/\(bits)", hosts)
     }
 
     /// What `scan(cidr:)` does once it has checked the subnet: `port` on each of `hosts`, then who answered.
