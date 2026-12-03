@@ -47,9 +47,9 @@ final class Uninstaller: ObservableObject {
     var onQuitItems: [RemovalItem] { goingItems.filter { $0.when == .onQuit } }
     var totalBytes: Int64 { goingItems.reduce(0) { $0 + $1.bytes } }
     var foundCount: Int { goingItems.filter(\.exists).count }
-    /// How many of the rows that go the moment the app quits are on the disk.
+    /// How many of the rows that go when the user clicks Quit and finish are on the disk.
     var onQuitCount: Int { onQuitItems.filter(\.exists).count }
-    /// "1 item goes", "3 items go": what the sheet and the log say goes the moment the app quits.
+    /// "1 item goes", "3 items go": what the sheet and the log say goes when the user clicks Quit and finish.
     var onQuitText: String { onQuitCount == 1 ? "1 item goes" : "\(onQuitCount) items go" }
 
     /// True when the bundle or its folder cannot be written to, so the helper could not remove the app. A bundle
@@ -133,7 +133,7 @@ final class Uninstaller: ObservableObject {
         } else {
             log(.fail, "still present after removal: \(left.joined(separator: ", "))")
         }
-        log(.note, "Freed \(Self.size(freed)). \(onQuitText) the moment this app quits.")
+        log(.note, "Freed \(Self.size(freed)). \(onQuitText) when you click Quit and finish.")
         phase = .finished
     }
 

@@ -73,8 +73,9 @@ import Testing
     }
 
     /// When the app stays where it is, it is listed apart from what goes, and the counts and the total that
-    /// the sheet and the log show leave it out. What goes at quit is counted from the rows on the disk. Whether
-    /// the app can be written to is read with the list, so the sheet goes by what the last scan found.
+    /// the sheet and the log show leave it out. What goes when the user clicks Quit and finish is counted from
+    /// the rows on the disk. Whether the app can be written to is read with the list, so the sheet goes by what
+    /// the last scan found.
     @Test func anAppThatStaysIsNotCountedWithWhatGoes() throws {
         let fm = FileManager.default
         let home = fm.temporaryDirectory.appendingPathComponent("obs-uninstall-\(UUID().uuidString)")

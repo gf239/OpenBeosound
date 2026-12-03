@@ -55,7 +55,7 @@ struct UninstallSheet: View {
             if uninstaller.scanning { return "Looking for the data OpenBeosound keeps on this Mac…" }
             return "\(uninstaller.foundCount) of \(uninstaller.goingItems.count) locations present · \(Uninstaller.size(uninstaller.totalBytes)) in total"
         case .working:  return "Removing…"
-        case .finished: return "Freed \(Uninstaller.size(uninstaller.freed)) · \(uninstaller.onQuitText) when the app quits"
+        case .finished: return "Freed \(Uninstaller.size(uninstaller.freed)) · \(uninstaller.onQuitText) when you click Quit and finish"
         }
     }
 
@@ -87,7 +87,7 @@ struct UninstallSheet: View {
             }
 
             itemGroup("Removed straight away", uninstaller.liveItems)
-            itemGroup("Removed the moment the app quits", uninstaller.onQuitItems)
+            itemGroup("Removed when you click Quit and finish", uninstaller.onQuitItems)
             if !uninstaller.stayingItems.isEmpty {
                 itemGroup("Stays where it is", uninstaller.stayingItems)
             }
@@ -170,10 +170,10 @@ struct UninstallSheet: View {
                              : "Not every step worked. The log below says which.")
                             .font(Theme.body(13, weight: .semibold)).foregroundStyle(Theme.ink)
                         Text(uninstaller.bundleGone
-                             ? "\(Uninstaller.size(uninstaller.freed)) freed. Quitting now removes the settings, the log, the panel data, the caches, the cookies and the saved window state. The app itself is not touched: if it is not in the Trash yet, drag it there."
+                             ? "\(Uninstaller.size(uninstaller.freed)) freed. Quit and finish removes the settings, the log, the panel data, the caches, the cookies and the saved window state. The app itself is not touched: if it is not in the Trash yet, drag it there."
                              : uninstaller.appStays
-                             ? "\(Uninstaller.size(uninstaller.freed)) freed. Quitting now removes the settings, the log, the panel data, the caches, the cookies and the saved window state. The app itself stays: drag it to the Trash by hand."
-                             : "\(Uninstaller.size(uninstaller.freed)) freed. Quitting now removes the settings, the log, the panel data, the caches, the cookies, the saved window state and the app itself (\(uninstaller.moveToTrash ? "moved to the Trash" : "deleted permanently")).")
+                             ? "\(Uninstaller.size(uninstaller.freed)) freed. Quit and finish removes the settings, the log, the panel data, the caches, the cookies and the saved window state. The app itself stays: drag it to the Trash by hand."
+                             : "\(Uninstaller.size(uninstaller.freed)) freed. Quit and finish removes the settings, the log, the panel data, the caches, the cookies, the saved window state and the app itself (\(uninstaller.moveToTrash ? "moved to the Trash" : "deleted permanently")).")
                             .font(Theme.body(12)).foregroundStyle(Theme.ink)
                             .fixedSize(horizontal: false, vertical: true)
                     }
