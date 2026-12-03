@@ -36,7 +36,7 @@ enum RemovalPlan {
         func lib(_ components: String) -> URL? { library?.appendingPathComponent(components) }
 
         return [
-            RemovalItem(id: "support", title: "Test sounds",
+            RemovalItem(id: "support", title: "Test sounds and speech clips",
                         detail: "The WAV clips the app renders for the speakers to fetch.",
                         path: lib("Application Support/OpenBeosound"), when: .now),
             RemovalItem(id: "webkit", title: "Panel data",

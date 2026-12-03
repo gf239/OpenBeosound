@@ -154,10 +154,10 @@ for example **Install 1.1.0 and restart**, after its signature is verified. On m
 ask again for local network access, because the app's code signature changes with every release. Click **Allow**.
 
 **Uninstall.** Click **Remove OpenBeosound…** in **Settings › About**. The app first lists what it will remove,
-with sizes: itself, its settings, log, test sounds, panel data, caches, cookies, saved window state and the
-login-item registration. It moves itself to the Trash unless you choose **Delete it permanently**; the rest is
-deleted. If the app cannot remove itself, for example because you cannot write to its folder, it says so: drag
-it to the Trash yourself. Dragging the app to the Trash instead leaves the rest behind.
+with sizes: itself, its settings, log, test sounds, speech clips, panel data, caches, cookies, saved window
+state and the login-item registration. It moves itself to the Trash unless you choose **Delete it permanently**;
+the rest is deleted. If the app cannot remove itself, for example because you cannot write to its folder, it
+says so: drag it to the Trash yourself. Dragging the app to the Trash instead leaves the rest behind.
 
 ## Troubleshooting
 

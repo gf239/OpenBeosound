@@ -600,7 +600,7 @@ struct SettingsView: View {
         CardBox(padding: 16) {
             VStack(alignment: .leading, spacing: 8) {
                 heading("Remove OpenBeosound")
-                Text("Moves the app to the Trash, or deletes it permanently if you choose, and removes the data it keeps on this Mac: settings, log, test sounds, panel data, caches, cookies, saved window state and the login-item registration. Before anything happens, you see the whole list with sizes and whether the app can remove itself. What can go while the app runs is removed straight away, with a live log. The rest is removed the moment the app quits.")
+                Text("Moves the app to the Trash, or deletes it permanently if you choose, and removes the data it keeps on this Mac: settings, log, test sounds, speech clips, panel data, caches, cookies, saved window state and the login-item registration. Before anything happens, you see the whole list with sizes and whether the app can remove itself. What can go while the app runs is removed straight away, with a live log. The rest is removed the moment the app quits.")
                     .font(Theme.body(12)).foregroundStyle(Theme.ink)
                     .fixedSize(horizontal: false, vertical: true)
                 HStack {
