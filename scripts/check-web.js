@@ -247,6 +247,20 @@ var __checkWebFiles = typeof scriptArgs !== 'undefined' ? scriptArgs : arguments
   expect('and keeps its association', prim.assoc?.secondary?.serialNumber, '12345678');
   expect('an update of the pair window that Reset cancelled rates nothing', pair.lastQ, 'EXCELLENT');
   expect('and logs no event', pair.events.length, events);
+  // A speaker being checked is not taken for one that does not answer. The primary answers the check Reset started, and the window
+  // is updated while the secondary's check is still open.
+  hold = () => false; held.findLast(r => r.base === hub && r.path === 'state').reply(); drainMicrotasks();
+  pairTick(); drainMicrotasks();
+  expect('a secondary being checked is asked, not taken for down', pair.lastQ, 'EXCELLENT');
+  expect('and shown as being checked', pairWord(sec).join(), 'CHECKING,dim');
+  expect('a speaker that does not answer is shown offline', pairWord({ online: false }).join(), 'OFFLINE,off');
+  expect('its settings are not compared yet', syncCheck(prim, sec)[0], 'secondary being checked — cannot compare');
+  expect('nor are those of a missing one', syncCheck(prim, null)[0], 'secondary missing — cannot compare');
+  expect('a test is refused with the reason', testRefusal('both', [prim, sec]), 'the secondary speaker is being checked');
+  expect('also for a primary being checked', testRefusal('both', [{ online: null }, sec]), 'the primary speaker is being checked');
+  expect('a speaker that does not answer is not reachable', testRefusal('left', [{ online: false }]), 'the left speaker is not reachable');
+  expect('nor is a missing one', testRefusal('right', [null]), 'the right speaker is not reachable');
+  expect('speakers that answer are sent the test', testRefusal('both', [prim, prim]), null);
   for (const base of [hub, sat]) speakers.delete(base);
 
   if (wrong.length) { for (const line of wrong) print('check-web: ' + line); throw new Error(wrong.length + ' of ' + checks + ' checks failed'); }

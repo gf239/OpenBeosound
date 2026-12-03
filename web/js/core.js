@@ -118,7 +118,7 @@ const TIP = {
   powerlink: 'Powerlink = wired Bang & Olufsen speaker link (RJ45). Enabled = the speaker follows a TV/amplifier over that cable. Channel = which channel it plays. Latency = extra delay for that input.',
   reboot: 'Restart the speaker software; playback stops for about a minute.',
   standby: 'Network standby: off, but still listening on the network.',
-  status: 'One-word state, re-checked every 5 s: PLAYING, MUTED, PAUSED, IDLE, STANDBY, BOOTING, UPDATING, CALIBRATING, DIAGNOSING, SHUTDOWN, ERROR, OFFLINE; CHECKING until the first answer.',
+  status: 'One-word state, re-checked every 5 s: PLAYING, MUTED, PAUSED, IDLE, STANDBY, BOOTING, UPDATING, CALIBRATING, DIAGNOSING, SHUTDOWN, ERROR, OFFLINE; CHECKING until the first check returns, and again after Reset.',
   exp: 'Undocumented route, verified on Beolab 8. See docs/mozart-api.md at https://github.com/gf239/OpenBeosound/.',
   bt: 'Bluetooth sink (A2DP). Status = whether a device is connected and streaming. Forget removes a device from the speaker’s pairing list. Pairing mode can only be started on the speaker itself.',
   rcmode: 'Room compensation per listening mode: “correction on” stores the speaker’s own correction in the mode, “bypass” stores none — the speaker then plays that mode uncorrected. The mode is activated again after the write and the stored value is read back.',

@@ -113,6 +113,12 @@ function linkQuality(st, secOnline, rssi, txfDelta, clock){
   const why = reasons.join(' · ') || (sp.health==='good' && (!clock || clock==='good') ? 'link healthy, clock in sync' : 'signal and stream healthy');
   return [q.toUpperCase(), q, notes.length? `${why} · ${notes.join(' · ')}` : why];
 }
+// The word for one speaker of the pair, as its card shows it; MISSING while it has no card.
+const pairWord = spk => !spk? ['MISSING','off'] : spk.online? statusWord(spk.state) : spk.online===null? ['CHECKING','dim'] : ['OFFLINE','off'];
+// Why a speaker test is not sent, or null when it can be: the first of its targets that is missing, being checked or not answering,
+// named by its side, or for Say “A” on both ([primary, secondary]) by its role.
+function testRefusal(side, targets){ const i = targets.findIndex(s => !s || !s.online); if(i < 0) return null;
+  return `the ${side!=='both'? side : i? 'secondary' : 'primary'} speaker ${targets[i]?.online===null? 'is being checked' : 'is not reachable'}`; }
 // The speakers report a byte count as a signed 32-bit number: the secondary's was seen negative and still climbing with the traffic.
 // u32 reads a count as it was meant. grown is how far one moved between two readings, also across the sign change and across the
 // start again at 4 GB. rate is that in kbit/s between two readings of rxInfo, or null where it cannot be told: no earlier reading,
@@ -141,16 +147,16 @@ async function pairTick(){
   pair.tick++; const slow = pair.tick % SLOW_EVERY === 1;
   // ---- fast set (every tick): link status both sides + secondary's Wi-Fi counters (its request also yields the RTT through the proxy)
   const gen = RESET_GEN, jobs = [timed(prim.base,'speakerlink/status')];
-  const secOn = !!(sec && sec.online);
-  if(secOn) jobs.push(timed(sec.base,'network'), timed(sec.base,'speakerlink/status'));
+  const askS = !!sec && sec.online!==false;   // a secondary still being checked is asked too: its own answers, not its open check, rate the link
+  if(askS) jobs.push(timed(sec.base,'network'), timed(sec.base,'speakerlink/status'));
   if(slow) jobs.push(timed(prim.base,'network'), timed(prim.base,'state'), timed(prim.base,'speakerlink/association'), timed(prim.base,'beolink/latency'), timed(prim.base,'beolink/settings'));
-  if(slow && secOn) jobs.push(timed(sec.base,'state'), timed(sec.base,'speakerlink/role'));
+  if(slow && askS) jobs.push(timed(sec.base,'state'), timed(sec.base,'speakerlink/role'));
   const res = await Promise.all(jobs); if(gen!==RESET_GEN) return; let i = 0;   // reads that Reset cancelled say nothing about the link
   const [st, rP] = res[i++]; if(st) prim.d['speakerlink/status'] = st;
   let netS = null, rS = null, slS = null, readP = null;
-  if(secOn){ [netS, rS] = res[i++]; [slS] = res[i++]; if(netS) sec.d.network = netS; if(slS) sec.d['speakerlink/status'] = slS; }
+  if(askS){ [netS, rS] = res[i++]; [slS] = res[i++]; if(netS) sec.d.network = netS; if(slS) sec.d['speakerlink/status'] = slS; }
   if(slow){ const [netP] = res[i++]; if(netP){ prim.d.network = netP; readP = netP.wireless?.networkInfo; } const [stP] = res[i++]; if(stP) prim.state = stP; const [asc] = res[i++]; if(asc) prim.assoc = asc; const [lat] = res[i++]; if(lat) prim.d['beolink/latency'] = lat; const [bls] = res[i++]; if(bls) prim.d['beolink/settings'] = bls;
-    if(secOn){ const [stS] = res[i++]; if(stS) sec.state = stS; const [roleS] = res[i++]; if(roleS) sec.d['speakerlink/role'] = roleS; } }
+    if(askS){ const [stS] = res[i++]; if(stS) sec.state = stS; const [roleS] = res[i++]; if(roleS) sec.d['speakerlink/role'] = roleS; } }
   // ---- derived metrics
   const now = Date.now(), wS = netS?.wireless?.networkInfo, wP = prim.d.network?.wireless?.networkInfo;
   const L = pair.last; let txfDelta = 0, thrS = null;
@@ -166,7 +172,7 @@ async function pairTick(){
   const clock = slS?.roleInfo?.clockSync || null; const health = st?.speakers?.[0]?.health || null;
   if(health && health!==pair.lastHealth){ pairEvent(`link health → ${health}`, health==='good'?'g':'w'); pair.lastHealth = health; }
   if(clock && clock!==pair.lastClock){ pairEvent(`secondary clock sync → ${clock}`, clock==='good'?'g':'w'); pair.lastClock = clock; }
-  const [qWord, qCls, qWhy] = linkQuality(st, secOn && !!netS, wS?.rssi?.level, txfDelta, clock);
+  const [qWord, qCls, qWhy] = linkQuality(st, askS && !!netS, wS?.rssi?.level, txfDelta, clock);
   if(qWord!==pair.lastQ){ if(pair.lastQ) pairEvent(`link quality ${pair.lastQ} → ${qWord} (${qWhy})`, (qCls==='poor'||qCls==='down')?'e':'g'); pair.lastQ = qWord; }
   pair.tickMs = Math.round(performance.now() - t0);
   const key = `${prim.base}|${sec? sec.base : '-'}`, sides = prim.assoc?.primary?.channel || 'left', fresh = key!==pair.key;
@@ -271,7 +277,7 @@ function buildPairPanel(prim, sec, keepBadge){
   const pst = (k, cls, text, tip='') => { const b = $(`[data-pst="${k}"]`, panel); if(b){ b.className = 'st ' + cls; b.textContent = text; if(tip) b.dataset.tip = tip; else delete b.dataset.tip; if(cls==='pending'){ b.dataset.since = Date.now(); b.dataset.base = text; } else delete b.dataset.since; if(cls==='ok' || cls==='fail') announce(`Stereo pair: ${text}`); scheduleAlign(); } };
   const both = async (key, fn) => { const gen = RESET_GEN; pst(key, 'pending', 'sending…'); const r1 = await fn(prim); if(gen!==RESET_GEN){ pst(key, 'fail', 'cancelled by Reset'); return false; }   // Reset after the primary: the secondary is not written
     const secOn = !!(sec && sec.online), r2 = secOn? await fn(sec) : false; if(gen!==RESET_GEN){ pst(key, 'fail', 'cancelled by Reset'); return false; }
-    pst(key, r1 && r2? 'ok' : 'fail', r1 && r2? `applied on both ${hms()}` : !r1? 'primary failed' : secOn? 'secondary failed' : 'applied on the primary only: the secondary is not reachable'); return !!(r1 && r2); };
+    pst(key, r1 && r2? 'ok' : 'fail', r1 && r2? `applied on both ${hms()}` : !r1? 'primary failed' : secOn? 'secondary failed' : `applied on the primary only: the secondary ${sec?.online===null? 'is being checked' : 'is not reachable'}`); return !!(r1 && r2); };
   $$('input[type=range]', panel).forEach(r => { r.addEventListener('input', () => $(`[data-pv="${r.dataset.pk}"]`, panel).textContent = fmt(r.dataset.pk, +r.value));
     const end = () => { delete r.dataset.drag; }; r.addEventListener('pointerdown', () => { r.dataset.drag = '1'; }); r.addEventListener('pointerup', end); r.addEventListener('pointercancel', end);   // WebKit does not focus a slider on click, so the repaint cannot go by focus
     r.addEventListener('change', () => { const k = r.dataset.pk, v = +r.value; if(k==='volume'){ pst('volume','pending','sending…'); prim.set('volume', v, false).then(ok => pst('volume', ok?'ok':'fail', ok? `applied ${hms()}`:'failed')); } else both(k, sp => sp.set(k, v, false)); }); });
@@ -287,7 +293,7 @@ function buildPairPanel(prim, sec, keepBadge){
   // The clip is chosen at the click, not when the panel is built: the list of clips can arrive or change later.
   const test = (side, spoken, beep, said, beeped) => async () => { const gen = RESET_GEN; if(!INFO.media_base){ pst('test','fail','test sounds are unavailable: check the port and the LAN address in the app’s Settings › Sound tests'); return; }
     const file = has(spoken)? spoken : beep, label = has(spoken)? said : beeped;
-    const targets = side==='both'? [prim, sec] : [sideSpk(side)]; if(targets.some(s => !s || !s.online)){ pst('test','fail', `the ${side!=='both'? side : prim.online===false? 'primary' : 'secondary'} speaker is not reachable`); return; }
+    const targets = side==='both'? [prim, sec] : [sideSpk(side)], no = testRefusal(side, targets); if(no){ pst('test','fail', no); return; }
     pst('test','pending',`sending ${label}…`); const t0 = Date.now() - 1000;
     try { await Promise.all(targets.map(s => api(s.base,'POST','overlay/play',{ uri:{ location:`${INFO.media_base}/${file}` }, volumeAbsolute: testVol() }, 30000))); if(gen!==RESET_GEN) return;
       pst('test','pending',`${label} accepted — waiting for the fetch…`); pairEvent(`speaker test: ${label} → ${targets.map(s => s.name).join(' + ')}`);
@@ -301,7 +307,7 @@ function buildPairPanel(prim, sec, keepBadge){
     pst('test','pending','starting the stereo track…'); const t0 = Date.now() - 1000; const ok = await prim.apply({ key:'uri', label:'stereo test track', method:'POST', path:'playback/uri', body:{ location:`${INFO.media_base}/stereo-test.wav` }, expected:'started', verifyMs:[1500,3000,6000,10000],
       read: async () => { const v = await prim.readState(st => st.playback?.state?.value); return v==='started' && !(await mediaDownloads(t0, 'stereo-test.wav'))? 'started, but the primary has not fetched stereo-test.wav' : v; } });
     pst('test', ok? 'ok' : 'fail', ok? `stereo track playing ${hms()} — “Left” must come from the left, “Right” from the right` : 'the primary did not fetch and start the track'); pairEvent('speaker test: stereo track on the primary'); });
-  P('msync', () => { if(!sec || !sec.online){ pst('msync','fail','secondary not reachable'); return; } syncModes(prim, sec, pst); });
+  P('msync', () => { if(!sec || !sec.online){ pst('msync','fail', sec?.online===null? 'secondary being checked' : 'secondary not reachable'); return; } syncModes(prim, sec, pst); });
   // Beosonic pad for the pair: same drawing as the cards, written to both speakers
   const ppad = $('[data-ppad]', panel); if(ppad){ const cv = $('canvas', ppad); pair.padCv = cv; const pos = e => { const r = cv.getBoundingClientRect(); return [((e.clientX - r.left)/r.width)*2-1, -(((e.clientY - r.top)/r.height)*2-1)]; }; let drag = false;
     const setTT = (x, y) => { x = Math.max(-1, Math.min(1, +(+x).toFixed(2))); y = Math.max(-1, Math.min(1, +(+y).toFixed(2))); drawPadOn(cv, x, y); setF(panel, 'tt.x', x.toFixed(2)); setF(panel, 'tt.y', y.toFixed(2)); both('tt', sp => sp.setTone(x, y, false)).then(ok => { if(ok) $$('[data-ptt]', panel).forEach(i => i.removeAttribute('data-dirty')); }); };
@@ -326,7 +332,7 @@ const macNorm = m => { const p = String(m||'').toUpperCase().split(':'); if(p.le
 const visible = el => typeof el.checkVisibility==='function'? el.checkVisibility({ visibilityProperty:true }) : true;
 // settings-sync chip: primary vs secondary sound settings from the last 5 s state reads; no extra requests
 function syncCheck(prim, sec){
-  if(!sec || !sec.online || !sec.state) return ['secondary offline — cannot compare', 'dim', 'The secondary’s state is not available, so nothing can be compared.'];
+  if(!sec || !sec.online || !sec.state) return [`secondary ${!sec? 'missing' : sec.online===null? 'being checked' : !sec.online? 'offline' : 'state not read yet'} — cannot compare`, 'dim', 'Nothing is compared until the secondary answers and its state is read.'];
   const A = prim.state?.soundSettings || {}, B = sec.state?.soundSettings || {}, aA = A.adjustments || {}, aB = B.adjustments || {};
   const num = v => (v===undefined || v===null)? undefined : +v; const modeName = spk => (spk.modes||[]).find(m => m.id===spk.active)?.name;
   const rows = [['bass', aA.bass, aB.bass], ['treble', aA.treble, aB.treble], ['directivity', aA.directivity, aB.directivity], ['loudness', aA.loudness, aB.loudness], ['fade-in', aA.fadein, aB.fadein],
@@ -349,7 +355,7 @@ function updatePairPanel({ prim, sec, st, wS, wP, rP, rS, txfDelta, thrS, thrP, 
   setF(panel, 'qwhy', qWhy);
   const fill = (P, spk, w, thr) => {
     const stt = spk?.state, adj = stt?.soundSettings?.adjustments || {}, tt = stt?.soundSettings?.toneTouch, rc = stt?.soundSettings?.roomCompensation, run = rc?.lastRun || {}, pi = spk?.d?.['product/info'] || {}, pr = pi.production || {};
-    const [word, cls] = spk? (spk.online? statusWord(stt) : ['OFFLINE','off']) : ['MISSING','off'];
+    const [word, cls] = pairWord(spk);
     panel.querySelectorAll(`[data-f="${P}.status"]`).forEach(h => { if(h.textContent!==word) h.textContent = word; if(h.className!=='health '+cls) h.className = 'health ' + cls; });
     const n = spk?.d?.network, wl = n?.wireless, ip = wl?.ipInfo || {}, mode = (spk?.modes||[]).find(m => m.id===spk?.active);
     // glance strip lines
