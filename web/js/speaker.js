@@ -270,7 +270,8 @@ class Speaker {
     const was = this.online; this.online = ok; this.lastCheck = t; if(ok) this.lastOnline = t;
     this.paintHealth();
     // The first check that answers after an outage, a Reset or on a new card colours the dot now. The load it starts paints only at its
-    // end, and until then the card's bar would show the status word with a dot that says the speaker does not answer or is being checked.
+    // end, so until the card is painted again its bar would show the status word with a dot that says the speaker does not answer or is
+    // being checked.
     if(ok && was!==true) this.paintDot();
     // window auto-state: a card that is offline on its very first check (and has no stored state) minimises itself; it opens again the first time it is online while still marked auto
     const key = 'spk:'+this.base; if(this.firstCheck===undefined){ this.firstCheck = false; const cur = UI.get(key); if(!ok && (!cur.s || cur.auto)) setWin(key, 'min', { user:false }); }
