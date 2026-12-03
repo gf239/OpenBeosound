@@ -280,8 +280,15 @@ var __checkWebFiles = typeof scriptArgs !== 'undefined' ? scriptArgs : arguments
   expect('a pair whose primary plays right is drawn so', pair.sides, 'right');
   const waiting = held.length; pair.tick = 1; hold = () => true; pairTick();   // a fast update: it does not read the association
   prim.online = false; prim.assoc = null;   // what a failed check does
+  pair.lastQ = 'GOOD';   // a rating its reads would not give
   hold = () => false; for (const r of held.slice(waiting)) r.reply(); drainMicrotasks();
   expect('and stays so when a failed check clears the association meanwhile', pair.sides, 'right');
+  expect('that update rates nothing either', pair.lastQ, 'GOOD');
+  // While the primary is not found, each speaker's word in the window, and the window bar, follow the cards: none from before stays.
+  const shown = {}, el = sel => ({ get textContent() { return shown[sel] ?? ''; }, set textContent(v) { shown[sel] = v; }, className: '', dataset: {}, removeAttribute() {} });
+  sec.online = null; pairUnreachable(prim, { querySelectorAll: sel => [el(sel)], querySelector: () => null });
+  expect('the window gives each speaker the word of its card', ['p.status', 's.status', 'bar.sum'].map(f => shown[`[data-f="${f}"]`]).join('|'),
+    'OFFLINE|CHECKING|L CHECKING · R OFFLINE · vol – · –');
   // speaker.js: a refetch that Reset cancelled writes nothing back and repaints nothing, so its card stays as Reset drew it.
   let repainted = false;
   prim.online = true; prim.d.state = { powerState: { value: 'on' } }; prim.state = {}; prim.paint = () => { repainted = true; };

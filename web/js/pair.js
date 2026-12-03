@@ -77,7 +77,10 @@ function pairUnreachable(p, panel){
   if(off) pair.qClsCur = 'down';
   for(const q of panel.querySelectorAll('[data-f="q"]')){ if(off){ if(q.textContent!=='DOWN') q.textContent = 'DOWN'; const cn = (q.dataset.cls || 'q') + ' down'; if(q.className!==cn) q.className = cn; } q.dataset.tip = why; q.removeAttribute('title'); }
   setF(panel, 'qwhy', why); setF(panel, 'upd', `${off? 'primary not reachable' : 'checking the primary'} · ${hms()}`);
-  panel.querySelectorAll('[data-f="p.status"]').forEach(h => { const word = off? 'OFFLINE' : 'CHECKING', cn = 'health ' + (off? 'off' : 'dim'); if(h.textContent!==word) h.textContent = word; if(h.className!==cn) h.className = cn; });
+  // The secondary's word follows its card, and the window bar gives both words, so no word from before an outage or a Reset stays.
+  const sec = pair.secondary && isCurrent(pair.secondary)? pair.secondary : null, words = { p: off? ['OFFLINE','off'] : ['CHECKING','dim'], s: pairWord(sec) };
+  for(const P of ['p','s']) panel.querySelectorAll(`[data-f="${P}.status"]`).forEach(h => { const [word, cls] = words[P], cn = 'health ' + cls; if(h.textContent!==word) h.textContent = word; if(h.className!==cn) h.className = cn; });
+  setF(panel, 'bar.sum', barSum(p, words.p[0], words.s[0], pair.sides || 'left'));
   paintPairEvents(panel);
 }
 function paintPairEvents(panel){ if(!pair.eventsDirty) return; const ev = $('[data-f="events"]', panel); if(ev && visible(ev)){ ev.innerHTML = pair.events.map(e => `<div class="${esc(e.cls)}">${esc(e.t)}  ${esc(e.text)}</div>`).join('') || '<div>No events yet.</div>'; pair.eventsDirty = false; } }
@@ -116,6 +119,9 @@ function linkQuality(st, secOnline, rssi, txfDelta, clock, secMissing=false){
 }
 // The word for one speaker of the pair, as its card shows it; MISSING while it has no card.
 const pairWord = spk => !spk? ['MISSING','off'] : spk.online? statusWord(spk.state) : spk.online===null? ['CHECKING','dim'] : ['OFFLINE','off'];
+// The window bar's summary: the word for the speaker of each side, then the volume and the listening mode, which the primary holds.
+const barSum = (prim, wordP, wordS, primarySide) => { const mode = (prim.modes||[]).find(m => m.id===prim.active), [l, r] = primarySide==='left'? [wordP, wordS] : [wordS, wordP];
+  return `L ${l} · R ${r} · vol ${prim.state?.volume?.level?.level ?? '–'} · ${mode? mode.name : '–'}`; };
 // Why nothing is sent to a speaker of the pair: it has no card, its check has not returned yet, or it does not answer.
 const whyNotSent = spk => !spk? 'is missing' : spk.online===null? 'is being checked' : 'is not reachable';
 // Why a speaker test is not sent, or null when it can be: the first of its targets that is missing, being checked or not answering,
@@ -175,13 +181,15 @@ async function pairTick(){
   push('rssiS', wS?.rssi?.level, now); push('rttP', rP, now); push('rttS', rS, now); push('txfS', wS? Math.round(txfDelta*10)/10 : undefined, now); push('thrS', thrS==null? undefined : Math.round(thrS), now);
   trim(now); pair.now = now; pair.since ??= now;
   pair.samples++;
+  // A failed check, or a load whose association read failed, cleared the association while this update waited for its reads.
+  // It rates and draws nothing, so the window keeps its sides and its link badge, and the dock chip its word and colour.
+  if(!prim.assoc) return;
   const clock = slS?.roleInfo?.clockSync || null; const health = st?.speakers?.[0]?.health || null;
   if(health && health!==pair.lastHealth){ pairEvent(`link health → ${health}`, health==='good'?'g':'w'); pair.lastHealth = health; }
   if(clock && clock!==pair.lastClock){ pairEvent(`secondary clock sync → ${clock}`, clock==='good'?'g':'w'); pair.lastClock = clock; }
   const [qWord, qCls, qWhy] = linkQuality(st, askS && !!netS, wS?.rssi?.level, txfDelta, clock, !sec);
   if(qWord!==pair.lastQ){ if(pair.lastQ) pairEvent(`link quality ${pair.lastQ} → ${qWord} (${qWhy})`, (qCls==='poor'||qCls==='down')?'e':'g'); pair.lastQ = qWord; }
   pair.tickMs = Math.round(performance.now() - t0);
-  if(!prim.assoc) return;   // a failed check cleared the association while this update waited for its reads: the window keeps its sides
   const key = `${prim.base}|${sec? sec.base : '-'}`, sides = prim.assoc?.primary?.channel || 'left', fresh = key!==pair.key;
   if(fresh){ if(pair.key!==null || (pair.savedKey && pair.savedKey!==key)) resetPairHistory(); pair.savedKey = null; pair.key = key; }
   if(fresh || sides!==pair.sides){ pair.sides = sides; buildPairPanel(prim, sec, !fresh); }   // a channel swap redraws the panel: its sides follow the association
@@ -426,8 +434,7 @@ function updatePairPanel({ prim, sec, st, wS, wP, rP, rS, txfDelta, thrS, thrP, 
   setF(panel, 'l.band', `${wP? `home ${bandOf(wP.frequency)} ch\u00a0${wP.channel ?? '?'} (${wP.rssi?.level ?? '?'}\u00a0dBm, rx ${phyRate(wP.rxInfo?.bitrate)})` : 'home –'} → ${wS? `link ${bandOf(wS.frequency)} ch\u00a0${wS.channel ?? '?'} · ${wS.bandwidth ?? '?'}\u00a0MHz` : 'link –'}`);
   const [syncTxt, syncCls, syncTip] = syncCheck(prim, sec); const sy = panel.querySelector('[data-f="sync"]'); if(sy){ if(sy.textContent!==syncTxt) sy.textContent = syncTxt; const cn = 'sync ' + syncCls; if(sy.className!==cn) sy.className = cn; sy.dataset.tip = syncTip; }
   setF(panel, 'sp.rssiS', wS? `${wS.rssi?.level ?? '?'} dBm` : '–'); setF(panel, 'sp.rttS', rS==null? '–' : `${rS} ms${CHARTS.rttS.ok(rS)? '' : ' · slow'}`); setF(panel, 'sp.txfS', wS? `${txfDelta.toFixed(1)} /s` : '–'); setF(panel, 'sp.thrS', thrS==null? '–' : kbps(thrS));
-  const leftIsPrimary = (a.primary?.channel||'left')==='left'; const modeP = (prim.modes||[]).find(m => m.id===prim.active);
-  setF(panel, 'bar.sum', `L ${leftIsPrimary? wordP : wordS} · R ${leftIsPrimary? wordS : wordP} · vol ${prim.state?.volume?.level?.level ?? '–'} · ${modeP? modeP.name : '–'}`);   // the quality word is already the badge next to the title
+  setF(panel, 'bar.sum', barSum(prim, wordP, wordS, a.primary?.channel || 'left'));   // the quality word is already the badge next to the title
   // the charts and the events list are rebuilt only while they can be seen (or once after a reveal); the histories are sampled every tick regardless
   for(const el of panel.querySelectorAll('[data-sp]')){ if(!pair.forceSparks && !visible(el)) continue; const k = el.dataset.sp;
     const spec = CHARTS[k], vals = pair.hist[k]; if(!spec || !vals) continue;
