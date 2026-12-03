@@ -269,6 +269,9 @@ class Speaker {
     if(!isCurrent(this) || gen!==RESET_GEN) return;   // forgotten while the request was in flight, or cancelled by Reset, which checks again
     const was = this.online; this.online = ok; this.lastCheck = t; if(ok) this.lastOnline = t;
     this.paintHealth();
+    // The first check that answers after an outage, a Reset or on a new card colours the dot now. The load it starts paints only at its
+    // end, and until then the card's bar would show the status word with a dot that says the speaker does not answer or is being checked.
+    if(ok && was!==true) this.paintDot();
     // window auto-state: a card that is offline on its very first check (and has no stored state) minimises itself; it opens again the first time it is online while still marked auto
     const key = 'spk:'+this.base; if(this.firstCheck===undefined){ this.firstCheck = false; const cur = UI.get(key); if(!ok && (!cur.s || cur.auto)) setWin(key, 'min', { user:false }); }
     if(ok && this.el.dataset.state==='min' && UI.get(key).auto) setWin(key, 'open', { user:false });
@@ -276,6 +279,8 @@ class Speaker {
     else if(ok) this.paint();
     else if(!ok && was!==false) { log(`${this.name} [${this.base}]: OFFLINE (no answer within 3 s)`, 'e'); this.dropWs(); this.assoc = null; suggestPairing(); }
   }
+  // The card's dot from the power state the speaker last reported, for a speaker that answers.
+  paintDot(){ const pw = this.state?.powerState?.value || '?'; $('.dot', this.el).className = 'dot ' + (pw==='on'?'on': pw.includes('tandby')?'standby':''); }
   paintHealth(){
     const h = $('.health', this.el), s = $('.hstat', this.el);
     // as on a new card: nothing is known, so the status (word, tooltip, dot, border, last check or answer) shows no sign of an earlier outage or power state
@@ -506,7 +511,7 @@ class Speaker {
   paint(){
     const el = this.el, st = this.state || {}, adj = st.soundSettings?.adjustments || {}, rc = st.soundSettings?.roomCompensation, tt = st.soundSettings?.toneTouch, d = this.d;
     $('.name', el).textContent = this.name;
-    const pw = st.powerState?.value || '?'; if(this.online) $('.dot', el).className = 'dot ' + (pw==='on'?'on': pw.includes('tandby')?'standby':'');   // only while the speaker answers: a card being checked keeps its grey dot, one that does not answer its red one
+    const pw = st.powerState?.value || '?'; if(this.online) this.paintDot();   // only while the speaker answers: a card being checked keeps its grey dot, one that does not answer its red one
     const a = this.assoc; const pairTxt = a && a.type!=='standalone' ? `${a.type}${a.primary? ' ('+(this.serialMatches(a)? 'secondary '+(a.secondary?.channel||''): 'primary '+(a.primary?.channel||''))+')' : ''}` : '';
     const subParts = [st.source?.name || '–', st.playback?.state?.value || '–']; if(pairTxt) subParts.push(pairTxt);   // one nowrap item each: a wrap happens between items, never inside one
     const subHtml = subParts.map(p => `<span class="si">${esc(p)}</span>`).join(''); const srcEl = $('.src', el); if(srcEl.innerHTML!==subHtml) srcEl.innerHTML = subHtml;

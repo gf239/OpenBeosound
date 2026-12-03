@@ -299,6 +299,14 @@ var __checkWebFiles = typeof scriptArgs !== 'undefined' ? scriptArgs : arguments
   prim.online = true; prim.d.state = { powerState: { value: 'on' } }; prim.state = {}; prim.paint = () => { repainted = true; };
   hold = () => true; prim.refetch(); prim.refetch(); resetAll(); hold = () => false; drainMicrotasks();   // the second call asks for a follow-up
   expect('a refetch that Reset cancelled repaints nothing, nor does a follow-up asked for meanwhile', `${repainted}|${JSON.stringify(prim.state)}`, 'false|{}');
+  // speaker.js: the first check that answers after an outage, a Reset or on a new card colours the dot; the load it starts paints only
+  // at its end.
+  const dot = { className: '' }, back = card('192.168.1.61', { ip: '192.168.1.61', via: null, el: { querySelector: sel => sel === '.dot' ? dot : inert(), dataset: {} } });
+  speakers.set(back.base, back); replies.state = { powerState: { value: 'on' } };
+  const dots = [[false, 'dot err'], [null, 'dot']].map(([before, cls]) => {   // after an outage the card stays loaded; after Reset it does not
+    Object.assign(back, { online: before, loaded: before === false }); dot.className = cls; back.check(); drainMicrotasks(); return dot.className; });
+  delete replies.state; speakers.delete(back.base);
+  expect('a speaker that answers again after an outage or a Reset shows its power state at once', dots.join(), 'dot on,dot on');
   // pair.js and speaker.js: a write that Reset cancelled says so, and an unpair says what the secondary may have done meanwhile.
   const badges = [];
   hold = () => true; syncModes(prim, sec, (k, cls, text) => badges.push(`${k} ${cls}: ${text}`)); resetAll(); hold = () => false; drainMicrotasks();
