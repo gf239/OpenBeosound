@@ -153,9 +153,10 @@ if let light = load(source.appendingPathComponent("popover-light.png")), let dar
        let glow = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB), colors: [colour(0xfff8ec), colour(0xf5ead8, 0)] as CFArray, locations: [0, 1])!
        context.drawRadialGradient(glow, startCenter: CGPoint(x: 330, y: 250), startRadius: 0, endCenter: CGPoint(x: 330, y: 250), endRadius: 620, options: [])
 
-       let ratio = CGFloat(light.height) / CGFloat(light.width)
-       window(context, dark, CGRect(x: 752, y: 150, width: 300, height: 300 * ratio), radius: 13, shadow: colour(0x2b2320, 0.28), line: colour(0x4a3e35), cut: false)
-       window(context, light, CGRect(x: 908, y: 64, width: 318, height: 318 * ratio), radius: 13, shadow: colour(0x2b2320, 0.34), line: colour(0xe3d5bd), cut: false)
+       // Each popover at its own height: in dark its segmented pickers are macOS's own, 2 pt taller (View.segmentedTint).
+       let tall = { (image: CGImage, width: CGFloat) in width * CGFloat(image.height) / CGFloat(image.width) }
+       window(context, dark, CGRect(x: 752, y: 150, width: 300, height: tall(dark, 300)), radius: 13, shadow: colour(0x2b2320, 0.28), line: colour(0x4a3e35), cut: false)
+       window(context, light, CGRect(x: 908, y: 64, width: 318, height: tall(light, 318)), radius: 13, shadow: colour(0x2b2320, 0.34), line: colour(0xe3d5bd), cut: false)
 
        upright(context, logo, CGRect(x: 74, y: 150, width: 104, height: 104))
        NSGraphicsContext.saveGraphicsState()
