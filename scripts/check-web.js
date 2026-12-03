@@ -292,6 +292,7 @@ var __checkWebFiles = typeof scriptArgs !== 'undefined' ? scriptArgs : arguments
   prim.online = true; prim.state = { powerState: { value: 'on' } }; pairUnreachable(prim, { querySelectorAll: sel => [el(sel)], querySelector: () => null });
   expect('also to a primary that answers, with the reason it is not found yet', ['p.status', 'qwhy', 'bar.sum'].map(f => shown[`[data-f="${f}"]`]).join('|'),
     'IDLE|the primary answers; the pair is not confirmed yet|L CHECKING · R IDLE · vol – · –');
+  expect('and the stamp says so', shown['[data-f="upd"]'].replace(/ · .*/, ''), 'pair not confirmed');
   // speaker.js: a refetch that Reset cancelled writes nothing back, repaints nothing and drops the follow-up asked for meanwhile, so its
   // card stays as Reset drew it.
   let repainted = false;
