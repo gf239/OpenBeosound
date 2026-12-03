@@ -346,15 +346,26 @@ class Speaker {
     return this.apply({ key, label, method:'POST', path:'overlay/play', body, timeoutMs:30000, expected: ours? 'fetched' : undefined, okText: ours? 'fetched by speaker' : undefined, verifyMs:[1200, 3000, 6000, 10000, 16000],
       read: ours? async () => { return (await mediaDownloads(t0, file))? 'fetched' : `accepted, but the speaker has not fetched ${file} (is the test-sound listener ${INFO.media_base} reachable from it?)`; } : undefined });
   }
-  // room compensation on/off for the active listening mode: PUT the mode back with roomCompensation = [@internal] / [], re-activate it so it takes effect,
-  // read the stored value back. (sound/features keeps reporting [@internal] whatever the mode says — it lists the correction data set, not the mode's choice.)
+  // room compensation on/off for the active listening mode: PUT the mode back with roomCompensation = [@internal] / [], read the stored value back, then
+  // activate the mode again so that the change takes effect. Nothing the speaker reports shows whether it has (sound/features keeps reporting [@internal]
+  // whatever the mode says — it lists the correction data set, not the mode's choice), so the badge says "re-activating…" while the activation is on its
+  // way and "re-activation sent" once the speaker accepts it. The activation is guarded as apply() guards its own steps. Returns whether this call saw the
+  // mode stored.
   async setRcMode(on){
     const m = this.modes.find(x => x.id===this.active); if(!m){ this.st('rcm', 'fail', 'failed', 'No active listening mode to edit.'); return false; }
     const body = { name:m.name, role:m.role, features:{ ...(m.features||{}), roomCompensation:{ value: on? ['@internal'] : [] } }, triggers:m.triggers||[] };
-    const ok = await this.apply({ key:'rcm', label:`room compensation ${on? 'on' : 'bypassed'} in mode ${m.name}`, method:'PUT', path:`sound/listening-modes/${encodeURIComponent(m.id)}`, body, expected: on? '@internal' : 'off', okText:'stored in the mode', verifyMs:[800, 2000, 4000, 7000],
+    const label = `room compensation ${on? 'on' : 'bypassed'} in mode ${m.name}`, act = `sound/listening-modes/${encodeURIComponent(m.id)}/activate`, gen = RESET_GEN;
+    const write = this.apply({ key:'rcm', label, method:'PUT', path:`sound/listening-modes/${encodeURIComponent(m.id)}`, body, expected: on? '@internal' : 'off', okText:'stored in the mode', verifyMs:[800, 2000, 4000, 7000],
       read: async () => { const list = await this.readD('sound/listening-modes'); this.modes = list; const v = list.find(x => x.id===m.id)?.features?.roomCompensation?.value; return Array.isArray(v)? (v.length? v.join(',') : 'off') : 'not stored'; } });
-    if(ok){ try { await this.call('POST', `sound/listening-modes/${encodeURIComponent(m.id)}/activate`); this.st('rcm', 'ok', `stored and re-activated ${hms()}`, `The mode was stored with the correction ${on? 'on' : 'bypassed'} and activated again, so the change is in effect.`); } catch(e){ this.st('rcm', 'fail', 'stored, re-activation failed', e.message); } }
-    return ok;
+    const seq = this.applySeq.rcm;   // the number apply() gave this write before it first waited; a newer click on the switch takes the next
+    if(!await write) return false;
+    if(gen===RESET_GEN && this.applySeq.rcm===seq && isCurrent(this)) this.st('rcm', 'pending', 'stored, re-activating…');
+    try { await this.call('POST', act); }
+    catch(e){ if(this.applySeq.rcm===seq && isCurrent(this)){ const rst = gen!==RESET_GEN; this.st('rcm', 'fail', `stored, re-activation ${rst? 'cancelled by Reset' : 'failed'}`, e.message); this.lastChange(`${label}: stored, re-activation ${rst? 'cancelled by Reset' : 'FAILED — ' + e.message}`, true); } return true; }
+    if(gen===RESET_GEN && this.applySeq.rcm===seq && isCurrent(this)){ const t = hms();
+      this.st('rcm', 'sent', `stored, re-activation sent ${t}`, `The speaker reported the mode stored with the correction ${on? 'on' : 'bypassed'}. It accepted POST ${act}. There is no value to read back that shows whether the change is in effect.`);
+      this.lastChange(`${label}: stored, re-activation sent ${t}`); }
+    return true;
   }
   rename(n){ return this.apply({ key:'name', label:'name', method:'PUT', path:'product/info/friendlyname', body:{friendlyName:n}, expected:n, verifyMs:[1000,3000,6000], read: async () => { const me = await api(this.base,'GET','beolink/self', undefined, 6000); this.name = me.friendlyName || this.name; $('.name', this.el).textContent = this.name; return me.friendlyName; } }); }
   // secondaryOffLink: the caller has just seen the secondary answer on the home Wi-Fi (a pairing it never joined), so there is nothing to release.

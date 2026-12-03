@@ -165,6 +165,37 @@ var __checkWebFiles = typeof scriptArgs !== 'undefined' ? scriptArgs : arguments
   for (let i = 0; i < 100000; i++) deep['d' + i] = { label:'d' + i, parentMenuItemId: i? 'd' + (i - 1) : undefined, firstChildMenuItemId: i < 99999? 'd' + (i + 1) : undefined, actionList: i < 99999? [] : [{ type:'scene' }] };
   expect('a menu nested 100000 deep', drawn(deep), 'd99998 (folder): d99999');
 
+  // speaker.js: the room compensation switch stores the choice in the active listening mode, then activates the mode again. A stand-in
+  // card records what setRcMode asks of apply() and of the speaker, and what it writes on the switch's badge and under the card's name.
+  // Its apply() numbers each write as it starts, as the real one does; the speaker answers the activation as each check needs. Each
+  // check of a stored write starts with the same steps: the PUT, then the badge saying the activation is on its way, then the activation.
+  const utc = TIME_UTC; TIME_UTC = true;
+  let tip = '';
+  const rcm = (stored, answer, meanwhile = () => {}) => {
+    const seen = [], sp = Object.assign(Object.create(Speaker.prototype), { base: '192.168.1.40', active: 100, modes: [{ id: 100, name: 'Optimal', role: 'standalone', features: {}, triggers: [] }],
+      apply(o) { this.applySeq = this.applySeq || {}; this.applySeq[o.key] = (this.applySeq[o.key] || 0) + 1; seen.push(`${o.method} ${o.path}`); return Promise.resolve(stored); },
+      call(method, path) { seen.push(`${method} ${path}`); meanwhile(this); return answer === 'accepted' ? Promise.resolve(null) : Promise.reject(new Error(`${method} ${path} ${answer}`)); },
+      st(key, cls, text, title) { seen.push(`${key} ${cls}: ${text}`); tip = title; },
+      lastChange(text, bad) { seen.push(`${bad ? 'bad ' : ''}last change: ${text}`); } });
+    speakers.set(sp.base, sp); sp.setRcMode(false); drainMicrotasks(); speakers.delete(sp.base);
+    return seen.join(' | ').replace(/\d\d:\d\d:\d\d UTC/g, '12:00:00 UTC');
+  };
+  const steps = 'PUT sound/listening-modes/100 | rcm pending: stored, re-activating… | POST sound/listening-modes/100/activate', named = 'room compensation bypassed in mode Optimal';
+  expect('an accepted activation is sent, and the last change names the switch', rcm(true, 'accepted'),
+    `${steps} | rcm sent: stored, re-activation sent 12:00:00 UTC | last change: ${named}: stored, re-activation sent 12:00:00 UTC`);
+  expect('its tooltip says what was read back and what was sent', tip, 'The speaker reported the mode stored with the correction bypassed. ' +
+    'It accepted POST sound/listening-modes/100/activate. There is no value to read back that shows whether the change is in effect.');
+  expect('a refused activation fails', rcm(true, '→ 500 refused'),
+    `${steps} | rcm fail: stored, re-activation failed | bad last change: ${named}: stored, re-activation FAILED — POST sound/listening-modes/100/activate → 500 refused`);
+  expect('a write that was not stored sends no activation', rcm(false, 'accepted'), 'PUT sound/listening-modes/100');
+  const either = meanwhile => [rcm(true, 'accepted', meanwhile), rcm(true, '→ 500 refused', meanwhile)].join(' / ');
+  expect('an activation that a newer click superseded paints nothing', either(sp => { sp.applySeq.rcm++; }), `${steps} / ${steps}`);
+  expect('nor does one for a card forgotten meanwhile', either(sp => { speakers.delete(sp.base); }), `${steps} / ${steps}`);
+  expect('nor one accepted after a Reset', rcm(true, 'accepted', () => { RESET_GEN++; }), steps);
+  expect('one that Reset cancelled says so', rcm(true, 'cancelled by Reset', () => { RESET_GEN++; }),
+    `${steps} | rcm fail: stored, re-activation cancelled by Reset | bad last change: ${named}: stored, re-activation cancelled by Reset`);
+  TIME_UTC = utc;
+
   // cards.js and main.js: a panel with no speakers of its own takes on the ones the app has saved, until a card leaves its list.
   expect('the app\'s speakers, without its secondaries', fromApp(['192.168.1.20', '192.168.1.20/proxy/12345678', 7], 0, false).join(), '192.168.1.20');
   expect('none while the panel has speakers of its own', fromApp(['192.168.1.20'], 1, false).length, 0);
