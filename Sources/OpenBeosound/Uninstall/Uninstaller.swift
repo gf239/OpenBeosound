@@ -24,7 +24,8 @@ final class Uninstaller: ObservableObject {
     @Published private(set) var phase: Phase = .review
     @Published private(set) var scanning = false
     @Published private(set) var freed: Int64 = 0
-    /// Removals that did not work in this run; the summary must not claim otherwise.
+    /// Failure lines logged in this run: one per failed removal, and one more when the check that follows
+    /// finds anything still present. It is not the number of items that failed, so the summary does not give it.
     @Published private(set) var failures = 0
     /// Recoverable by default: the app can be dragged back out of the Trash; `rm -rf` cannot be undone.
     @Published var moveToTrash = true

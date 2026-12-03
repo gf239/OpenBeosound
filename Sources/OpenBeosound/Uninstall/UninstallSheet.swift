@@ -167,7 +167,7 @@ struct UninstallSheet: View {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(uninstaller.failures == 0
                              ? "Everything removable while running is gone."
-                             : "\(uninstaller.failures) \(uninstaller.failures == 1 ? "step" : "steps") failed. The log below says which.")
+                             : "Not every step worked. The log below says which.")
                             .font(Theme.body(13, weight: .semibold)).foregroundStyle(Theme.ink)
                         Text(uninstaller.bundleGone
                              ? "\(Uninstaller.size(uninstaller.freed)) freed. Quitting now removes the settings, the log, the panel data, the caches, the cookies and the saved window state. The app itself is not touched: if it is not in the Trash yet, drag it there."
