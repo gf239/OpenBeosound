@@ -207,9 +207,11 @@ removing addresses, serial numbers and names.
   **Scan network** only lists it.
 - The app changes a speaker setting only when you use a control. In the full panel, restarting, renaming and
   unpairing a speaker ask first, and so does every write from the raw API console.
-- Test sounds are generated on your Mac; the spoken ones use the voices built into macOS. So that the
-  speakers can fetch them, the app listens on all of the Mac's network interfaces, on port 8790 unless you
-  changed it in **Settings › Sound tests**, and serves only these sound files.
+- Test sounds are generated on your Mac; the spoken ones use the voices built into macOS, as does
+  **Speak / overlay** in the full panel. The app keeps the 100 most recently used speech clips it makes there
+  and deletes those not used for a week each time it starts. So that the speakers can fetch these sound files,
+  the app listens on all of the Mac's network interfaces, on port 8790 unless you changed it in
+  **Settings › Sound tests**, and serves nothing else.
 - The full panel is a web page that the app serves on this Mac only (`127.0.0.1`). It refuses any request that
   does not come from the app's own window. See [docs/architecture.md](docs/architecture.md#security-model).
 - The app keeps a log at `~/Library/Logs/OpenBeosound.log`, up to about 1 MB. It holds the Mac's address on your

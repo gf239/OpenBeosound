@@ -123,7 +123,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // — listeners ————————————————————————————————————————————————
 
     /// Two listeners, both inside this process: one on loopback for the panel and its API calls,
-    /// one on the LAN serving only the test-sound files, because the speakers fetch those themselves.
+    /// one on the LAN serving only the test sounds and speech clips, because the speakers fetch those themselves.
     private func startServers() async {
         // Generating the clips means running the speech synthesiser once per sentence: seconds of work
         // on a first launch, with no business delaying the menu bar icon.

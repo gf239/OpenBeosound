@@ -2,7 +2,7 @@ import Foundation
 import Network
 
 /// A small HTTP/1.1 server. Two of these run inside the app: one on loopback for the panel and its
-/// API calls, one on the LAN serving only the test sounds the speakers download for themselves.
+/// API calls, one on the LAN serving only the test sounds and speech clips the speakers download for themselves.
 final class HTTPServer: @unchecked Sendable {
     enum Failure: LocalizedError {
         case couldNotBind(UInt16, String)
@@ -40,7 +40,7 @@ final class HTTPServer: @unchecked Sendable {
     /// device cannot take every slot and stop the speakers' downloads. The panel listener has no such
     /// limit: all of its clients are this Mac.
     static let maxConnectionsPerClient = 8
-    /// Largest request body accepted. The LAN listener serves only GET and HEAD for test sounds, so it takes none.
+    /// Largest request body accepted. The LAN listener serves only GET and HEAD for sound files, so it takes none.
     let maxBodyBytes: Int
     /// `maxConnectionsPerClient` on the LAN listener, nil on the panel listener.
     let connectionsPerClient: Int?

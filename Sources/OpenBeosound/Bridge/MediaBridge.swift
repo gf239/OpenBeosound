@@ -1,6 +1,6 @@
 import Foundation
 
-/// The LAN-facing listener: the speakers fetch their test clips from here and nothing else is exposed.
+/// The LAN-facing listener: the speakers fetch test sounds and speech clips from here and nothing else is exposed.
 final class MediaBridge: HTTPHandling {
     func webSocketPeer(for req: HTTPRequest) -> WebSocketPeer? { nil }
 

@@ -128,7 +128,7 @@ import Testing
 
     /// The LAN listener's handler, here behind a loopback listener: GET and HEAD of /static/ only, and no
     /// request bodies.
-    @Test func lanListenerServesOnlyTestSounds() async throws {
+    @Test func lanListenerServesOnlySoundFiles() async throws {
         #expect(HTTPServer(port: 0, loopbackOnly: false, handler: MediaBridge()).maxBodyBytes == 0)
         let l = try await Listener(serving: MediaBridge())
         #expect(try l.send("/static/beep-a.wav", method: "POST").status == 405)

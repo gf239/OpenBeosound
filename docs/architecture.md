@@ -31,7 +31,7 @@ third-party dependencies. It talks to the speakers over their local HTTP API (se
 
 The speakers send no CORS headers, so the page cannot call them directly; the panel listener relays its calls.
 The test-sound listener (port 8790 unless changed in **Settings › Sound tests**) exists because the speakers
-download the test sounds themselves: `overlay/play` takes a URL.
+download the test sounds and the full panel's speech clips themselves: `overlay/play` takes a URL.
 
 The panel listener takes any free port at first launch and asks for the same one afterwards: the page keeps its
 saved speakers and layout in the web view's storage, which belongs to the origin, port included.
@@ -78,7 +78,7 @@ new enough. See [releasing.md](releasing.md).
 | `Sources/OpenBeosound/HTTP` | A small HTTP/1.1 server on `Network.framework`. |
 | `Sources/OpenBeosound/WebSocket` | RFC 6455 framing, and the bridge from the panel to a speaker's WebSocket. |
 | `Sources/OpenBeosound/Bridge` | What the two listeners serve: `PanelAuth`, `PanelBridge`, `MediaBridge`. |
-| `Sources/OpenBeosound/Media` | Test sounds: tones computed in the app and speech rendered with macOS `say`, written as WAV. |
+| `Sources/OpenBeosound/Media` | Test sounds (tones computed in the app and speech rendered with macOS `say`) and the full panel's speech clips (rendered with `say` too), written as WAV. |
 | `Sources/OpenBeosound/Update`, `Uninstall` | The updater and the uninstaller. |
 | `Sources/OpenBeosound/Control`, `Panel`, `Settings`, `UI` | Views and windows. |
 | `Sources/OpenBeosound/Support` | Logging, time formatting, request registry, detection of a blocked Local Network permission. |

@@ -1,7 +1,8 @@
 # Security
 
 OpenBeosound runs two HTTP listeners, relays requests to devices on your network and updates itself. The panel
-listener serves the full panel on `127.0.0.1`; the test-sound listener serves test sounds to your network.
+listener serves the full panel on `127.0.0.1`; the test-sound listener serves test sounds and speech clips to
+your network.
 Please report security problems privately through GitHub's
 [private vulnerability reporting](https://github.com/gf239/OpenBeosound/security/advisories/new) rather than
 in a public issue.
