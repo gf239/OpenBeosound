@@ -195,17 +195,18 @@ final class Settings: ObservableObject {
             objectWillChange.send()
         }
     }
-    /// The newer release the last successful check found, kept so that after a relaunch the Updates pane and the
-    /// menu still name it. Nil when that check found nothing newer than the build that ran it.
+    /// The newer release the last successful check found and the feed that named it, kept so that after a relaunch
+    /// the Updates pane and the menu still name it. Nil when that check found nothing newer than the build that ran it.
     var foundUpdate: FoundUpdate? {
         get {
             guard let o = d.object(forKey: "foundUpdate") as? [String: Any], let version = o["version"] as? String,
-                  let build = o["build"] as? Int else { return nil }
-            return FoundUpdate(version: version, build: build, minimumSystemVersion: o["minimumSystemVersion"] as? String)
+                  let build = o["build"] as? Int, let feed = o["feed"] as? String else { return nil }
+            return FoundUpdate(version: version, build: build, minimumSystemVersion: o["minimumSystemVersion"] as? String,
+                               feed: feed)
         }
         set {
             if let newValue {
-                var o: [String: Any] = ["version": newValue.version, "build": newValue.build]
+                var o: [String: Any] = ["version": newValue.version, "build": newValue.build, "feed": newValue.feed]
                 o["minimumSystemVersion"] = newValue.minimumSystemVersion
                 d.set(o, forKey: "foundUpdate")
             } else { d.removeObject(forKey: "foundUpdate") }
