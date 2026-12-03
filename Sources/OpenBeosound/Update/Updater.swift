@@ -26,6 +26,14 @@ struct UpdateInfo: Equatable {
     let minimumSystemVersion: String?
 }
 
+/// What the app keeps of a newer release that a check found: enough to name it after a relaunch, nothing to
+/// install it with. Installing it takes a new check, which reads the download and its signature again.
+struct FoundUpdate: Equatable {
+    let version: String
+    let build: Int
+    let minimumSystemVersion: String?
+}
+
 enum UpdateStatus: Equatable {
     case idle
     case checking
@@ -157,8 +165,11 @@ final class Updater: ObservableObject {
                 data = body
             }
             let info = try Self.parseFeed(data, relativeTo: config.feed)
+            let current = Int(Version.build) ?? 0
             Settings.shared.lastUpdateCheck = Date()
-            status = Self.outcome(of: info, currentBuild: Int(Version.build) ?? 0, at: Date())
+            Settings.shared.foundUpdate = info.build > current
+                ? FoundUpdate(version: info.version, build: info.build, minimumSystemVersion: info.minimumSystemVersion) : nil
+            status = Self.outcome(of: info, currentBuild: current, at: Date())
             if case .available = status {
                 AppLog.shared.add("update available: \(info.version) build \(info.build)", .good)
             } else if case .needsNewerMacOS(_, let minimum, _) = status {
@@ -181,9 +192,32 @@ final class Updater: ObservableObject {
     }
 
     /// What the Updates pane says before this run's first check. The time of the last successful check is kept
-    /// between runs, so after a relaunch the pane gives it rather than claim that no check was made.
-    nonisolated static func idleText(lastCheck: Date?) -> String {
-        lastCheck.map { "Last checked \(TimeText.stamp($0))." } ?? "Not checked yet."
+    /// between runs, and so is the newer release it found, so after a relaunch the pane gives both rather than
+    /// claim that no check was made, or that the last one found nothing.
+    nonisolated static func idleText(lastCheck: Date?, found: FoundUpdate?) -> String {
+        guard let lastCheck else { return "Not checked yet." }
+        let checked = "Last checked \(TimeText.stamp(lastCheck))."
+        guard let found else { return checked }
+        if let minimum = found.minimumSystemVersion, !UpdateInstaller.systemSatisfies(minimum) {
+            return "OpenBeosound \(found.version) needs macOS \(minimum) or later. \(checked)"
+        }
+        return "Version \(found.version) was available. \(checked)"
+    }
+
+    /// `found` while it is newer than `build`: a release installed since, or a newer build run, makes it old news.
+    nonisolated static func stillNewer(_ found: FoundUpdate?, than build: Int) -> FoundUpdate? {
+        found.flatMap { $0.build > build ? $0 : nil }
+    }
+
+    /// The version the menu offers: the one this run's check found or, before this run's first check and after a
+    /// failed one, the one the last successful check found, if it fits this Mac's macOS. Choosing it checks again,
+    /// and that check offers the install.
+    nonisolated static func offered(status: UpdateStatus, found: FoundUpdate?) -> String? {
+        switch status {
+        case .available(let info): return info.version
+        case .idle, .failed: return found.flatMap { UpdateInstaller.systemSatisfies($0.minimumSystemVersion) ? $0.version : nil }
+        default: return nil
+        }
     }
 
     /// Reads the feed. Pure, so it is unit-tested.
@@ -255,7 +289,7 @@ extension Updater {
     var statusText: String {
         switch status {
         case .idle:
-            return isAvailable ? Self.idleText(lastCheck: Settings.shared.lastUpdateCheck) : Failure.notConfigured.localizedDescription
+            return isAvailable ? Self.idleText(lastCheck: Settings.shared.lastUpdateCheck, found: found) : Failure.notConfigured.localizedDescription
         case .checking:            return "Checking for updates…"
         case .upToDate(let when):  return "Up to date. Last checked \(TimeText.stamp(when))."
         case .needsNewerMacOS(let version, let minimum, let when):
@@ -293,6 +327,12 @@ extension Updater {
         if case .available(let info) = status { return info.version }
         return nil
     }
+
+    /// The newer release the last successful check found, in this run or an earlier one, while it is newer than
+    /// this build. Nil in a build with updates turned off.
+    var found: FoundUpdate? { isAvailable ? Self.stillNewer(Settings.shared.foundUpdate, than: Int(Version.build) ?? 0) : nil }
+
+    var offeredVersion: String? { Self.offered(status: status, found: found) }
 
     func checkNow() { Task { await check(manual: true) } }
 

@@ -195,6 +195,23 @@ final class Settings: ObservableObject {
             objectWillChange.send()
         }
     }
+    /// The newer release the last successful check found, kept so that after a relaunch the Updates pane and the
+    /// menu still name it. Nil when that check found nothing newer than the build that ran it.
+    var foundUpdate: FoundUpdate? {
+        get {
+            guard let o = d.object(forKey: "foundUpdate") as? [String: Any], let version = o["version"] as? String,
+                  let build = o["build"] as? Int else { return nil }
+            return FoundUpdate(version: version, build: build, minimumSystemVersion: o["minimumSystemVersion"] as? String)
+        }
+        set {
+            if let newValue {
+                var o: [String: Any] = ["version": newValue.version, "build": newValue.build]
+                o["minimumSystemVersion"] = newValue.minimumSystemVersion
+                d.set(o, forKey: "foundUpdate")
+            } else { d.removeObject(forKey: "foundUpdate") }
+            objectWillChange.send()
+        }
+    }
 
     // — start at login ————————————————————————————————————————————
     /// Read from the system each time rather than kept in a stored flag, so the switch can follow a change the

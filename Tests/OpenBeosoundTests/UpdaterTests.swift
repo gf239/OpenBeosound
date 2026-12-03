@@ -89,8 +89,40 @@ import Testing
     /// run, and says "Not checked yet." only when no check has succeeded.
     @Test func givesTheLastCheckOfAnEarlierRun() {
         let then = Date(timeIntervalSince1970: 1_800_000_000)
-        #expect(Updater.idleText(lastCheck: then) == "Last checked \(TimeText.stamp(then)).")
-        #expect(Updater.idleText(lastCheck: nil) == "Not checked yet.")
+        #expect(Updater.idleText(lastCheck: then, found: nil) == "Last checked \(TimeText.stamp(then)).")
+        #expect(Updater.idleText(lastCheck: nil, found: nil) == "Not checked yet.")
+    }
+
+    /// After a relaunch, the Updates pane also names the newer release that check found: as available, or as
+    /// needing a newer macOS than this Mac runs. A release no newer than the running build is not named.
+    @Test func namesTheReleaseTheLastCheckFound() {
+        let then = Date(timeIntervalSince1970: 1_800_000_000), checked = "Last checked \(TimeText.stamp(then))."
+        let fits = FoundUpdate(version: "1.1.0", build: 120, minimumSystemVersion: "10.15")
+        let tooNew = FoundUpdate(version: "1.1.0", build: 120, minimumSystemVersion: "99.0")
+        #expect(Updater.idleText(lastCheck: then, found: fits) == "Version 1.1.0 was available. \(checked)")
+        #expect(Updater.idleText(lastCheck: then, found: tooNew) == "OpenBeosound 1.1.0 needs macOS 99.0 or later. \(checked)")
+        #expect(Updater.stillNewer(fits, than: 100) == fits)
+        #expect(Updater.stillNewer(fits, than: 120) == nil)
+        #expect(Updater.stillNewer(nil, than: 100) == nil)
+    }
+
+    /// The menu offers the release this run's check found. Before this run's first check and after a failed one,
+    /// it offers the one the last successful check found, if it fits this Mac. It offers nothing while a check or
+    /// an install is under way, nor after a check of this run that found nothing it can install.
+    @Test func offersTheFoundReleaseInTheMenu() throws {
+        let info = try Updater.parseFeed(try feed(["version": "1.2.0", "build": 130, "url": "a.zip", "signature": signature]),
+                                         relativeTo: feedURL)
+        let fits = FoundUpdate(version: "1.1.0", build: 120, minimumSystemVersion: nil)
+        let tooNew = FoundUpdate(version: "1.1.0", build: 120, minimumSystemVersion: "99.0")
+        #expect(Updater.offered(status: .available(info), found: fits) == "1.2.0")
+        #expect(Updater.offered(status: .idle, found: fits) == "1.1.0")
+        #expect(Updater.offered(status: .failed("offline", releasesPage: false), found: fits) == "1.1.0")
+        #expect(Updater.offered(status: .idle, found: tooNew) == nil)
+        #expect(Updater.offered(status: .idle, found: nil) == nil)
+        let later: [UpdateStatus] = [.checking, .downloading, .installing, .readyToRelaunch, .upToDate(Date()),
+                                     .needsNewerMacOS(version: "1.2.0", minimum: "99.0", checked: Date())]
+        for status in later { #expect(Updater.offered(status: status, found: fits) == nil, "\(status)") }
+        #expect(Updater(config: nil).found == nil)
     }
 
     /// The Updates pane links to the releases page whenever its text sends the user there.

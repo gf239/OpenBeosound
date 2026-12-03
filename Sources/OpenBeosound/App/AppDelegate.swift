@@ -332,7 +332,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         header.isEnabled = false
         menu.addItem(header)
         menu.addItem(.separator())
-        if let version = Updater.shared.availableVersion {
+        if let version = Updater.shared.offeredVersion {
             menu.addItem(withTitle: "Update to \(version)…", action: #selector(checkForUpdates), keyEquivalent: "").target = self
             menu.addItem(.separator())
         }
