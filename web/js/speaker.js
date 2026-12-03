@@ -63,7 +63,7 @@ class Speaker {
         <span class="role-mark" title="Stereo pair role (PRI = primary, SEC = secondary). The PRIMARY holds the pair settings, streams to the SECONDARY over its own Wi-Fi access point (SpeakerLink-<serial>) and proxies its API; the SECONDARY is reachable only through the primary."><span class="rm-f"></span><span class="rm-s"></span></span>
         <span class="btchip" data-v="btchip" data-tip="Bluetooth: shown while a device is connected or the speaker is in pairing mode."></span>
         <span class="wsum" data-v="wsum"></span>
-        <span class="health" data-tip="${esc(TIP.status)}">CHECKING</span>
+        <span class="health dim" data-tip="${esc(TIP.status)}">CHECKING</span>
         <span class="win-tools">${WB_MIN}${WB_CLOSE}</span>
       </div>
       <div class="win-body"><div class="win-inner"><div class="win-pad">
@@ -278,7 +278,8 @@ class Speaker {
   }
   paintHealth(){
     const h = $('.health', this.el), s = $('.hstat', this.el);
-    if(this.online===null){ h.textContent = 'CHECKING'; h.className = 'health dim'; s.textContent = ''; return; }
+    // as on a new card: nothing is known, so no sign is left of an earlier outage or power state
+    if(this.online===null){ h.textContent = 'CHECKING'; h.className = 'health dim'; h.dataset.tip = TIP.status; s.textContent = ''; this.el.classList.remove('offline'); $('.dot', this.el).className = 'dot'; updateSetupSum(); return; }
     if(!this.online){ h.textContent = 'OFFLINE'; h.className = 'health off'; h.dataset.tip = `No answer within 3 s. Last check ${hms(this.lastCheck)}.` + (this.lastOnline? ` Last seen online ${dateTime(this.lastOnline)}.` : ' Not seen since the page opened.'); s.textContent = this.lastOnline? `last seen online ${dateTime(this.lastOnline)}` : 'not seen since the page opened'; this.el.classList.add('offline'); $('.dot', this.el).className = 'dot err'; updateSetupSum(); return; }
     const [word, cls] = statusWord(this.state);
     h.textContent = word; h.className = 'health ' + cls; h.dataset.tip = `${TIP.status}\nLast check ${hms(this.lastCheck)} · system ${this.state?.systemState||'?'} · power ${this.state?.powerState?.value||'?'} · playback ${this.state?.playback?.state?.value||'?'}`;

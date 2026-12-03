@@ -236,7 +236,7 @@ var __checkWebFiles = typeof scriptArgs !== 'undefined' ? scriptArgs : arguments
     if (!hold(base, path)) return reply();
     held.push({ base, path, reply }); o.signal.onabort = () => fail(Object.assign(new Error('aborted'), { name: 'AbortError' })); });
   const card = (base, more) => Object.assign(Object.create(Speaker.prototype), { base, ip: hub, via: base === hub ? null : hub, serial: base === hub ? null : '12345678',
-    name: base, d: {}, state: {}, modes: [], online: true, loaded: true, firstCheck: false, assoc: null, el: inert(), paint() {}, paintHealth() {}, load() {} }, more);
+    name: base, d: {}, state: {}, modes: [], online: true, loaded: true, firstCheck: false, assoc: null, el: inert(), paint() {}, paintHealth() { this.painted = this.online; }, load() {} }, more);
   const prim = card(hub, { assoc }), sec = card(sat);
   speakers.set(hub, prim); speakers.set(sat, sec);
   pairTick(); drainMicrotasks();
@@ -244,9 +244,17 @@ var __checkWebFiles = typeof scriptArgs !== 'undefined' ? scriptArgs : arguments
   const events = pair.events.length;
   hold = () => true; prim.check(); pairTick(); resetAll(); drainMicrotasks();
   expect('a check that Reset cancelled leaves its speaker being checked', prim.online, null);
+  expect('and its card shows it being checked', prim.painted, null);
   expect('and keeps its association', prim.assoc?.secondary?.serialNumber, '12345678');
   expect('an update of the pair window that Reset cancelled rates nothing', pair.lastQ, 'EXCELLENT');
   expect('and logs no event', pair.events.length, events);
+  // speaker.js: while its check is open, a card looks as a new card does, whatever it showed before.
+  const parts = { '.health': { dataset: { tip: 'No answer within 3 s.' }, className: 'health off', textContent: 'OFFLINE' }, '.hstat': { textContent: 'not seen since the page opened' }, '.dot': { className: 'dot err' } };
+  const marks = new Set(['offline']);
+  Object.assign(Object.create(Speaker.prototype), { online: null, el: { querySelector: sel => parts[sel], classList: { add: c => marks.add(c), remove: c => marks.delete(c) } } }).paintHealth();
+  expect('a card being checked says so', `${parts['.health'].textContent} ${parts['.health'].className}`, 'CHECKING health dim');
+  expect('with the status tooltip', parts['.health'].dataset.tip, TIP.status);
+  expect('and no sign of an earlier outage', `${parts['.hstat'].textContent}|${parts['.dot'].className}|${marks.has('offline')}`, '|dot|false');
   // A speaker being checked is not taken for one that does not answer. The primary answers the check Reset started, and the window
   // is updated while the secondary's check is still open.
   hold = () => false; held.findLast(r => r.base === hub && r.path === 'state').reply(); drainMicrotasks();
