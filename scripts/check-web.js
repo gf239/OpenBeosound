@@ -303,8 +303,10 @@ var __checkWebFiles = typeof scriptArgs !== 'undefined' ? scriptArgs : arguments
   // card stays as Reset drew it.
   let repainted = false;
   prim.online = true; prim.state = {}; prim.paint = () => { repainted = true; };
-  hold = () => true; prim.refetch(); prim.refetch(); resetAll(); hold = () => false; drainMicrotasks();   // the second call asks for a follow-up
-  expect('a refetch that Reset cancelled repaints nothing, nor does a follow-up asked for meanwhile', `${repainted}|${JSON.stringify(prim.state)}`, 'false|{}');
+  hold = () => true; prim.refetch(); prim.refetch();   // the second call asks for a follow-up
+  replies.state = { powerState: { value: 'on' } }; held.findLast(r => r.base === hub && r.path === 'state').reply(); drainMicrotasks(); delete replies.state;   // its read of the state is answered before Reset
+  resetAll(); hold = () => false; drainMicrotasks();
+  expect('a refetch that Reset cancelled writes nothing back and repaints nothing, nor does a follow-up asked for meanwhile', `${repainted}|${JSON.stringify(prim.state)}|${prim.d.state}`, 'false|{}|undefined');
   // speaker.js: the first check that answers after an outage, a Reset or on a new card colours the dot; the load it starts paints only
   // at its end.
   const dot = { className: '' }, back = card('192.168.1.61', { ip: '192.168.1.61', via: null, el: { querySelector: sel => sel === '.dot' ? dot : inert(), dataset: {} } });
@@ -335,6 +337,7 @@ var __checkWebFiles = typeof scriptArgs !== 'undefined' ? scriptArgs : arguments
     return `${asked.filter(r => !r.endsWith(' state')).join(' | ')} → ${unpaired}`; };
   const notRead = `GET ${hub} speakerlink/association → unpair: association not readable — nothing changed`;
   refuse = true; expect('one whose read of the association is refused sends nothing more and says why', unread(false), notRead); refuse = false;
+  expect('and gives the stereo pair window the reason', prim.unpairNote, 'association not readable — nothing changed');
   replies['speakerlink/association'] = {}; expect('as does one whose read is answered without a type', unread(false), notRead); replies['speakerlink/association'] = swapped;
   expect('and gives the stereo pair window the same reason', prim.unpairNote, 'association not readable — nothing changed');
   expect('one whose read Reset cancelled sends nothing more and says so', unread(true), `GET ${hub} speakerlink/association → unpair: cancelled by Reset — the association is untouched`);
@@ -405,7 +408,7 @@ var __checkWebFiles = typeof scriptArgs !== 'undefined' ? scriptArgs : arguments
   wizDoc.activeElement = wizIds['#wcancel']; wizIds['#wcancel'].onclick(); hold = () => false; drainMicrotasks();
   expect('Cancel pressed with a key in a running pairing leaves the focus in the dialog', wizDoc.activeElement?.id, 'wizbody');
   wizDoc.activeElement = wizEl('wcancel'); pairFailed(pairL, pairR, wizProg); drainMicrotasks();
-  expect('and so does a failed join, which removes Cancel and Pair now', wizDoc.activeElement?.id, 'wizbody');
+  expect('and so does a failed join, which removes Cancel and Pair now', `${wizDoc.activeElement?.id}|${'#wcancel' in wizIds}|${'#wgo' in wizIds}`, 'wizbody|false|false');
   const headerReset = Object.assign(wizEl(), { id: 'reset' }); wizDoc.activeElement = headerReset; pairFailed(pairL, pairR, wizProg); drainMicrotasks();   // as on Reset in the page header
   expect('but focus outside the step stays where it is', wizDoc.activeElement?.id, 'reset');
   g.document = realDoc;
