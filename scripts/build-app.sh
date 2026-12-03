@@ -124,6 +124,7 @@ echo "built $APP ($(du -sk "$APP" | LC_ALL=C awk '{printf "%.1f MB", $1 * 1024 /
 if [ "$ZIP" = 1 ]; then
   ARCHIVE="$OUT/$NAME-$VERSION.zip"
   rm -f "$ARCHIVE"
-  /usr/bin/ditto -c -k --norsrc --noextattr --keepParent "$APP" "$ARCHIVE"
+  # A zip stores each file's time in local time, which would give away the build Mac's time zone.
+  TZ=UTC /usr/bin/ditto -c -k --norsrc --noextattr --keepParent "$APP" "$ARCHIVE"
   echo "packaged $ARCHIVE"
 fi
