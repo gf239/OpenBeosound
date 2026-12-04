@@ -45,7 +45,7 @@ document.addEventListener('click', e => {
   if(bar && bar.closest('.win') && (title || !e.target.closest('button,input,select,textarea,label,a'))){ const w = bar.closest('.win'); setWin(w.dataset.win, w.dataset.state==='min'? 'open':'min'); return; }
   const chip = e.target.closest('[data-dock]'); if(chip){ setWin(chip.dataset.dock, 'open', { reveal:true }); return; }
   const jump = e.target.closest('[data-open-win]'); if(jump){ setWin(jump.dataset.openWin, 'open', { reveal:true }); return; }
-  const lay = e.target.closest('[data-layout]'); if(lay){ layoutAction(lay.dataset.layout); $('#layout').open = false; return; }
+  const lay = e.target.closest('[data-layout]'); if(lay){ closeLayout(lay.dataset.layout); return; }
   if(!e.target.closest('#layout')) $('#layout').open = false;
 });
 function winTitle(w){ const t = w.querySelector('.win-title')?.textContent.trim() || w.dataset.win; const sm = w.querySelector('.win-bar .side-mark.on'); return sm? `${sm.textContent} ${t}` : t; }
@@ -59,11 +59,19 @@ function winStatus(w){ const id = w.dataset.win;
 function dockRender(){
   const wins = $$('.win[data-win]').filter(w => w.dataset.state==='closed' && !w.classList.contains('twin') && w.dataset.present!=='0');
   const dock = $('#dock'); dock.hidden = !wins.length; $('#dockall').hidden = wins.length < 2; if(!wins.length){ $('#dockchips').innerHTML = ''; return; }
+  // The chips are drawn anew. One that had the focus, as after Hide pressed with a key, gives it to the new chip of its window while
+  // that window stays hidden.
+  const had = $$('#dock .dchip').find(c => c===document.activeElement)?.dataset.dock;
   $('#dockchips').innerHTML = wins.map(w => `<button class="dchip" data-dock="${esc(w.dataset.win)}" title="Show this window again."><span class="dc-t">${esc(winTitle(w))}</span><span class="dc-s"></span></button>`).join(''); dockTick();
+  if(had) $(`#dock [data-dock="${CSS.escape(had)}"]`)?.focus();
 }
 function dockTick(){ for(const c of $$('#dock .dchip')){ const w = winEl(c.dataset.dock); if(!w) continue; const [t, cls] = winStatus(w); const s = $('.dc-s', c); if(s.textContent!==t) s.textContent = t; const cn = 'dc-s ' + cls; if(s.className!==cn) s.className = cn; } }
 setInterval(dockTick, 2000);
-$('#dockall').onclick = () => $$('.win[data-state="closed"]').filter(w => w.dataset.present!=='0').forEach(w => setWin(w.dataset.win, 'open'));
+// Show all opens every hidden window, which hides the dock and this button. When the button had the focus, as after a key press on it,
+// the first window that came back is revealed as from its chip: scrolled into view, with the focus on its Minimise button.
+function showAll(){ const had = document.activeElement===$('#dockall'), ws = $$('.win[data-state="closed"]').filter(w => w.dataset.present!=='0'); ws.forEach(w => setWin(w.dataset.win, 'open'));
+  const first = had && ws.find(w => !w.classList.contains('twin')); if(first) setWin(first.dataset.win, 'open', { reveal:true }); }
+$('#dockall').onclick = showAll;
 function layoutAction(a){
   const all = $$('.win[data-win]');
   if(a==='showall') all.filter(w => w.dataset.state==='closed' && w.dataset.present!=='0').forEach(w => setWin(w.dataset.win, 'open'));
@@ -75,6 +83,9 @@ function layoutAction(a){
     speakers.forEach(sp => { if(sp.online===false) setWin('spk:'+sp.base, 'min', { user:false }); });   // the offline auto-minimise applies to the defaults too
     dockRender(); log('layout reset', 'w'); }
 }
+// Closes the Layout menu, after the action of the item pressed if any. Closing hides the items, so an item that had the focus, as
+// after a key press on it or on Esc, gives it to the menu's own button.
+function closeLayout(action){ const m = $('#layout'), back = m.contains(document.activeElement); if(action) layoutAction(action); m.open = false; if(back) $('summary', m).focus(); }
 let lastScanAt = null;
 function updateSetupSum(){ const el = $('[data-f="setup.sum"]'); if(!el) return; const online = [...speakers.values()].filter(s => s.online).length;
   const t = `${store.get().length} saved · ${online} online · mirror changes ${$('#linked').checked? 'ON' : 'off'} · last scan ${lastScanAt || '–'}`; if(el.textContent!==t) el.textContent = t; }
@@ -87,7 +98,7 @@ function winInit(){
   new ResizeObserver(() => document.documentElement.style.setProperty('--hdr-h', $('#top').offsetHeight + 'px')).observe($('#top'));
   addEventListener('scroll', () => $('#top').classList.toggle('scrolled', scrollY > 4), { passive:true });
   let rt = null; new ResizeObserver(() => { clearTimeout(rt); rt = setTimeout(() => { if($('#w-log').dataset.state==='open' && logEl.style.height && logEl.offsetHeight > 0) UI.set('log', { h: logEl.offsetHeight }); }, 300); }).observe(logEl);
-  document.addEventListener('keydown', e => { if(e.key!=='Escape') return; if($('#wiz').classList.contains('on')) wizClose(); else $('#layout').open = false; });
+  document.addEventListener('keydown', e => { if(e.key!=='Escape') return; if($('#wiz').classList.contains('on')) wizClose(); else closeLayout(); });
   $('#linked').addEventListener('change', updateSetupSum); $('#scanagain').onclick = () => $('#scan').click();
   updateSetupSum(); logSum(); dockRender();
   const anim = () => document.body.classList.remove('noanim'); requestAnimationFrame(() => requestAnimationFrame(anim)); setTimeout(anim, 600);   // timeout: rAF does not run in a hidden tab

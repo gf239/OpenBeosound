@@ -531,6 +531,48 @@ var __checkWebFiles = typeof scriptArgs !== 'undefined' ? scriptArgs : arguments
   expect('Not now gives the focus to the notice\'s chip in the Hidden strip, as its × does', fAt(), 'chip banner');
   for (const sp of solos) speakers.delete(sp.base);
   pair.primary = primWas; g.document = realDoc; g.CSS = realCSS;
+  // windows.js: the dock's chips are drawn anew whenever a window changes state, and Show all hides the dock with its own button. A
+  // chip that had the focus, as after Hide pressed with a key, gives it to the new chip of its window while that window stays hidden.
+  // Show all pressed with a key gives it to the first window that came back, revealed as from its chip. Closing the Layout menu hides
+  // its items: an item that had the focus gives it to the menu's own button after its action, and on Esc. Focus anywhere else stays
+  // where it is. The click handlers of Show all and of the menu's items are added while the scripts load, out of reach here, so the
+  // check calls showAll, and closeLayout as the items' handler calls it; Esc goes through the handler that winInit() adds. Here the
+  // windows, the dock and the menu are stand-ins: an element takes the focus while it is shown, and one hidden or drawn anew with the
+  // focus on it leaves the focus to the page. The first window is a LAN card hidden as the twin of a secondary's card.
+  const layDoc = { activeElement: null, body: { name: 'page' } }, layWins = {}, layChips = [], elsewhere = { name: 'Reset' }, layDock = { hidden: true };
+  const layWin = (id, state, twin = false) => { const w = { dataset: { win: id, state }, classList: { contains: c => c === 'twin' && twin, add() {}, remove() {} }, offsetWidth: 1,
+      scrollIntoView: () => { w.scrolled = true; }, querySelector: sel => sel === '.wb[data-w="min"]' ? w.min : null };
+    w.min = { name: id + ' Minimise', setAttribute() {}, focus: () => { if (w.dataset.state !== 'closed' && !twin) layDoc.activeElement = w.min; } }; layWins[id] = w; };
+  const layBox = { set innerHTML(html) { if (layChips.includes(layDoc.activeElement)) layDoc.activeElement = layDoc.body;
+    layChips.splice(0, layChips.length, ...[...html.matchAll(/data-dock="([^"]*)"/g)].map(([, id]) => { const c = { name: 'chip ' + id, dataset: { dock: id },
+      querySelector: () => ({ textContent: '', className: '' }), focus: () => { if (layChips.includes(c)) layDoc.activeElement = c; } }; return c; })); } };
+  const layAll = { name: 'Show all', shown: false, get hidden() { return !this.shown; }, set hidden(v) { this.shown = !v; if (v && layDoc.activeElement === this) layDoc.activeElement = layDoc.body; },
+    focus() { if (this.shown) layDoc.activeElement = this; } };
+  const laySummary = { name: 'Layout', focus: () => { layDoc.activeElement = laySummary; } }, layItem = { name: 'Minimise all', focus: () => { if (layMenu.open) layDoc.activeElement = layItem; } };
+  const layMenu = { isOpen: false, get open() { return this.isOpen; }, set open(v) { this.isOpen = v; if (!v && layDoc.activeElement === layItem) layDoc.activeElement = layDoc.body; },
+    contains: n => n === laySummary || n === layItem, querySelector: sel => sel === 'summary' ? laySummary : null };
+  const layIds = { '#layout': layMenu, '#dock': layDock, '#dockall': layAll, '#dockchips': layBox, '#wiz': { classList: { contains: () => false } } };
+  let layEsc = null;   // the Esc handler winInit() adds; all else it changes is inert
+  g.document = new Proxy({ addEventListener: (type, f) => { if (type === 'keydown') layEsc = f; } }, { get: (o, k) => k in o ? o[k] : inert() }); winInit();
+  g.CSS = { escape: String };
+  g.document = Object.assign(layDoc, { querySelector: sel => { const id = sel.split('"')[1];   // a window or a chip by the id in its selector
+      return (sel.startsWith('.win[data-win=') ? layWins[id] : sel.startsWith('#dock [data-dock=') ? layChips.find(c => c.dataset.dock === id) : layIds[sel]) ?? null; },
+    querySelectorAll: sel => sel === '#dock .dchip' ? [...layChips] : sel === '.win[data-win]' ? Object.values(layWins) : sel === '.win[data-state="closed"]' ? Object.values(layWins).filter(w => w.dataset.state === 'closed') : [] });
+  layWin('lan', 'closed', true); layWin('alpha', 'closed'); layWin('beta', 'closed'); layWin('delta', 'open');
+  dockRender(); layChips.find(c => c.dataset.dock === 'beta').focus(); setWin('delta', 'closed');
+  expect('a chip drawn anew while its window stays hidden keeps the focus', `${layDoc.activeElement.name}|${layChips.includes(layDoc.activeElement)}`, 'chip beta|true');
+  layAll.focus(); showAll();
+  expect('Show all pressed with a key gives the focus to the first window back, revealed as from its chip', `${layDoc.activeElement.name}|${!!layWins.alpha.scrolled}`, 'alpha Minimise|true');
+  for (const w of Object.values(layWins)) { w.dataset.state = 'closed'; w.scrolled = false; }
+  dockRender(); layDoc.activeElement = elsewhere; showAll();
+  expect('and Show all clicked moves no focus and reveals no window', `${layDoc.activeElement.name}|${Object.values(layWins).some(w => w.scrolled)}`, 'Reset|false');
+  const laid = close => { layMenu.open = true; layItem.focus(); close(); return layDoc.activeElement.name; };
+  expect('a Layout item that had the focus gives it to the menu\'s own button after its action, and on Esc',
+    [laid(() => closeLayout('collapse')), laid(() => layEsc({ key: 'Escape' }))].join('|'), 'Layout|Layout');
+  layMenu.open = true; layDoc.activeElement = elsewhere; closeLayout('expand');
+  expect('focus outside the menu stays where it is as the menu closes', `${layDoc.activeElement.name}|${layMenu.open}`, 'Reset|false');
+  for (const id of Object.keys(layWins)) UI.del(id);
+  g.CSS = realCSS; g.document = realDoc;
   // speaker.js: a load past its first read, a refetch, a check and a write's read-back wait for their reads while the speaker goes to
   // standby and the event that says so arrives. Then the reads of the state are answered with the speaker on, and the others fail. The
   // stand-in's own load() does nothing, so the real one is called.
