@@ -81,9 +81,9 @@ function pairGone(p){
 // new part or, when there is none, to elseTo.
 const focusedAt = (root, attrs) => { const ae = document.activeElement, a = ae && root.contains(ae)? attrs.find(n => ae.hasAttribute(n)) : null; return a? [a, ae.getAttribute(a)] : null; };
 const focusBack = (root, at, elseTo) => { if(at) ($$(`[${at[0]}]`, root).find(e => e.getAttribute(at[0])===at[1]) || elseTo)?.focus({ preventScroll:true }); };
-// A window that goes while a control in it has the focus, as the stereo pair window after Unpair pressed with a key, would leave the
-// focus on nothing shown. focusAway gives it to the first of these that takes it: the title of the card of sp, that card's chip in
-// the Hidden strip, Setup's title, Setup's chip.
+// A window that goes while a control in it has the focus, as the stereo pair window after Unpair pressed with a key while no other
+// pair is found, would leave the focus on nothing shown. focusAway gives it to the first of these that takes it: the title of the
+// card of sp, that card's chip in the Hidden strip, Setup's title, Setup's chip.
 function focusAway(sp){ const id = sp && 'spk:'+sp.base; focusFirst([id && winEl(id)?.querySelector('.win-title'), id && $(`#dock [data-dock="${CSS.escape(id)}"]`), $('#w-setup .win-title'), $('#dock [data-dock="setup"]')]); }
 // The pair window while its primary is not found: the last readings stay, the link badge says why they are old.
 function pairUnreachable(p, panel){
@@ -248,9 +248,9 @@ async function syncModes(prim, sec, pst){
 }
 function kvRows(rows){ return rows.map(([k, f, tip]) => k==='#'? `<span class="kv-h">${esc(f)}</span>` : `<span${tip?` title="${esc(tip)}"`:''}>${k}</span><b data-f="${f}">–</b>`).join(''); }
 // The window bar (#w-pair .win-bar) is static; only #pp-body is rebuilt, when the pair key changes (secondary card appears/disappears)
-// or the channels are swapped. keepBadge: the same pair is redrawn, so the outcome badge of Swap L/R stays. keepTyped: the window still
-// shows the same primary, also when the secondary's card came or went, so the Beosonic values typed in it stay.
-function buildPairPanel(prim, sec, keepBadge, keepTyped){
+// or the channels are swapped. keepBadge: the same pair is redrawn, so the outcome badge of Swap L/R stays. samePrim: the window still
+// shows the same primary, also when the secondary's card came or went, so the focus and the Beosonic values typed in it stay.
+function buildPairPanel(prim, sec, keepBadge, samePrim){
   const panel = $('#w-pair'); const oldBadge = keepBadge? $('[data-pst="pair"]', panel) : null, kept = oldBadge? [oldBadge.className, oldBadge.textContent, oldBadge.dataset.tip] : null; if(panel.dataset.present!=='1'){ panel.dataset.present = '1'; dockRender(); } const a = prim.assoc || {}; const leftIsPrimary = (a.primary?.channel||'left')==='left';
   const sideOfRole = role => role==='primary'? (a.primary?.channel||'left') : (a.secondary?.channel||'right');
   // glance strip: one card per speaker, the link in the middle
@@ -289,10 +289,11 @@ function buildPairPanel(prim, sec, keepBadge, keepTyped){
   const glanceBlocks = leftIsPrimary? [glance('primary'), linkGlance, glance('secondary')] : [glance('secondary'), linkGlance, glance('primary')];
   const blocks = leftIsPrimary? [spk('primary'), link, spk('secondary')] : [spk('secondary'), link, spk('primary')];
   const cur = { vol: prim.state?.volume?.level?.level ?? 40, bass: prim.state?.soundSettings?.adjustments?.bass ?? 0, treble: prim.state?.soundSettings?.adjustments?.treble ?? 0 };
-  // #pp-body is drawn anew: the same control in the new body, when there is one, takes the focus of the one that had it. With
-  // keepTyped, the Beosonic fields keep what they hold and their dirty marks, as the repaint fills neither field while one of them has
-  // the focus or is marked dirty.
-  const had = focusedAt($('#pp-body'), ['data-pa','data-pk','data-pdir','data-ploud','data-ptt','data-pm','data-open-win','data-f']), typed = keepTyped? $$('[data-ptt]', $('#pp-body')).map(i => [i.dataset.ptt, i.value, i.dataset.dirty]) : [];
+  // #pp-body is drawn anew. While the window shows the same primary, the same control in the new body takes the focus of the one that
+  // had it, and the Beosonic fields keep what they hold and their dirty marks, as the repaint fills neither field while one of them has
+  // the focus or is marked dirty. The window's title, which names the pair, takes the focus instead when the window shows another
+  // primary, or when that control is not drawn again, as the secondary's Open card › after the secondary's card went.
+  const had = focusedAt($('#pp-body'), ['data-pa','data-pk','data-pdir','data-ploud','data-ptt','data-pm','data-open-win','data-f']), typed = samePrim? $$('[data-ptt]', $('#pp-body')).map(i => [i.dataset.ptt, i.value, i.dataset.dirty]) : [];
   $('#pp-body').innerHTML = `<div class="pp-sum">${glanceBlocks.join('')}</div>${monitor}
     <h3 title="Volume and mode on the primary (it drives the pair); sound settings mirrored to both, each verified.">Pair controls</h3>
     <div class="row"><label>Volume</label><input type="range" min="0" max="100" value="${esc(cur.vol)}" data-pk="volume" aria-label="Volume"><span class="val" data-pv="volume">${esc(cur.vol)}</span><button class="sm ghost" data-pa="mute">Mute</button><span class="st" data-pst="volume"></span></div>
@@ -363,7 +364,7 @@ function buildPairPanel(prim, sec, keepBadge, keepTyped){
   P('unpair', () => { if(!confirm('Unpair the two speakers?')) return; const gen = RESET_GEN; pst('pair','pending','unpairing…'); prim.unpair().then(ok => pst('pair', ok?'ok':'fail', ok? `unpaired ${hms()}` : failText(gen, prim.unpairNote || 'unpair failed'))); });
   pair.eventsDirty = true; pair.modesKey = null; paintPairModes(prim, panel); scheduleAlign();   // the chips now, so that a chip can take the focus back
   for(const [k, v, dirty] of typed){ const i = $(`[data-ptt="${k}"]`, panel); i.value = v; if(dirty) i.dataset.dirty = dirty; }
-  focusBack($('#pp-body'), had);
+  const title = $('.win-title', panel); if(samePrim) focusBack($('#pp-body'), had, title); else if(had) title?.focus({ preventScroll:true });
 }
 // every data-f key may appear several times (bar, glance strip, Details column) — update all of them, only when the text changed
 function setF(panel, f, v){ panel.querySelectorAll(`[data-f="${f}"]`).forEach(el => { if(el.textContent !== String(v)) el.textContent = v; }); }

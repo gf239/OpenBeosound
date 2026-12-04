@@ -351,9 +351,10 @@ var __checkWebFiles = typeof scriptArgs !== 'undefined' ? scriptArgs : arguments
   speakers.delete(sat); pair.tick = 1; pairTick(); drainMicrotasks(); g.document = realDoc;
   expect('the link to a secondary with no card is down because it is missing', reason['[data-f="qwhy"]'], 'secondary missing');
   // pair.js: a control of the stereo pair window that has the focus, as after a key press on it, keeps it when the window is drawn
-  // anew, and the focus goes to something shown when the window goes. fDoc is a stand-in document whose elements are built from the
-  // HTML the panel writes: the focus of an element that is removed falls to the page, and an element that is detached, or in a window
-  // that is hidden or not present, takes none. Setup is minimised.
+  // anew for the same primary. For another primary, or when that control is not drawn again, the window's title takes it. When the
+  // window goes, the focus goes to something shown. fDoc is a stand-in document whose elements are built from the HTML the panel
+  // writes: the focus of an element that is removed falls to the page, and an element that is detached, or in a window that is hidden
+  // or not present, takes none. Setup is minimised.
   const fDoc = { activeElement: null }, fIds = {}, fWins = [], cssWas = g.CSS, fData = k => 'data-' + String(k).replace(/[A-Z]/g, c => '-' + c.toLowerCase());
   const fMatch = (n, sel) => { const m = /^(\w*)(?:\.([\w-]+))?(?:\[([\w-]+)(?:="?([^"\]]*)"?)?\])?$/.exec(sel);
     return !!m && (!m[1] || n.tag === m[1]) && (!m[2] || n.classList.contains(m[2])) && (!m[3] || (m[3] in n.attrs && (m[4] === undefined || n.attrs[m[3]] === m[4]))); };
@@ -374,6 +375,7 @@ var __checkWebFiles = typeof scriptArgs !== 'undefined' ? scriptArgs : arguments
   fDoc.body = fEl('body', {}, null);
   const fAt = () => { const e = fDoc.activeElement; return e?.label || (e?.hasAttribute('data-dock') ? 'chip ' + e.getAttribute('data-dock') : e?.tag); };   // where the focus is
   const fPair = fEl('section', { class: 'win pair', 'data-win': 'pair', 'data-state': 'open', 'data-present': '1' }), fPairBody = fEl('div', { id: 'pp-body' }, fPair);
+  Object.assign(fEl('button', { class: 'win-title' }, fPair), { label: 'pair title' });   // the title in the window's bar, which names the pair
   const fCard = fEl('section', { class: 'win card', 'data-win': 'spk:' + hub, 'data-state': 'open' }), fCardTitle = Object.assign(fEl('button', { class: 'win-title' }, fCard), { label: 'card title' });
   const fSetup = fEl('section', { class: 'win', 'data-win': 'setup', 'data-state': 'min' }), fSetupTitle = Object.assign(fEl('button', { class: 'win-title' }, fSetup), { label: 'Setup title' });
   const fChips = fEl('span', { id: 'dockchips' }, fEl('div', { id: 'dock' })), fOut = Object.assign(fEl('button', { id: 'reset' }), { label: 'Reset' });   // as Reset in the page header
@@ -383,17 +385,30 @@ var __checkWebFiles = typeof scriptArgs !== 'undefined' ? scriptArgs : arguments
     querySelectorAll: sel => sel === '.win[data-win]' ? [...fWins] : [] }), { get: (o, k) => k in o ? o[k] : inert() });
   g.document = fView; g.CSS = { escape: String };
   prim.loaded = true; prim.assoc = swapped; pair.tick = 1; pairTick(); drainMicrotasks();   // the window, drawn with the primary on the right
-  const swapWas = $('[data-pa="swap"]', fPairBody); swapWas.focus(); buildPairPanel(prim, null, true);
+  const swapWas = $('[data-pa="swap"]', fPairBody); swapWas.focus(); buildPairPanel(prim, null, true, true);
   expect('a control of the stereo pair window that has the focus keeps it when the window is drawn anew, as after Swap L/R', `${fDoc.activeElement !== swapWas}|${fDoc.activeElement.getAttribute('data-pa')}`, 'true|swap');
-  const evWas = $('[data-f="events"]', fPairBody); evWas.focus(); buildPairPanel(prim, null, true);
+  const evWas = $('[data-f="events"]', fPairBody); evWas.focus(); buildPairPanel(prim, null, true, true);
   expect('and so does the list of pair events', `${fDoc.activeElement !== evWas}|${fDoc.activeElement.getAttribute('data-f')}`, 'true|events');
   const [ttX, ttY] = $$('[data-ptt]', fPairBody); ttX.value = '0.30'; ttX.dataset.dirty = '1'; ttY.value = '0.10'; ttX.focus(); buildPairPanel(prim, null, true, true);
   const [ttX2, ttY2] = $$('[data-ptt]', fPairBody);
   expect('so does a Beosonic field being typed in, and both fields keep what they hold', `${fDoc.activeElement === ttX2}|${ttX2.value}|${ttX2.dataset.dirty}|${ttY2.value}`, 'true|0.30|1|0.10');
-  fOut.focus(); buildPairPanel(prim, null, false, false);   // as for another primary, or for a pair drawn again after its window went
-  expect('a window drawn for another primary takes none of the Beosonic values typed before', $$('[data-ptt]', fPairBody).map(i => i.value + (i.dataset.dirty ?? '')).join(), ',');
+  const typedNow = () => $$('[data-ptt]', fPairBody).map(i => i.value + (i.dataset.dirty ?? '')).join();   // each Beosonic field's value and dirty mark
+  fOut.focus(); buildPairPanel(prim, null, false, false);   // as for a pair drawn again after its window went
+  expect('a window drawn again after it went takes none of the Beosonic values typed before, and focus outside it stays where it is',
+    `${typedNow()}|${fAt()}`, ',|Reset');
+  const ttX3 = $('[data-ptt="x"]', fPairBody); ttX3.value = '0.30'; ttX3.dataset.dirty = '1'; ttX3.focus();   // with the focus in a field, the repaint fills neither
+  pair.key = `${hub}|${sat}`; pair.tick = 1; pairTick(); drainMicrotasks();   // the window was drawn with the secondary's card, which has gone since
+  expect('an update that draws the window anew for the same primary, as when the secondary\'s card has gone, keeps the focus and the values typed',
+    `${fDoc.activeElement === $('[data-ptt="x"]', fPairBody)}|${typedNow()}`, 'true|0.301,');
+  pair.key = '192.168.1.99|-'; pair.tick = 1; pairTick(); drainMicrotasks();   // the window was drawn for another primary
+  expect('one that draws it for another primary gives the focus to the window\'s title and takes none of the values typed before',
+    `${fAt()}|${typedNow()}`, 'pair title|,');
+  buildPairPanel(prim, { base: sat }, true, true); $(`[data-open-win="spk:${sat}"]`, fPairBody).focus();   // Open card › of the secondary
+  pair.key = `${hub}|${sat}`; pair.tick = 1; pairTick(); drainMicrotasks();   // the secondary's card has gone
+  expect('the title also takes the focus when the control that had it is not drawn again, as the secondary\'s Open card › after its card went',
+    fAt(), 'pair title');
   prim.modes = [{ id: 1, name: 'Optimal', role: 'standalone' }, { id: 2, name: 'Social', role: 'standalone' }]; prim.active = 1; paintPairModes(prim, fPair);
-  const chipWas = $('[data-pm="2"]', fPairBody); chipWas.focus(); buildPairPanel(prim, null, true);
+  const chipWas = $('[data-pm="2"]', fPairBody); chipWas.focus(); buildPairPanel(prim, null, true, true);
   const chipNow = fDoc.activeElement;
   expect('and so does a mode chip', `${chipNow !== chipWas}|${chipNow.getAttribute('data-pm')}`, 'true|2');
   prim.active = 2; pair.tick = 1; pairTick(); drainMicrotasks();   // an update of the window, as after the chip's read-back
