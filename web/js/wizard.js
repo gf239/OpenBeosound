@@ -82,7 +82,12 @@ async function findIpBySerial(serial, alive){
     return null;
   } catch { return null; } finally { INFLIGHT.delete(ctl); }
 }
-function closeWizard(){ $('#wiz').classList.remove('on'); $$('section.win, #grid').forEach(el => el.inert = false); wiz.opener?.focus?.(); }
+// The focus goes back to the control that had it when the wizard opened. It is not moved when that was the page itself, as after a
+// click: WebKit focuses no button on a click. That control can be gone or hidden by then, as the pairing notice is drawn again or
+// withdrawn when the speakers change. The first of these that can take the focus then takes it: the notice's Pair speakers…, the one
+// in Setup, Setup's title and Setup's chip in the Hidden strip.
+function closeWizard(){ $('#wiz').classList.remove('on'); $$('section.win, #grid').forEach(el => el.inert = false);
+  if(wiz.opener && wiz.opener!==document.body) focusFirst([wiz.opener, $('#bannerbody [data-b="go"]'), $('#pairbtn'), $('#w-setup .win-title'), $('#dock [data-dock="setup"]')]); }
 // ×, Esc and the backdrop go through here: a running pairing asks first, then aborts exactly like Reset
 function wizClose(){ if(wiz.running){ if(!confirm('Pairing is in progress. Stop it and close? Every request in flight on this page is cancelled.')) return; wiz.abort = true; resetAll(); } closeWizard(); }
 function wizSteps(){ $$('#wiz .steps span').forEach(s => { const n = +s.dataset.step; s.className = n===wiz.step? 'on' : n<wiz.step? 'done' : ''; if(n===wiz.step) s.setAttribute('aria-current', 'step'); else s.removeAttribute('aria-current'); }); }

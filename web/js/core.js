@@ -3,6 +3,8 @@
 
 const $ = (s, r=document) => r.querySelector(s);
 const $$ = (s, r=document) => [...r.querySelectorAll(s)];
+// Gives the focus to the first of els that takes it: focus() does nothing on an element that is gone, hidden, inert or disabled.
+function focusFirst(els){ for(const el of els){ el?.focus(); if(el && document.activeElement===el) return; } }
 // Local time unless the app's "Show times in UTC" setting is on (TIME_UTC comes from /info).
 let TIME_UTC = false;
 // What the app reports at /info: its build, the test-sound listener and its clips, the voices, the saved speakers in use

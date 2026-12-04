@@ -412,6 +412,20 @@ var __checkWebFiles = typeof scriptArgs !== 'undefined' ? scriptArgs : arguments
   const headerReset = Object.assign(wizEl(), { id: 'reset' }); wizDoc.activeElement = headerReset; pairFailed(pairL, pairR, wizProg); drainMicrotasks();   // as on Reset in the page header
   expect('but focus outside the step stays where it is', wizDoc.activeElement?.id, 'reset');
   g.document = realDoc;
+  // wizard.js and core.js: closing the wizard gives the focus back to the control that opened it, as after a key press on it. When
+  // that control is gone or hidden by then, the first of these that can take the focus takes it: the notice's Pair speakers…, the one
+  // in Setup, Setup's title and Setup's chip. A wizard opened with a click moves no focus as it closes. Here an element takes the focus
+  // while it is on screen, and the focus starts on the wizard's Done.
+  const shut = { activeElement: null, body: { name: 'page', focus() {} } }, onScreen = new Set(), openerWas = wiz.opener;
+  const focusable = name => { const e = { name, focus: () => { if (onScreen.has(e)) shut.activeElement = e; } }; return e; };
+  const [opener, noticeGo, setupPair, setupTitle, setupChip, wizDone] = ['opener', 'notice', 'Setup', 'title', 'chip', 'Done'].map(focusable);
+  const shutIds = { '#wiz': { classList: { remove() {} } }, '#bannerbody [data-b="go"]': noticeGo, '#pairbtn': setupPair, '#w-setup .win-title': setupTitle, '#dock [data-dock="setup"]': setupChip };
+  g.document = Object.assign(shut, { querySelector: sel => shutIds[sel] ?? null, querySelectorAll: () => [] });
+  const closedTo = (shown, from = opener) => { onScreen.clear(); for (const e of [wizDone, ...shown]) onScreen.add(e); shut.activeElement = wizDone; wiz.opener = from; closeWizard(); return shut.activeElement.name; };
+  expect('closing the wizard gives the focus to its opener, or else to the first of the others that can take it, and moves none after a click',
+    [[opener, noticeGo, setupPair, setupTitle, setupChip], [noticeGo, setupPair, setupTitle, setupChip], [setupPair, setupTitle, setupChip], [setupTitle, setupChip], [setupChip]].map(on => closedTo(on))
+      .concat(closedTo([opener, setupPair], shut.body)).join('|'), 'opener|notice|Setup|title|chip|Done');
+  wiz.opener = openerWas; g.document = realDoc;
   // pair.js and core.js: Reset withdraws the pairing notice until the speakers are loaded again. The notice keeps its kind meanwhile, so
   // one the user hid stays hidden when it comes back.
   const realCSS = g.CSS, banner = { dataset: { state: 'open' }, classList: { toggle() {} }, querySelector: () => inert(), querySelectorAll: () => [] };
