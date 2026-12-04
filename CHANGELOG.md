@@ -2,7 +2,7 @@
 
 Newest first. Each version lists its features and fixes; the app shows this file in **Settings › About**.
 
-## 1.0.0 — unreleased
+## 1.0.0 — 2026-12-04
 ### Features
 - Menu bar control: volume, bass, treble, Beosonic, listening modes, directivity, loudness and playback, for one speaker or a stereo pair.
 - Confirmed settings: every setting you change is read back from the speaker before the app shows it as applied.
