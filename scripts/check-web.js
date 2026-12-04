@@ -618,6 +618,39 @@ var __checkWebFiles = typeof scriptArgs !== 'undefined' ? scriptArgs : arguments
   answerOld();
   expect('nor does a load of the secondary replace the list that Sync to secondary reads while the load waits', switcher.modes[0]?.name, 'synced');
   speakers.delete(switcher.base); delete replies['sound/listening-modes/active']; delete replies['sound/listening-modes'];
+  // speaker.js: a card's paint() draws its Beolink peer chips and its Bluetooth list anew when what they list changes. A peer chip
+  // pressed with a key keeps the focus when only its joined mark changes, and its next press does what the chip then shows. A Forget
+  // that had the focus gives it to the new Forget of its device, or when that device is gone to the Player tab. Here the boxes and
+  // what paint() puts in them are stand-ins: an element takes the focus while it is in the card, and one removed with the focus in it
+  // leaves the focus to the page. The card's apply() records what it is asked to send.
+  const lists = { activeElement: null, body: { name: 'page' } }, sentTo = [];
+  const under = (n, top) => { for (let a = n; a; a = a.up) if (a === top) return true; return false; };
+  const node = (tag, more) => { const n = Object.assign({ tag, className: '', textContent: '', dataset: {}, attrs: {}, kids: [], up: null, matches: () => false,
+      classList: { toggle: (c, on) => { n.className = [...n.className.split(' ').filter(x => x && x !== c), ...(on ? [c] : [])].join(' '); } },
+      setAttribute: (k, v) => { n.attrs[k] = String(v); }, getAttribute: k => n.attrs[k] ?? null, focus: () => { for (let a = n; a; a = a.up) if (a.root) lists.activeElement = n; },
+      appendChild: d => { n.kids.push(d); d.up = n; }, append: (...d) => d.forEach(n.appendChild),
+      querySelectorAll: sel => { const [t, c] = sel.split('.'), all = x => x.kids.flatMap(k => [k, ...all(k)]); return all(n).filter(k => k.tag === t && (!c || k.className.split(' ').includes(c))); } }, more);
+    return n; };
+  const box = () => { const b = node('span', { root: true });
+    return Object.defineProperties(b, { childElementCount: { get: () => b.kids.length },
+      innerHTML: { set: () => { if (under(lists.activeElement, b)) lists.activeElement = lists.body; for (const k of b.kids) k.up = null; b.kids = []; } } }); };
+  const peerBox = box(), btBox = box(), playTab = node('button', { root: true, name: 'Player' });
+  const lister = Object.assign(solo('192.168.1.95'), { name: 'Den', paint: Speaker.prototype.paint, apply(o) { sentTo.push(`${o.method} ${o.path}`); return new Promise(() => {}); },
+    el: { querySelector: sel => ({ '.peers': peerBox, '.btlist': btBox, '[data-tab="play"]': playTab })[sel] ?? inert(), querySelectorAll: () => [] },
+    d: { 'beolink/peers': [{ jid: 'p1', friendlyName: 'Kitchen', ipAddress: '192.168.1.96' }, { ipAddress: '192.168.1.97' }], 'beolink/listeners': [] } });
+  g.document = new Proxy(Object.assign(lists, { createElement: tag => node(tag), querySelector: sel => sel === '#grid' ? { children: [], contains: () => false, appendChild() {} } : inert(), querySelectorAll: () => [] }),
+    { get: (o, k) => k in o ? o[k] : inert() });
+  lister.paint(); const kitchen = peerBox.kids[0]; kitchen.focus(); kitchen.onclick();
+  lister.d['beolink/listeners'] = [{ jid: 'p1' }]; lister.paint(); kitchen.onclick();
+  expect('a peer chip pressed with a key keeps the focus as it shows the speaker joined, and its next press disconnects it',
+    [lists.activeElement === kitchen && peerBox.kids[0] === kitchen, kitchen.getAttribute('aria-pressed'), kitchen.textContent, kitchen.dataset.tip, peerBox.kids[1].textContent, sentTo.join(', ')].join('|'),
+    'true|true|● Kitchen|playing together — click to disconnect (192.168.1.96)|+ 192.168.1.97|POST beolink/expand/p1, POST beolink/unexpand/p1');
+  const btDev = (name, n) => ({ name, address: '00:11:22:33:44:0' + n, connected: false }), [laptop, tablet, phone] = [btDev('Laptop', 1), btDev('Tablet', 2), btDev('Phone', 3)];
+  const forgetIn = devs => { lister.d['setup/bluetooth/devices'] = { items: devs }; lister.paint(); const a = lists.activeElement; return a.up ? a.up.kids[0].textContent : a.name; };
+  forgetIn([laptop, tablet]); btBox.querySelectorAll('button.danger')[0].focus();
+  const forgotten = [[phone, laptop, tablet], [phone, tablet]].map(devs => forgetIn(devs)); g.document = realDoc;
+  expect('a Forget that had the focus gives it to the new Forget of its device, or when that device is gone to the Player tab',
+    forgotten.join('|'), 'Laptop|Player');
   // speaker.js, wizard.js and cards.js: Reset is the user's own action. The log has a warning, not an error, for a request of a card's
   // call(), a pairing and a network scan that it cancelled; the test sound of the wizard and the scan say that Reset cancelled them. A
   // stand-in log() keeps each line; a request times out when its controller is aborted with 'timeout', as api()'s own timer does.

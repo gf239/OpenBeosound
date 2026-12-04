@@ -589,12 +589,16 @@ class Speaker {
     const chip = $('[data-v="btchip"]', el); const pairingNow = !!(ev && ev.pairing && (Date.now() - (ev.ts||0)) < 120000);
     chip.className = 'btchip' + (btConn || pairingNow? ' on' : '') + (pairingNow? ' pairing' : ''); chip.innerHTML = pairingNow? 'BT<span class="bt-n"> · pairing</span>' : btConn? `BT<span class="bt-n"> · ${esc(btConn.name)}</span>` : ''; chip.dataset.tip = pairingNow? 'Bluetooth pairing mode reported by the speaker.' : btConn? `Bluetooth: connected to ${btConn.name} (${btConn.address}).` : 'Bluetooth';
     const btKey = btd.map(x => x.address+':'+x.connected+':'+x.name).join('|'); const btBox = $('.btlist', el);
-    if(btKey !== this.btKey){ this.btKey = btKey; btBox.innerHTML = '';   // with no device the list stays empty: the row above already says "none"
+    if(btKey !== this.btKey){ this.btKey = btKey; const was = $$('button.danger', btBox), at = was.indexOf(document.activeElement); btBox.innerHTML = '';   // with no device the list stays empty: the row above already says "none"
       for(const x of btd){ const wrap = document.createElement('span'); wrap.className = 'grp'; const b = document.createElement('button'); b.className = 'sm ghost' + (x.connected? ' on':''); b.textContent = (x.connected? '● ':'') + x.name; b.dataset.tip = `${x.address} · ${x.connected? 'connected' : 'paired, not connected'}`;
         b.tabIndex = -1; b.setAttribute('aria-disabled', 'true');   // it shows the device and does nothing: no Tab stop, read as unavailable. A button still, as the UI check finds the names it hides in pictures in .btlist button.ghost
-        const f = document.createElement('button'); f.className = 'sm danger xs'; f.textContent = 'Forget'; f.dataset.tip = 'Remove this device from the speaker’s Bluetooth pairing list; it will have to pair again.';
+        const f = document.createElement('button'); f.className = 'sm danger xs'; f.textContent = 'Forget'; f._addr = x.address; f.dataset.tip = 'Remove this device from the speaker’s Bluetooth pairing list; it will have to pair again.';
         f.onclick = () => { if(confirm(`${this.name}: forget Bluetooth device “${x.name}” (${x.address})?`)) this.apply({ key:'bt', label:`forget Bluetooth device ${x.name}`, method:'DELETE', path:`setup/bluetooth/devices/${encodeURIComponent(x.address)}`, okText:'removed', expected:'removed', verifyMs:[800,2000,4000], read: () => this.readD('setup/bluetooth/devices', v => (v.items||[]).some(y => y.address===x.address)? 'still paired' : 'removed') }); };
-        wrap.append(b, f); btBox.appendChild(wrap); } }
+        wrap.append(b, f); btBox.appendChild(wrap); }
+      // A Forget that had the focus, as after a key press on it, gives it to the new Forget of its device. When that device is gone,
+      // the Player tab, which holds this list, takes it, not another device's Forget: a key still held from the confirmation must not
+      // press it.
+      if(at >= 0) focusFirst([$$('button.danger', btBox).find(f => f._addr===was[at]._addr), $('[data-tab="play"]', el)]); }
     // A secondary reports the type "standalone" and no speakers, since it leads none, and an association that is its type alone:
     // the pair's name and sides are kept by its primary. Its card says whose it is instead.
     const sl = d['speakerlink/status']; if(sl){ const count = sl.speakers?.length || 0; $('[data-v="sl"]', el).textContent = this.isSecondary()? `led by ${speakers.get(this.via)?.name || 'its primary'}` : `${sl.type} · ${count} ${count===1? 'secondary' : 'secondaries'}`; const r = sl.roleInfo||{}; $('[data-v="slrole"]', el).textContent = `${r.role ?? '?'}${r.desired && r.desired!==r.role? ' (desired '+r.desired+')':''} · channel ${r.channel ?? '?'}${r.primary?' · primary '+r.primary:''}${r.clockSync?' · clock '+r.clockSync:''}`; }
@@ -602,12 +606,16 @@ class Speaker {
     $('[data-v="slsec"]', el).textContent = (d['speakerlink/secondaries']||[]).map(x => `${x.serialNumber ?? '?'} @ ${x.ipAddress ?? '?'}`).join(', ') || 'none';
     { const ub = $('[data-a="unpair"]', el), sec = this.isSecondary(); ub.disabled = sec || !(a && a.type!=='standalone'); ub.removeAttribute('title');
       ub.dataset.tip = sec? 'A secondary is unpaired from its primary: use Unpair on the primary’s card or in the Stereo pair window. The primary releases this speaker first.' : 'Releases the secondary, then ends the stereo pair on this speaker. The secondary returns to your Wi-Fi.'; }
-    const pBox = $('.peers', el), lset = new Set((d['beolink/listeners']||[]).map(l => l.jid)), peers = d['beolink/peers']||[], pck = peers.map(pr => `${pr.jid}|${pr.friendlyName}|${pr.ipAddress}|${lset.has(pr.jid)}`).join(';');
+    const pBox = $('.peers', el), lset = new Set((d['beolink/listeners']||[]).map(l => l.jid)), peers = d['beolink/peers']||[], pck = peers.map(pr => `${pr.jid}|${pr.friendlyName}|${pr.ipAddress}`).join(';');
     if(pck!==this.peersKey){ this.peersKey = pck; pBox.innerHTML = '';
-      for(const pr of peers){ const b = document.createElement('button'); const joined = lset.has(pr.jid); b.className = 'sm ghost' + (joined?' on':''); b.setAttribute('aria-pressed', String(joined)); b.textContent = (joined?'● ':'+ ') + (pr.friendlyName || pr.ipAddress);
-        b.title = joined? `playing together — click to disconnect (${pr.ipAddress})` : `add as listener: it will play what this speaker plays (${pr.ipAddress})`;
-        b.onclick = () => this.apply({ key:'peers', label:`${joined? 'disconnect' : 'add listener'} ${pr.friendlyName||pr.ipAddress}`, method:'POST', path:`beolink/${joined?'unexpand':'expand'}/${encodeURIComponent(pr.jid)}`, okText: joined? 'disconnected' : 'added', expected:!joined, verifyMs:[1500,3000,6000,10000], read: () => this.readD('beolink/listeners', l => (l||[]).some(x => x.jid===pr.jid)) }).then(refreshAll); pBox.appendChild(b); }
+      for(const pr of peers){ const b = document.createElement('button'); b.className = 'sm ghost'; b._peer = pr;
+        b.onclick = () => { const joined = b.getAttribute('aria-pressed')==='true';   // what the chip shows now
+          this.apply({ key:'peers', label:`${joined? 'disconnect' : 'add listener'} ${pr.friendlyName||pr.ipAddress}`, method:'POST', path:`beolink/${joined?'unexpand':'expand'}/${encodeURIComponent(pr.jid)}`, okText: joined? 'disconnected' : 'added', expected:!joined, verifyMs:[1500,3000,6000,10000], read: () => this.readD('beolink/listeners', l => (l||[]).some(x => x.jid===pr.jid)) }).then(refreshAll); }; pBox.appendChild(b); }
       if(!pBox.childElementCount) pBox.textContent = 'no peers visible'; }
+    // The joined mark, the text and the tip change in place, so a chip pressed with a key keeps the focus. A tip that changes is
+    // written as data-tip, as st() does.
+    for(const b of $$('button', pBox)){ const pr = b._peer, joined = lset.has(pr.jid), t = (joined?'● ':'+ ') + (pr.friendlyName || pr.ipAddress); setPressed(b, joined); if(b.textContent!==t) b.textContent = t;
+      b.dataset.tip = joined? `playing together — click to disconnect (${pr.ipAddress})` : `add as listener: it will play what this speaker plays (${pr.ipAddress})`; }
     const bs = d['beolink/settings']; if(bs){ put('[data-bl="audioTransport"]', bs.audioTransport||'auto'); put('[data-bl="ptpMode"]', bs.ptpMode||''); put('[data-bl="allowJoiningPausedExperience"]', !!bs.allowJoiningPausedExperience, 'checked'); put('[data-bl="enableRetransmissions"]', !!bs.enableRetransmissions, 'checked'); }
     const bl = d['beolink/latency']; if(bl){ put('[data-bl="wiredMs"]', bl.wiredMs); put('[data-bl="wirelessMs"]', bl.wirelessMs); }
     const qs = d['playback/queue/settings']; if(qs){ put('[data-q="shuffle"]', !!qs.shuffle, 'checked'); put('[data-q="gapless"]', !!qs.gapless, 'checked'); put('[data-q="consume"]', !!qs.consume, 'checked'); put('[data-q="repeat"]', qs.repeat||'none'); }
