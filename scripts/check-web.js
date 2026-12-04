@@ -548,16 +548,19 @@ var __checkWebFiles = typeof scriptArgs !== 'undefined' ? scriptArgs : arguments
   pair.primary = primWas; g.document = realDoc; g.CSS = realCSS;
   // windows.js: the dock's chips are drawn anew whenever a window changes state, and Show all hides the dock with its own button. A
   // chip that had the focus, as after Hide pressed with a key, gives it to the new chip of its window while that window stays hidden.
-  // Show all pressed with a key gives it to the first window that came back, revealed as from its chip. Closing the Layout menu hides
-  // its items: an item that had the focus gives it to the menu's own button after its action, and on Esc. Focus anywhere else stays
-  // where it is. The click handlers of Show all and of the menu's items are added while the scripts load, out of reach here, so the
-  // check calls showAll, and closeLayout as the items' handler calls it; Esc goes through the handler that winInit() adds. Here the
-  // windows, the dock and the menu are stand-ins: an element takes the focus while it is shown, and one hidden or drawn anew with the
-  // focus on it leaves the focus to the page. The first window is a LAN card hidden as the twin of a secondary's card.
+  // Show all pressed with a key gives it to the first window that came back, revealed as from its chip, or while the pairing wizard
+  // makes the windows inert to the Layout menu's button. Closing the Layout menu hides its items: an item that had the focus gives it
+  // to the menu's own button after its action, and on Esc. Focus anywhere else stays where it is. The click handlers of Show all and
+  // of the menu's items are added while the scripts load, out of reach here, so the check calls showAll, and closeLayout as the items'
+  // handler calls it; Esc goes through the handler that winInit() adds. Here the windows, the dock and the menu are stand-ins: an
+  // element takes the focus while it is shown, a window's Minimise button only while the windows are not inert, and Show all or a
+  // menu item hidden, or a chip drawn anew, with the focus on it leaves the focus to the page; a window hidden with the focus in it
+  // keeps it. The first window is a LAN card hidden as the twin of a secondary's card.
   const layDoc = { activeElement: null, body: { name: 'page' } }, layWins = {}, layChips = [], elsewhere = { name: 'Reset' }, layDock = { hidden: true };
+  let layInert = false;   // true while the windows are inert, as with the pairing wizard open
   const layWin = (id, state, twin = false) => { const w = { dataset: { win: id, state }, classList: { contains: c => c === 'twin' && twin, add() {}, remove() {} }, offsetWidth: 1,
       scrollIntoView: () => { w.scrolled = true; }, querySelector: sel => sel === '.wb[data-w="min"]' ? w.min : null };
-    w.min = { name: id + ' Minimise', setAttribute() {}, focus: () => { if (w.dataset.state !== 'closed' && !twin) layDoc.activeElement = w.min; } }; layWins[id] = w; };
+    w.min = { name: id + ' Minimise', setAttribute() {}, focus: () => { if (w.dataset.state !== 'closed' && !twin && !layInert) layDoc.activeElement = w.min; } }; layWins[id] = w; };
   const layBox = { set innerHTML(html) { if (layChips.includes(layDoc.activeElement)) layDoc.activeElement = layDoc.body;
     layChips.splice(0, layChips.length, ...[...html.matchAll(/data-dock="([^"]*)"/g)].map(([, id]) => { const c = { name: 'chip ' + id, dataset: { dock: id },
       querySelector: () => ({ textContent: '', className: '' }), focus: () => { if (layChips.includes(c)) layDoc.activeElement = c; } }; return c; })); } };
@@ -581,6 +584,10 @@ var __checkWebFiles = typeof scriptArgs !== 'undefined' ? scriptArgs : arguments
   for (const w of Object.values(layWins)) { w.dataset.state = 'closed'; w.scrolled = false; }
   dockRender(); layDoc.activeElement = elsewhere; showAll();
   expect('and Show all clicked moves no focus and reveals no window', `${layDoc.activeElement.name}|${Object.values(layWins).some(w => w.scrolled)}`, 'Reset|false');
+  for (const w of Object.values(layWins)) w.dataset.state = 'closed';
+  dockRender(); layAll.focus(); layInert = true; showAll(); layInert = false;   // as while the pairing wizard is open
+  expect('Show all pressed with a key while the windows are inert, as with the pairing wizard open, gives the focus to the Layout menu\'s button',
+    layDoc.activeElement.name, 'Layout');
   const laid = close => { layMenu.open = true; layItem.focus(); close(); return layDoc.activeElement.name; };
   expect('a Layout item that had the focus gives it to the menu\'s own button after its action, and on Esc',
     [laid(() => closeLayout('collapse')), laid(() => layEsc({ key: 'Escape' }))].join('|'), 'Layout|Layout');

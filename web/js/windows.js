@@ -68,9 +68,12 @@ function dockRender(){
 function dockTick(){ for(const c of $$('#dock .dchip')){ const w = winEl(c.dataset.dock); if(!w) continue; const [t, cls] = winStatus(w); const s = $('.dc-s', c); if(s.textContent!==t) s.textContent = t; const cn = 'dc-s ' + cls; if(s.className!==cn) s.className = cn; } }
 setInterval(dockTick, 2000);
 // Show all opens every hidden window, which hides the dock and this button. When the button had the focus, as after a key press on it,
-// the first window that came back is revealed as from its chip: scrolled into view, with the focus on its Minimise button.
+// the first window that came back is revealed as from its chip: scrolled into view, with the focus on its Minimise button. While the
+// pairing wizard makes the windows inert, that button takes no focus; the Layout menu's button takes it, not Reset beside it: a key
+// still held must not press Reset.
 function showAll(){ const had = document.activeElement===$('#dockall'), ws = $$('.win[data-state="closed"]').filter(w => w.dataset.present!=='0'); ws.forEach(w => setWin(w.dataset.win, 'open'));
-  const first = had && ws.find(w => !w.classList.contains('twin')); if(first) setWin(first.dataset.win, 'open', { reveal:true }); }
+  const first = had && ws.find(w => !w.classList.contains('twin')); if(first) setWin(first.dataset.win, 'open', { reveal:true });
+  if(first && document.activeElement!==first.querySelector('.wb[data-w="min"]')) $('summary', $('#layout')).focus(); }
 $('#dockall').onclick = showAll;
 function layoutAction(a){
   const all = $$('.win[data-win]');
