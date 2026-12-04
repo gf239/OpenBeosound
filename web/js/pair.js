@@ -12,7 +12,8 @@ function suggestPairing(){
     if(kind!==bannerKind){ bannerKind = kind; w.dataset.kind = kind; $('.win-title', w).textContent = title; w.classList.toggle('suggest', kind==='suggest');
       if(w.dataset.state==='closed') setWin('banner', 'open', { user:false }); }   // a different kind of notice is new information: a hidden window comes back
     setF(w, 'banner.meta', meta); setF(w, 'banner.sum', sum);
-    if(html!==bannerHtml){ bannerHtml = html; body.innerHTML = html; }   // no rebuild while nothing changed: a hovered or half-clicked button stays put
+    // A rebuild gives a button's focus to the same button of the new body or, when a notice of the other kind has none, to its title.
+    if(html!==bannerHtml){ const had = focusedAt(body, ['data-b']); bannerHtml = html; body.innerHTML = html; focusBack(body, had, $('.win-title', w)); }   // no rebuild while nothing changed: a hovered or half-clicked button stays put
     if(w.dataset.present!=='1'){ w.dataset.present = '1'; dockRender(); }
   };
   // paired-state fallback: only while the Stereo pair window is absent (the seconds between association and speakerlink/status reporting a primary, or a stale status)
@@ -25,8 +26,8 @@ function suggestPairing(){
   if(cands.length >= 2){
     show('suggest', 'Pairing suggestion', `${cands.length} standalone online`, `${cands.length} standalone speakers online: ${cands.map(s => s.name).join(', ')} — set up a stereo pair?`,
       `<span><b>${cands.length} standalone speakers</b> online: ${cands.map(s => esc(s.name)).join(', ')}. ${cands.length===2? 'Set them up' : 'Set two of them up'} as a stereo pair?</span><button class="sm" data-b="go">Pair speakers…</button><button class="sm ghost" data-b="no" data-tip="Hides this notice. It waits in the Hidden strip of the header.">Not now</button>`);
-    $('[data-b="go"]', body).onclick = () => openWizard(); $('[data-b="no"]', body).onclick = () => setWin('banner', 'closed'); return; }
-  if(w.dataset.present!=='0'){ w.dataset.present = '0'; dockRender(); }
+    $('[data-b="go"]', body).onclick = () => openWizard(); $('[data-b="no"]', body).onclick = () => { setWin('banner', 'closed'); $('#dock [data-dock="banner"]')?.focus(); }; return; }   // Not now, as the notice's ×: its chip in the Hidden strip takes the focus
+  if(w.dataset.present!=='0'){ const had = document.activeElement?.closest?.('.win')===w; w.dataset.present = '0'; dockRender(); if(had) focusAway(); }   // withdrawn with the focus in it: Setup's title, or Setup's chip while Setup is hidden, takes the focus
   // While a LAN card is still being checked or loaded, does not answer or has no known association, the notice is withdrawn but not
   // forgotten: when it comes back as the same kind, it is not new, so one the user hid stays hidden.
   if(![...speakers.values()].some(s => !s.via && !(s.online && s.loaded && s.assoc))){ bannerKind = null; bannerHtml = null; }
@@ -77,9 +78,9 @@ function pairGone(p){
 }
 // A part of the page drawn anew takes the control that has the focus with it, and the focus would fall to the page. focusedAt names
 // that control by the first of attrs it carries and that attribute's value; focusBack gives the focus to the control so named in the
-// new part, when there is one.
+// new part or, when there is none, to elseTo.
 const focusedAt = (root, attrs) => { const ae = document.activeElement, a = ae && root.contains(ae)? attrs.find(n => ae.hasAttribute(n)) : null; return a? [a, ae.getAttribute(a)] : null; };
-const focusBack = (root, at) => { if(at) $$(`[${at[0]}]`, root).find(e => e.getAttribute(at[0])===at[1])?.focus({ preventScroll:true }); };
+const focusBack = (root, at, elseTo) => { if(at) ($$(`[${at[0]}]`, root).find(e => e.getAttribute(at[0])===at[1]) || elseTo)?.focus({ preventScroll:true }); };
 // A window that goes while a control in it has the focus, as the stereo pair window after Unpair pressed with a key, would leave the
 // focus on nothing shown. focusAway gives it to the first of these that takes it: the title of the card of sp, that card's chip in
 // the Hidden strip, Setup's title, Setup's chip.

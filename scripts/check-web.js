@@ -511,6 +511,26 @@ var __checkWebFiles = typeof scriptArgs !== 'undefined' ? scriptArgs : arguments
   expect('so do an outage and an association that was not read, and one the user hid stays hidden', gone.join(), '0|1|closed,0|1|closed');
   for (const sp of [spA, spB]) speakers.delete(sp.base);
   g.document = realDoc; g.CSS = realCSS;
+  // pair.js: a button of the pairing notice that has the focus keeps it when the notice is drawn anew, and the focus goes to something
+  // shown when the notice goes: after Not now, or withdrawn. The notice's stand-in joins fDoc, the stand-in document of the stereo pair
+  // window's checks, with Setup minimised and no stereo pair window; three standalone speakers come and go, and one is found paired.
+  const nWin = fEl('section', { class: 'win', 'data-win': 'banner', 'data-state': 'open', 'data-present': '0' }), nBody = fEl('div', { id: 'bannerbody' }, nWin);
+  const nTitle = Object.assign(fEl('button', { class: 'win-title' }, nWin), { label: 'notice title' });
+  Object.assign(fIds, { '#banner': nWin, '#bannerbody': nBody, '.win[data-win="banner"]': nWin }); fWins.splice(0, fWins.length, nWin, fSetup); fSetup.dataset.state = 'min';
+  g.document = fView; g.CSS = { escape: String }; dockRender();
+  const solos = ['192.168.1.84', '192.168.1.85', '192.168.1.86'].map(solo), primWas = pair.primary; pair.primary = null;
+  speakers.set(solos[0].base, solos[0]); speakers.set(solos[1].base, solos[1]); suggestPairing(); const goWas = $('[data-b="go"]', nBody); goWas.focus();
+  speakers.set(solos[2].base, solos[2]); suggestPairing();   // a third speaker: the notice is drawn anew
+  expect('a button of the pairing notice that has the focus keeps it when the notice is drawn anew', `${fDoc.activeElement !== goWas}|${fDoc.activeElement.getAttribute('data-b')}`, 'true|go');
+  solos[0].assoc = { type: 'stereo', primary: { channel: 'left' }, secondary: { channel: 'right', serialNumber: '33333333' } }; suggestPairing();   // a pair: the other kind of notice
+  expect('in a notice of the other kind, which has not that button, the title takes the focus', fAt(), 'notice title');
+  for (const sp of solos) sp.online = false; suggestPairing(); const toSetupTitle = fAt();   // none answers: the notice is withdrawn
+  for (const sp of solos) sp.online = true; suggestPairing(); fOut.focus(); for (const sp of solos) sp.online = false; suggestPairing();
+  expect('a notice withdrawn with the focus in it gives the focus to Setup\'s title, and focus elsewhere stays where it is', `${toSetupTitle}|${fAt()}`, 'Setup title|Reset');
+  solos[0].assoc = { type: 'standalone' }; for (const sp of solos) sp.online = true; suggestPairing(); const noBtn = $('[data-b="no"]', nBody); noBtn.focus(); noBtn.onclick();
+  expect('Not now gives the focus to the notice\'s chip in the Hidden strip, as its × does', fAt(), 'chip banner');
+  for (const sp of solos) speakers.delete(sp.base);
+  pair.primary = primWas; g.document = realDoc; g.CSS = realCSS;
   // speaker.js: a load past its first read, a refetch, a check and a write's read-back wait for their reads while the speaker goes to
   // standby and the event that says so arrives. Then the reads of the state are answered with the speaker on, and the others fail. The
   // stand-in's own load() does nothing, so the real one is called.
