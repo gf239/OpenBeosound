@@ -612,10 +612,12 @@ class Speaker {
         b.onclick = () => { const joined = b.getAttribute('aria-pressed')==='true';   // what the chip shows now
           this.apply({ key:'peers', label:`${joined? 'disconnect' : 'add listener'} ${pr.friendlyName||pr.ipAddress}`, method:'POST', path:`beolink/${joined?'unexpand':'expand'}/${encodeURIComponent(pr.jid)}`, okText: joined? 'disconnected' : 'added', expected:!joined, verifyMs:[1500,3000,6000,10000], read: () => this.readD('beolink/listeners', l => (l||[]).some(x => x.jid===pr.jid)) }).then(refreshAll); }; pBox.appendChild(b); }
       if(!pBox.childElementCount) pBox.textContent = 'no peers visible'; }
-    // The joined mark, the text and the tip change in place, so a chip pressed with a key keeps the focus. A tip that changes is
-    // written as data-tip, as st() does.
+    // The joined mark, the text and the tip change in place, so a chip pressed with a key keeps the focus. The tip is the chip's title,
+    // which VoiceOver reads, until the pointer first hovers the chip. The tooltip layer then moves it to data-tip, where it is written
+    // from then on, so that an open tip follows it.
     for(const b of $$('button', pBox)){ const pr = b._peer, joined = lset.has(pr.jid), t = (joined?'● ':'+ ') + (pr.friendlyName || pr.ipAddress); setPressed(b, joined); if(b.textContent!==t) b.textContent = t;
-      b.dataset.tip = joined? `playing together — click to disconnect (${pr.ipAddress})` : `add as listener: it will play what this speaker plays (${pr.ipAddress})`; }
+      const tip = joined? `playing together — click to disconnect (${pr.ipAddress})` : `add as listener: it will play what this speaker plays (${pr.ipAddress})`;
+      if('tip' in b.dataset) b.dataset.tip = tip; else b.title = tip; }
     const bs = d['beolink/settings']; if(bs){ put('[data-bl="audioTransport"]', bs.audioTransport||'auto'); put('[data-bl="ptpMode"]', bs.ptpMode||''); put('[data-bl="allowJoiningPausedExperience"]', !!bs.allowJoiningPausedExperience, 'checked'); put('[data-bl="enableRetransmissions"]', !!bs.enableRetransmissions, 'checked'); }
     const bl = d['beolink/latency']; if(bl){ put('[data-bl="wiredMs"]', bl.wiredMs); put('[data-bl="wirelessMs"]', bl.wirelessMs); }
     const qs = d['playback/queue/settings']; if(qs){ put('[data-q="shuffle"]', !!qs.shuffle, 'checked'); put('[data-q="gapless"]', !!qs.gapless, 'checked'); put('[data-q="consume"]', !!qs.consume, 'checked'); put('[data-q="repeat"]', qs.repeat||'none'); }

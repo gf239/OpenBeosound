@@ -641,10 +641,11 @@ var __checkWebFiles = typeof scriptArgs !== 'undefined' ? scriptArgs : arguments
   expect('nor does a load of the secondary replace the list that Sync to secondary reads while the load waits', switcher.modes[0]?.name, 'synced');
   speakers.delete(switcher.base); delete replies['sound/listening-modes/active']; delete replies['sound/listening-modes'];
   // speaker.js: a card's paint() draws its Beolink peer chips and its Bluetooth list anew when what they list changes. A peer chip
-  // pressed with a key keeps the focus when only its joined mark changes, and its next press does what the chip then shows. A Forget
-  // that had the focus gives it to the new Forget of its device, or when that device is gone to the Player tab. Here the boxes and
-  // what paint() puts in them are stand-ins: an element takes the focus while it is in the card, and one removed with the focus in it
-  // leaves the focus to the page. The card's apply() records what it is asked to send.
+  // pressed with a key keeps the focus when only its joined mark changes, and its next press does what the chip then shows. Its tip is
+  // its title, which VoiceOver reads, until the tooltip layer moves it to data-tip on the first hover. A Forget that had the focus
+  // gives it to the new Forget of its device, or when that device is gone to the Player tab. Here the boxes and what paint() puts in
+  // them are stand-ins: an element takes the focus while it is in the card, and one removed with the focus in it leaves the focus to
+  // the page. The card's apply() records what it is asked to send.
   const lists = { activeElement: null, body: { name: 'page' } }, sentTo = [];
   const under = (n, top) => { for (let a = n; a; a = a.up) if (a === top) return true; return false; };
   const node = (tag, more) => { const n = Object.assign({ tag, className: '', textContent: '', dataset: {}, attrs: {}, kids: [], up: null, matches: () => false,
@@ -664,9 +665,13 @@ var __checkWebFiles = typeof scriptArgs !== 'undefined' ? scriptArgs : arguments
     { get: (o, k) => k in o ? o[k] : inert() });
   lister.paint(); const kitchen = peerBox.kids[0]; kitchen.focus(); kitchen.onclick();
   lister.d['beolink/listeners'] = [{ jid: 'p1' }]; lister.paint(); kitchen.onclick();
-  expect('a peer chip pressed with a key keeps the focus as it shows the speaker joined, and its next press disconnects it',
-    [lists.activeElement === kitchen && peerBox.kids[0] === kitchen, kitchen.getAttribute('aria-pressed'), kitchen.textContent, kitchen.dataset.tip, peerBox.kids[1].textContent, sentTo.join(', ')].join('|'),
-    'true|true|● Kitchen|playing together — click to disconnect (192.168.1.96)|+ 192.168.1.97|POST beolink/expand/p1, POST beolink/unexpand/p1');
+  expect('a peer chip pressed with a key keeps the focus as it shows the speaker joined, its tip changes in its title, and its next press disconnects it',
+    [lists.activeElement === kitchen && peerBox.kids[0] === kitchen, kitchen.getAttribute('aria-pressed'), kitchen.textContent, kitchen.title, 'tip' in kitchen.dataset, peerBox.kids[1].textContent, sentTo.join(', ')].join('|'),
+    'true|true|● Kitchen|playing together — click to disconnect (192.168.1.96)|false|+ 192.168.1.97|POST beolink/expand/p1, POST beolink/unexpand/p1');
+  kitchen.dataset.tip = kitchen.title; delete kitchen.title;   // the pointer hovers the chip: the tooltip layer moves the title to data-tip
+  lister.d['beolink/listeners'] = []; lister.paint();   // the speaker has left
+  expect('once the pointer has hovered a peer chip, its tip changes in data-tip, which an open tip follows',
+    `${kitchen.dataset.tip}|${'title' in kitchen}`, 'add as listener: it will play what this speaker plays (192.168.1.96)|false');
   const btDev = (name, n) => ({ name, address: '00:11:22:33:44:0' + n, connected: false }), [laptop, tablet, phone] = [btDev('Laptop', 1), btDev('Tablet', 2), btDev('Phone', 3)];
   const forgetIn = devs => { lister.d['setup/bluetooth/devices'] = { items: devs }; lister.paint(); const a = lists.activeElement; return a.up ? a.up.kids[0].textContent : a.name; };
   forgetIn([laptop, tablet]); btBox.querySelectorAll('button.danger')[0].focus();
