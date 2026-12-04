@@ -210,9 +210,9 @@ async function syncModes(prim, sec, pst){
   const gen = RESET_GEN, A = prim.modes||[]; let B; pst('msync','pending','reading the secondary’s modes…');
   // After a Reset no further step is sent (Reset cancels the one in flight); the badge and the log say that Reset cancelled the sync.
   const cancelled = () => { pst('msync','fail','cancelled by Reset'); log(`${sec.name}: mode sync cancelled by Reset`, 'w'); return false; };
-  try { B = await api(sec.base,'GET','sound/listening-modes', undefined, 10000); }
+  const nB = sec.askState(); try { B = await api(sec.base,'GET','sound/listening-modes', undefined, 10000); }
   catch(e){ if(gen!==RESET_GEN) return cancelled(); pst('msync','fail', `secondary: ${e.message}`); log(`${sec.name}: mode sync failed — ${e.message}`, 'e'); return false; }
-  if(gen!==RESET_GEN) return cancelled(); if(!Array.isArray(B)){ pst('msync','fail','the secondary returned no mode list'); return false; } sec.modes = B;
+  if(gen!==RESET_GEN) return cancelled(); if(!Array.isArray(B)){ pst('msync','fail','the secondary returned no mode list'); return false; } sec.takeModes(B, nB);
   const plOf = m => (m.triggers||[]).map(t => t.powerLinkPreset).find(v => v!==undefined), used = new Set(), plan = [];
   for(const m of A){ const pl = plOf(m); const t = (pl!==undefined? B.find(b => !used.has(b.id) && plOf(b)===pl) : null) || B.find(b => !used.has(b.id) && b.name===m.name) || B.find(b => !used.has(b.id) && b.id===m.id);
     const body = { name:m.name, role:m.role, features:m.features||{}, triggers:m.triggers||[] };
@@ -230,7 +230,7 @@ async function syncModes(prim, sec, pst){
       log(`${sec.name}: ${lines[i]} ✓`); await sleep(400); }
     if(gen!==RESET_GEN) return cancelled(); if(prim.active!=null) await api(prim.base,'POST',`sound/listening-modes/${encodeURIComponent(prim.active)}/activate`, undefined, 10000);   // the secondary picks its matching mode from the Powerlink preset
     await sleep(1500); if(gen!==RESET_GEN) return cancelled();
-    B = await api(sec.base,'GET','sound/listening-modes', undefined, 10000); sec.modes = B; sec.active = (await api(sec.base,'GET','sound/listening-modes/active', undefined, 8000))?.id ?? sec.active; sec.paint();
+    const nL = sec.askState(); B = await api(sec.base,'GET','sound/listening-modes', undefined, 10000); sec.takeModes(B, nL); const nA = sec.askState(), act = await api(sec.base,'GET','sound/listening-modes/active', undefined, 8000); if(act?.id!=null) sec.takeActive(act, nA); sec.paint();
     const d = modesDiff(prim, sec); if(d && d.same){ pst('msync','ok',`synced ${hms()} — ${B.length} modes, read back`); pairEvent(`listening modes synced to the secondary (${B.length})`, 'g'); return true; }
     pst('msync','fail',`read back: still differs (${d? d.missing.length : '?'} missing, ${d? d.extra.length : '?'} extra)`); return false; }
   catch(e){ if(gen!==RESET_GEN) return cancelled(); pst('msync','fail', e.message); log(`${sec.name}: mode sync failed — ${e.message}`, 'e'); return false; }
@@ -308,7 +308,7 @@ function buildPairPanel(prim, sec, keepBadge){
     r.addEventListener('change', () => { const k = r.dataset.pk, v = +r.value; if(k==='volume'){ const gen = RESET_GEN; pst('volume','pending','sending…'); prim.set('volume', v, false).then(ok => pst('volume', ok?'ok':'fail', ok? `applied ${hms()}` : failText(gen, 'failed'))); } else both(k, sp => sp.set(k, v, false)); }); });
   $$('[data-pdir]', panel).forEach(b => b.onclick = () => both('dirloud', sp => sp.set('directivity', b.dataset.pdir, false)));
   $$('[data-ploud]', panel).forEach(b => b.onclick = () => both('dirloud', sp => sp.set('loudness', b.dataset.ploud==='true', false)));
-  $('[data-f="modes"]', panel).onclick = e => { const b = e.target.closest('[data-pm]'); if(!b) return; const gen = RESET_GEN; pst('mode','pending','sending…'); prim.apply({ key:'mode', label:`mode ${b.textContent}`, method:'POST', path:`sound/listening-modes/${encodeURIComponent(b.dataset.pm)}/activate`, expected:+b.dataset.pm, read: () => prim.readD('sound/listening-modes/active', v => { prim.active = v?.id ?? null; return v?.id; }) }).then(ok => pst('mode', ok?'ok':'fail', ok? `applied ${hms()}` : failText(gen, 'failed'))); };
+  $('[data-f="modes"]', panel).onclick = e => { const b = e.target.closest('[data-pm]'); if(!b) return; const gen = RESET_GEN; pst('mode','pending','sending…'); prim.apply({ key:'mode', label:`mode ${b.textContent}`, method:'POST', path:`sound/listening-modes/${encodeURIComponent(b.dataset.pm)}/activate`, expected:+b.dataset.pm, read: () => prim.readActive() }).then(ok => pst('mode', ok?'ok':'fail', ok? `applied ${hms()}` : failText(gen, 'failed'))); };
   const P = (name, fn) => { const b = $(`[data-pa="${name}"]`, panel); if(b) b.onclick = fn; };
   P('mute', () => { const m = !(prim.state?.volume?.muted?.muted); prim.apply({ key:'volume', label:'mute', method:'PUT', path:'sound/volume/mute', body:{muted:m}, expected:m, read: () => prim.readState(x => !!x.volume?.muted?.muted) }); });
   // speaker tests: the clip goes to the speaker of that side (overlays are local to the speaker that receives them). The app's media log

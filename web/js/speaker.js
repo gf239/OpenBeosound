@@ -324,12 +324,17 @@ class Speaker {
     this.lastChange(`${label}: MISMATCH — expected ${fmtv(expected)}, speaker reports ${fmtv(actual)}`, true);
     log(`${this.name}: ${label} MISMATCH — expected ${j(expected)}, speaker reports ${j(actual)}`, 'e'); this.paint(); return false;
   }
-  // askState() numbers a reading of the state as it is asked for, and an event that changes a shown part of the state takes the next
-  // number as it arrives (onEvent). takeState() stores a reading only if it brought a state and its number is higher than that of the
-  // state the card holds, so a load or a refetch that waited for its other reads does not put back an older state.
+  // askState() numbers a reading of the state, the list of listening modes or the active mode as it is asked for, and an event that
+  // changes a shown part of the state, or the active mode, takes the next number as it arrives (onEvent). takeState(), takeModes() and
+  // takeActive() store a reading only if its number is higher than that of the one the card holds, takeState() and takeModes() only
+  // one that brought a state or a list. So a load or a refetch that waited for its other reads does not put back an older reading.
   askState(){ return this.stateAsked = (this.stateAsked||0) + 1; }
   takeState(st, n){ if(st && n > (this.stateN||0)){ this.state = st; this.stateN = n; } }
+  takeModes(list, n){ if(Array.isArray(list) && n > (this.modesN||0)){ this.modes = list; this.modesN = n; } }
+  takeActive(v, n){ if(n > (this.activeN||0)){ this.active = v?.id ?? null; this.activeN = n; } }
   async readState(pick){ const n = this.askState(), st = await api(this.base,'GET','state', undefined, 6000); this.takeState(st, n); return pick(st); }
+  async readModes(){ const n = this.askState(), list = await this.readD('sound/listening-modes'); this.takeModes(list, n); return list; }
+  async readActive(){ const n = this.askState(), v = await this.readD('sound/listening-modes/active'); this.takeActive(v, n); return v?.id; }
   async readD(path, pick){ const v = await api(this.base,'GET',path, undefined, 6000); this.d[path] = v; return pick? pick(v) : v; }
   out(which, v){ $(`[data-out="${which}"]`, this.el).textContent = typeof v==='string'? v : JSON.stringify(v, null, 1); }
   async call(method, path, body, timeoutMs){
@@ -368,7 +373,7 @@ class Speaker {
     const body = { name:m.name, role:m.role, features:{ ...(m.features||{}), roomCompensation:{ value: on? ['@internal'] : [] } }, triggers:m.triggers||[] };
     const label = `room compensation ${on? 'on' : 'bypassed'} in mode ${m.name}`, act = `sound/listening-modes/${encodeURIComponent(m.id)}/activate`, gen = RESET_GEN;
     const write = this.apply({ key:'rcm', label, method:'PUT', path:`sound/listening-modes/${encodeURIComponent(m.id)}`, body, expected: on? '@internal' : 'off', okText:'stored in the mode', verifyMs:[800, 2000, 4000, 7000],
-      read: async () => { const list = await this.readD('sound/listening-modes'); this.modes = list; const v = list.find(x => x.id===m.id)?.features?.roomCompensation?.value; return Array.isArray(v)? (v.length? v.join(',') : 'off') : 'not stored'; } });
+      read: async () => { const list = await this.readModes(); const v = list.find(x => x.id===m.id)?.features?.roomCompensation?.value; return Array.isArray(v)? (v.length? v.join(',') : 'off') : 'not stored'; } });
     const seq = this.applySeq.rcm;   // the number apply() gave this write before it first waited; a newer click on the switch takes the next
     if(!await write) return false;
     if(gen===RESET_GEN && this.applySeq.rcm===seq && isCurrent(this)) this.st('rcm', 'pending', 'stored, re-activating…');
@@ -440,7 +445,7 @@ class Speaker {
     const rc = body.features.roomCompensation;   // compared only when the body carries it
     await this.apply({ key:'modesave', label: id? `mode ${id} update` : 'mode create', method: id? 'PUT':'POST', path: id? `sound/listening-modes/${encodeURIComponent(id)}` : 'sound/listening-modes', body, okText:'applied',
       expected:{ name, role: body.role, dir: body.features.directivity.value, x: body.features.toneTouch.x.value, y: body.features.toneTouch.y.value, preset: p!==''? +p : null, rc: rc? j(rc.value) : null }, tolerance:0.011,
-      read: () => this.readD('sound/listening-modes', list => { this.modes = list; const m = list.find(x => id? String(x.id)===id : x.name===name);
+      read: () => this.readModes().then(list => { const m = list.find(x => id? String(x.id)===id : x.name===name);
         return m? { name:m.name, role:m.role, dir:m.features?.directivity?.value, x:+m.features?.toneTouch?.x?.value, y:+m.features?.toneTouch?.y?.value, preset:(m.triggers||[]).map(t => t.powerLinkPreset).find(v => v!==undefined) ?? null, rc: rc? j(m.features?.roomCompensation?.value ?? null) : null } : 'not in list'; }) });
   }
 
@@ -456,7 +461,7 @@ class Speaker {
       'playback/sources','setup/presets','scenes','remote/keys','remote','product/info','network','softwareupdate','softwareupdate/settings','proximity/settings','powerlink/settings','powerlink/status','sound/volume/settings','playback/queue/settings','setup/bluetooth/devices','setup/remotes','alarms','timers','state/microphones','setup/mode'];
     const n = this.askState(), vals = await Promise.all(keys.map(G)); if(gen!==RESET_GEN || !isCurrent(this)) return;   // aborted by Reset: keep the old data, the next check() reloads. Forgotten meanwhile: write nothing back
     keys.forEach((k,i) => this.d[k] = vals[i]);
-    this.takeState(this.d['state'], n); this.modes = this.d['sound/listening-modes'] || []; this.active = this.d['sound/listening-modes/active']?.id ?? null; this.assoc = this.d['speakerlink/association'] || null; this.loaded = true;
+    this.takeState(this.d['state'], n); this.takeModes(this.d['sound/listening-modes'] || [], n); this.takeActive(this.d['sound/listening-modes/active'], n); this.assoc = this.d['speakerlink/association'] || null; this.loaded = true;
     this.paint(); this.paintStatic(); if(!this.via) this.connectWs(); log(`${this.name} [${this.base}]: loaded`); this.discoverSecondaries(); suggestPairing();
     } finally { this.loading = false; }
   }
@@ -469,7 +474,7 @@ class Speaker {
     const n = this.askState(), vals = await Promise.all(keys.map(G)); if(gen!==RESET_GEN){ this.refetchAgain = false; return; } if(!isCurrent(this)) return;   // cancelled by Reset: nothing is written back, as in load(), and a follow-up asked for meanwhile is dropped; Reset marked the card not loaded, so it is loaded again once the speaker answers a check
     // The card's state, modes, active mode and association come only from what this refetch read: a failed read leaves each as it is.
     const got = {}; keys.forEach((k,i) => { if(vals[i]!==undefined) this.d[k] = got[k] = vals[i]; });
-    this.takeState(got.state, n); this.modes = got['sound/listening-modes'] || this.modes; this.active = got['sound/listening-modes/active']?.id ?? this.active; this.assoc = got['speakerlink/association'] || this.assoc; this.paint(); this.discoverSecondaries(); suggestPairing();
+    this.takeState(got.state, n); this.takeModes(got['sound/listening-modes'], n); if(got['sound/listening-modes/active']?.id!=null) this.takeActive(got['sound/listening-modes/active'], n); this.assoc = got['speakerlink/association'] || this.assoc; this.paint(); this.discoverSecondaries(); suggestPairing();
     } finally { this.refetching = false; if(this.refetchAgain){ this.refetchAgain = false; this.refetch(); } }
   }
   // a primary lists its secondaries with a proxy baseUrl → add cards for them
@@ -508,7 +513,7 @@ class Speaker {
       case 'WebSocketEventPlaybackMetadata': (st().playback ||= {}).metadata = data; break;
       case 'WebSocketEventPlaybackProgress': ((this.state ||= {}).playback ||= {}).progress = data; return;   // not shown: a number would only keep readings asked for before it from being stored
       case 'WebSocketEventSourceChange': st().source = data; break;
-      case 'WebSocketEventActiveListeningMode': this.active = data?.id ?? null; break;
+      case 'WebSocketEventActiveListeningMode': this.takeActive(data, this.askState()); break;
       case 'WebSocketEventRole': break;   // the role itself is read from speakerlink/status
       case 'WebSocketEventRoomCompensationState': case 'WebSocketEventRoomCompensationCurrentMeasurementEvent': log(`${this.name}: ${short} ${j(data).slice(0,160)}`,'w'); setTimeout(()=>this.refetch(), 1500); return;
       case 'WebSocketEventBeolinkExperiencesResult': case 'WebSocketEventBeolinkJoinResult': case 'WebSocketEventSpeakerGroupChanged': case 'WebSocketEventSpeakerLinkStatusChanged': case 'WebSocketEventActiveSpeakerGroup': log(`${this.name}: ${short} ${j(data).slice(0,120)}`,'w'); setTimeout(()=>refreshAll(), 1500); return;
@@ -552,7 +557,7 @@ class Speaker {
     if(mck!==this.modeChipsKey){ this.modeChipsKey = mck; mBox.innerHTML = '';
       for(const m of this.modes){ const b = document.createElement('button'); b.className = 'sm ghost'; b.dataset.mid = m.id; b.textContent = `${m.name} (${m.id})`;
         b.title = `role ${m.role ?? '?'} · directivity ${m.features?.directivity?.value ?? '?'} · Beosonic (${m.features?.toneTouch?.x?.value ?? '?'}, ${m.features?.toneTouch?.y?.value ?? '?'}) · ${m.origin ?? '?'}`;
-        b.onclick = () => this.apply({ key:'mode', label:`mode ${m.name}`, method:'POST', path:`sound/listening-modes/${encodeURIComponent(m.id)}/activate`, expected:m.id, read: () => this.readD('sound/listening-modes/active', v => { this.active = v?.id ?? null; return v?.id; }) }); mBox.appendChild(b); } }
+        b.onclick = () => this.apply({ key:'mode', label:`mode ${m.name}`, method:'POST', path:`sound/listening-modes/${encodeURIComponent(m.id)}/activate`, expected:m.id, read: () => this.readActive() }); mBox.appendChild(b); } }
     $$('[data-mid]', mBox).forEach(b => setPressed(b, b.dataset.mid===String(this.active)));
     const msel = $('[data-m="id"]', el), mk = this.modes.map(m => `${m.id}|${m.name}|${m.role}`).join(';');
     if(mk!==this.modesKey){ this.modesKey = mk; const cur = msel.value; msel.innerHTML = '<option value="">— new —</option>' + this.modes.map(m => `<option value="${esc(m.id)}">${esc(m.name)} (${esc(m.id)}, ${esc(m.role)})</option>`).join(''); msel.value = cur; }   // an open dropdown is not closed by every paint

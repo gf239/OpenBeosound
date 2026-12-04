@@ -457,6 +457,27 @@ var __checkWebFiles = typeof scriptArgs !== 'undefined' ? scriptArgs : arguments
   expect('a refetch whose reads fail keeps the card\'s state, modes, active mode and association', `${quiet.state?.powerState?.value}|${quiet.modes[0]?.id}|${quiet.active}|${quiet.assoc}`, 'standby|2|2|null');
   for (const sp of [late, quiet]) speakers.delete(sp.base);
   delete replies.state;
+  // speaker.js: a load, a refetch and readActive(), which the mode chips' read-backs call, wait for their reads. Meanwhile the speaker
+  // reports a new active listening mode, and readModes(), which the read-backs of the list call, asked after them, brings a new list.
+  // Then their own reads of the mode and the list are answered with those from before, and the others fail. None of them replaces the
+  // newer mode or list, and readActive() still gives the mode it read. The read-backs themselves are not reached: they come after a
+  // wait, and no timer fires here.
+  const switcher = solo('192.168.1.96'), answerOld = () => { replies['sound/listening-modes'] = [{ id: 1, name: 'before' }]; hold = () => false;
+    for (const r of held.filter(h => h.base === switcher.base)) r.path.startsWith('sound/listening-modes') ? r.reply() : r.fail(new Error('refused')); drainMicrotasks(); };
+  speakers.set(switcher.base, switcher); replies['sound/listening-modes/active'] = { id: 1 };
+  hold = (b, p) => b === switcher.base && p !== 'beolink/self'; Speaker.prototype.load.call(switcher); drainMicrotasks(); switcher.refetch(); switcher.readActive().then(id => { switcher.readBack = id; }); switcher.readModes();
+  switcher.onEvent('WebSocketEventActiveListeningMode', { id: 2 });
+  replies['sound/listening-modes'] = [{ id: 2, name: 'after' }]; held.at(-1).reply(); drainMicrotasks();   // the read of readModes()
+  answerOld();
+  expect('the active mode and the list stored while a load, a refetch and readActive() wait outlast their older readings', `${switcher.active}|${switcher.modes[0]?.name}`, '2|after');
+  expect('and readActive() gives the mode it read, which the card does not store', switcher.readBack, 1);
+  // pair.js: nor does a load of the secondary's card replace the list that Sync to secondary reads while the load waits. The card above
+  // stands in for the secondary, and the primary holds the same list, so the sync ends after that read.
+  hold = (b, p) => b === switcher.base && p !== 'beolink/self'; Speaker.prototype.load.call(switcher); drainMicrotasks();
+  syncModes({ modes: [{ id: 3, name: 'synced' }] }, switcher, () => {}); replies['sound/listening-modes'] = [{ id: 3, name: 'synced' }]; held.at(-1).reply(); drainMicrotasks();   // the sync's read
+  answerOld();
+  expect('nor does a load of the secondary replace the list that Sync to secondary reads while the load waits', switcher.modes[0]?.name, 'synced');
+  speakers.delete(switcher.base); delete replies['sound/listening-modes/active']; delete replies['sound/listening-modes'];
   // speaker.js, wizard.js and cards.js: Reset is the user's own action. The log has a warning, not an error, for a request of a card's
   // call(), a pairing and a network scan that it cancelled; the test sound of the wizard and the scan say that Reset cancelled them. A
   // stand-in log() keeps each line; a request times out when its controller is aborted with 'timeout', as api()'s own timer does.
