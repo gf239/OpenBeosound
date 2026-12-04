@@ -11,7 +11,8 @@ permissions:
 
 jobs:
   build-and-test:
-    runs-on: macos-26
+    # Pull requests run on GitHub's runners; pushes and manual runs on the maintainer's own Mac.
+    runs-on: ${{ github.event_name == 'pull_request' && 'macos-26' || 'openbeosound-ci' }}
     steps:
       - uses: actions/checkout@v7
         with:
