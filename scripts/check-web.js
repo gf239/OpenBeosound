@@ -680,6 +680,31 @@ var __checkWebFiles = typeof scriptArgs !== 'undefined' ? scriptArgs : arguments
   expect('a scan that Reset cancelled says so and drops its detail, one that failed says why', scanSaid.join(' / '),
     'scan cancelled by Reset | scan cancelled by Reset | Scan cancelled by Reset | – / scan failed: HTTP 503 | scan failed: HTTP 503 | Scan failed | HTTP 503');
   expect('and the log has a warning for the one, an error for the other', logged.filter(l => l.includes('scan')).join(' | '), 'w scan cancelled by Reset | e scan failed: HTTP 503');
+  // cards.js: a card removed with the focus in it, as after Forget pressed with a key, gives the focus to the title of the nearest card
+  // left that can take it, after it first, or else to Setup's title or its chip. orderCards, which each paint calls, re-appends the
+  // cards in a new order where the browser has no moveBefore, and the control that had the focus takes it back. Here the grid, its
+  // cards and Setup's title are stand-ins: a control in a card takes the focus while the card is in the grid, and a card removed or
+  // re-appended with the focus in it leaves the focus to the page.
+  // removeSpeaker draws the pairing notice anew, which asks the control that has the focus for its attributes.
+  const gridDoc = { activeElement: null, body: { name: 'page', hasAttribute: () => false } }, setupHead = { name: 'Setup title', hasAttribute: () => false, focus: () => { gridDoc.activeElement = setupHead; } };
+  const within = (n, top) => { for (let a = n; a; a = a.up) if (a === top) return true; return false; };
+  const gridEl = { children: [], contains: n => within(n, gridEl), appendChild: c => { c.remove(); gridEl.children.push(c); c.up = gridEl; } };
+  const cardIn = name => { const c = { name, up: null, classList: { contains: () => false, toggle() {} }, contains: n => within(n, c), querySelector: sel => sel === '.win-title' ? c.title : null,
+      remove: () => { if (within(gridDoc.activeElement, c)) gridDoc.activeElement = gridDoc.body; if (c.up) gridEl.children.splice(gridEl.children.indexOf(c), 1); c.up = null; } };
+    const part = what => { const p = { name: `${name} ${what}`, up: c, matches: () => false, hasAttribute: () => false, focus: () => { if (within(p, gridEl)) gridDoc.activeElement = p; } }; return p; };
+    c.title = part('title'); c.button = part('button'); gridEl.appendChild(c); return c; };
+  const gridCard = (ip, name) => { const sp = Object.assign(solo(ip), { name, el: cardIn(name) }); speakers.set(sp.base, sp); return sp; };
+  g.document = new Proxy(Object.assign(gridDoc, { querySelector: sel => ({ '#grid': gridEl, '#w-setup .win-title': setupHead })[sel] ?? inert(), querySelectorAll: () => [] }),
+    { get: (o, k) => k in o ? o[k] : inert() });
+  const [cardA, cardB, cardC, cardD] = ['A', 'B', 'C', 'D'].map((name, k) => gridCard('192.168.1.10' + k, name));
+  const forgot = (sp, from) => { from.focus(); removeSpeaker(sp.base); return gridDoc.activeElement.name; };
+  expect('a card removed with the focus in it gives the focus to the nearest card left, after it first, or else to Setup\'s title',
+    [forgot(cardB, cardB.el.button), forgot(cardD, cardD.el.button), forgot(cardA, setupHead), forgot(cardC, cardC.el.button)].join('|'), 'C title|C title|Setup title|Setup title');
+  const kitchenCard = gridCard('192.168.1.104', 'Kitchen'), hallCard = gridCard('192.168.1.105', 'Hall Left');   // a name with its side puts the card first
+  hallCard.el.button.focus(); orderCards();
+  expect('cards put in a new order by re-appending them give the focus back to the control that had it', `${gridEl.children.map(c => c.name).join(',')}|${gridDoc.activeElement.name}`,
+    'Hall Left,Kitchen|Hall Left button');
+  g.document = realDoc; for (const sp of [kitchenCard, hallCard]) speakers.delete(sp.base);
 
   if (wrong.length) { for (const line of wrong) print('check-web: ' + line); throw new Error(wrong.length + ' of ' + checks + ' checks failed'); }
   print('web/js: ' + checks + ' checks passed');

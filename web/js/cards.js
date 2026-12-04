@@ -81,6 +81,8 @@ function orderCards(){
   const ae = document.activeElement, editing = !!ae && ae.matches('input,select,textarea') && grid.contains(ae);
   if(editing && !grid.moveBefore) return;   // a plain re-append would blur the field being edited and the next paint would overwrite it — retry on a later paint
   for(const el of want){ try { if(grid.moveBefore){ grid.moveBefore(el, null); continue; } } catch {} grid.appendChild(el); }   // moveBefore keeps focus and state; order = left, right, unknown
+  // Appending a card again drops the focus from the control in it. That control takes it back, without scrolling, as with moveBefore.
+  if(ae!==document.activeElement && grid.contains(ae)) ae.focus({ preventScroll:true });
 }
 function refreshAll(){ speakers.forEach(s => s.refetch()); }
 function persist(){ store.set([...speakers.keys()].filter(b => !b.includes('/proxy/'))); updateSetupSum(); $('#setuphint').hidden = speakers.size > 0; }
@@ -96,8 +98,13 @@ let cardRemoved = false;
 function removeSpeaker(base){
   // A paired secondary is reached through its primary, so forgetting the primary forgets it too.
   const doomed = [base, ...[...speakers.values()].filter(s => s.via && s.via===speakers.get(base)?.ip && s.base!==base).map(s => s.base)];
+  const cards = [...$('#grid').children], gone = doomed.map(b => speakers.get(b)?.el), i = cards.findIndex(c => gone.includes(c) && c.contains(document.activeElement));
   for(const b of doomed){ speakers.get(b)?.close(); speakers.delete(b); UI.del('spk:'+b); }
   cardRemoved = true; persist(); dockRender(); suggestPairing();
+  // A card removed with the focus in it, as after Forget pressed with a key, takes the focus with it. The first of these that can take
+  // it then does: the titles of the cards after it, nearest first, then of those before it, nearest first, then Setup's title and
+  // Setup's chip in the Hidden strip.
+  if(i >= 0) focusFirst([...cards.slice(i + 1), ...cards.slice(0, i).reverse()].filter(c => !gone.includes(c)).map(c => $('.win-title', c)).concat($('#w-setup .win-title'), $('#dock [data-dock="setup"]')));
 }
 // What the page takes on, at each /info read, from the speakers saved in the app: all of them while it has no speakers of its
 // own and no card has left its list since it loaded. The app's first sweep can save them after the page opened, and a list
