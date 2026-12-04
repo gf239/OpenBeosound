@@ -75,6 +75,15 @@ function pairGone(p){
   if(p.assoc.type==='standalone') return 'pair dissolved';
   pair.lostAt = pair.lostAt || Date.now(); return Date.now() - pair.lostAt > 15000? `pair ended: ${p.name} is no longer its primary` : null;   // answers, is paired, but not as primary: wait out a re-negotiation
 }
+// A part of the page drawn anew takes the control that has the focus with it, and the focus would fall to the page. focusedAt names
+// that control by the first of attrs it carries and that attribute's value; focusBack gives the focus to the control so named in the
+// new part, when there is one.
+const focusedAt = (root, attrs) => { const ae = document.activeElement, a = ae && root.contains(ae)? attrs.find(n => ae.hasAttribute(n)) : null; return a? [a, ae.getAttribute(a)] : null; };
+const focusBack = (root, at) => { if(at) $$(`[${at[0]}]`, root).find(e => e.getAttribute(at[0])===at[1])?.focus({ preventScroll:true }); };
+// A window that goes while a control in it has the focus, as the stereo pair window after Unpair pressed with a key, would leave the
+// focus on nothing shown. focusAway gives it to the first of these that takes it: the title of the card of sp, that card's chip in
+// the Hidden strip, Setup's title, Setup's chip.
+function focusAway(sp){ const id = sp && 'spk:'+sp.base; focusFirst([id && winEl(id)?.querySelector('.win-title'), id && $(`#dock [data-dock="${CSS.escape(id)}"]`), $('#w-setup .win-title'), $('#dock [data-dock="setup"]')]); }
 // The pair window while its primary is not found: the last readings stay, the link badge says why they are old.
 function pairUnreachable(p, panel){
   const off = p.online===false, why = off? `primary not reachable — last answer ${p.lastOnline? hms(p.lastOnline) : 'never'}` : p.online? 'the primary answers; the pair is not confirmed yet' : 'waiting for the primary to answer';
@@ -154,9 +163,9 @@ async function pairTick(){
   if(!prim){
     // The known primary is not found. That is the end of the pair only when its card was forgotten or it answers as standalone (or, for
     // 15 s, as something other than a primary). A primary that just does not answer, or is being reloaded, keeps the window, charts and events.
-    if(pair.primary){ const why = pairGone(pair.primary); if(!why){ pairUnreachable(pair.primary, panel); return; }
+    const was = pair.primary; if(pair.primary){ const why = pairGone(pair.primary); if(!why){ pairUnreachable(pair.primary, panel); return; }
       pairEvent(why, 'w'); log(`stereo pair: ${why}`, 'w'); pair.primary = null; pair.secondary = null; pair.key = null; pair.savedKey = 'dissolved'; /* the next pair starts with fresh charts */ pair.lostAt = null; suggestPairing(); }
-    if(panel.dataset.present!=='0'){ panel.dataset.present = '0'; dockRender(); } return; }   // existence flag only — the persisted open/min/Details state survives
+    if(panel.dataset.present!=='0'){ const had = document.activeElement?.closest?.('.win')===panel; panel.dataset.present = '0'; dockRender(); if(had) focusAway(was); } return; }   // existence flag only — the persisted open/min/Details state survives
   pair.lostAt = null;
   if(prim!==pair.primary){ pair.primary = prim; pairEvent(`pair detected: primary ${prim.name}`, 'g'); pair.started = pair.started || Date.now(); suggestPairing(); }
   if(sec && sec!==pair.secondary){ pair.secondary = sec; pairEvent(`secondary reachable via ${sec.via}: ${sec.name}`, 'g'); }
@@ -187,18 +196,19 @@ async function pairTick(){
   push('rssiS', wS?.rssi?.level, now); push('rttP', rP, now); push('rttS', rS, now); push('txfS', wS? Math.round(txfDelta*10)/10 : undefined, now); push('thrS', thrS==null? undefined : Math.round(thrS), now);
   trim(now); pair.now = now; pair.since ??= now;
   pair.samples++;
-  // A failed check, or a load whose association read failed, cleared the association while this update waited for its reads.
-  // It rates and draws nothing, so the window keeps its sides and its link badge, and the dock chip its word and colour.
-  if(!prim.assoc) return;
+  // A failed check, or a load whose association read failed, cleared the association while this update waited for its reads, or a
+  // read since, this update's own included, found the pair dissolved. It rates and draws nothing, so the window keeps its sides, its
+  // link badge and the control that has the focus, and the dock chip its word and colour.
+  if(!prim.assoc || prim.assoc.type==='standalone') return;
   const clock = slS?.roleInfo?.clockSync || null; const health = st?.speakers?.[0]?.health || null;
   if(health && health!==pair.lastHealth){ pairEvent(`link health → ${health}`, health==='good'?'g':'w'); pair.lastHealth = health; }
   if(clock && clock!==pair.lastClock){ pairEvent(`secondary clock sync → ${clock}`, clock==='good'?'g':'w'); pair.lastClock = clock; }
   const [qWord, qCls, qWhy] = linkQuality(st, askS && !!netS, wS?.rssi?.level, txfDelta, clock, !sec);
   if(qWord!==pair.lastQ){ if(pair.lastQ) pairEvent(`link quality ${pair.lastQ} → ${qWord} (${qWhy})`, (qCls==='poor'||qCls==='down')?'e':'g'); pair.lastQ = qWord; }
   pair.tickMs = Math.round(performance.now() - t0);
-  const key = `${prim.base}|${sec? sec.base : '-'}`, sides = prim.assoc?.primary?.channel || 'left', fresh = key!==pair.key;
+  const key = `${prim.base}|${sec? sec.base : '-'}`, sides = prim.assoc?.primary?.channel || 'left', fresh = key!==pair.key, same = !!pair.key?.startsWith(prim.base+'|');   // same: the window shows this primary already (pair.key is cleared when a pair ends)
   if(fresh){ if(pair.key!==null || (pair.savedKey && pair.savedKey!==key)) resetPairHistory(); pair.savedKey = null; pair.key = key; }
-  if(fresh || sides!==pair.sides){ pair.sides = sides; buildPairPanel(prim, sec, !fresh); }   // a channel swap redraws the panel: its sides follow the association
+  if(fresh || sides!==pair.sides){ pair.sides = sides; buildPairPanel(prim, sec, !fresh, same); }   // a channel swap redraws the panel: its sides follow the association
   updatePairPanel({ prim, sec, st, wS, wP, rP, rS, txfDelta, thrS, thrP, qWord, qCls, qWhy, clock, slS });
   if(slow) savePair();
 }
@@ -237,8 +247,9 @@ async function syncModes(prim, sec, pst){
 }
 function kvRows(rows){ return rows.map(([k, f, tip]) => k==='#'? `<span class="kv-h">${esc(f)}</span>` : `<span${tip?` title="${esc(tip)}"`:''}>${k}</span><b data-f="${f}">–</b>`).join(''); }
 // The window bar (#w-pair .win-bar) is static; only #pp-body is rebuilt, when the pair key changes (secondary card appears/disappears)
-// or the channels are swapped. keepBadge: the same pair is redrawn, so the outcome badge of Swap L/R stays.
-function buildPairPanel(prim, sec, keepBadge){
+// or the channels are swapped. keepBadge: the same pair is redrawn, so the outcome badge of Swap L/R stays. keepTyped: the window still
+// shows the same primary, also when the secondary's card came or went, so the Beosonic values typed in it stay.
+function buildPairPanel(prim, sec, keepBadge, keepTyped){
   const panel = $('#w-pair'); const oldBadge = keepBadge? $('[data-pst="pair"]', panel) : null, kept = oldBadge? [oldBadge.className, oldBadge.textContent, oldBadge.dataset.tip] : null; if(panel.dataset.present!=='1'){ panel.dataset.present = '1'; dockRender(); } const a = prim.assoc || {}; const leftIsPrimary = (a.primary?.channel||'left')==='left';
   const sideOfRole = role => role==='primary'? (a.primary?.channel||'left') : (a.secondary?.channel||'right');
   // glance strip: one card per speaker, the link in the middle
@@ -277,6 +288,10 @@ function buildPairPanel(prim, sec, keepBadge){
   const glanceBlocks = leftIsPrimary? [glance('primary'), linkGlance, glance('secondary')] : [glance('secondary'), linkGlance, glance('primary')];
   const blocks = leftIsPrimary? [spk('primary'), link, spk('secondary')] : [spk('secondary'), link, spk('primary')];
   const cur = { vol: prim.state?.volume?.level?.level ?? 40, bass: prim.state?.soundSettings?.adjustments?.bass ?? 0, treble: prim.state?.soundSettings?.adjustments?.treble ?? 0 };
+  // #pp-body is drawn anew: the same control in the new body, when there is one, takes the focus of the one that had it. With
+  // keepTyped, the Beosonic fields keep what they hold and their dirty marks, as the repaint fills neither field while one of them has
+  // the focus or is marked dirty.
+  const had = focusedAt($('#pp-body'), ['data-pa','data-pk','data-pdir','data-ploud','data-ptt','data-pm','data-open-win','data-f']), typed = keepTyped? $$('[data-ptt]', $('#pp-body')).map(i => [i.dataset.ptt, i.value, i.dataset.dirty]) : [];
   $('#pp-body').innerHTML = `<div class="pp-sum">${glanceBlocks.join('')}</div>${monitor}
     <h3 title="Volume and mode on the primary (it drives the pair); sound settings mirrored to both, each verified.">Pair controls</h3>
     <div class="row"><label>Volume</label><input type="range" min="0" max="100" value="${esc(cur.vol)}" data-pk="volume" aria-label="Volume"><span class="val" data-pv="volume">${esc(cur.vol)}</span><button class="sm ghost" data-pa="mute">Mute</button><span class="st" data-pst="volume"></span></div>
@@ -345,7 +360,9 @@ function buildPairPanel(prim, sec, keepBadge){
   // swapPair asks first and resolves undefined when nothing was sent; the badge then goes back to empty
   P('swap', () => { const gen = RESET_GEN, run = swapPair(prim); pst('pair','pending','swapping channels…'); run.then(ok => pst('pair', ok===undefined? '' : ok? 'ok' : 'fail', ok===undefined? '' : ok? `swapped ${hms()}${pair.swapNote? ' · names unchanged' : ''}` : failText(gen, 'swap failed'), ok && pair.swapNote || '')); });
   P('unpair', () => { if(!confirm('Unpair the two speakers?')) return; const gen = RESET_GEN; pst('pair','pending','unpairing…'); prim.unpair().then(ok => pst('pair', ok?'ok':'fail', ok? `unpaired ${hms()}` : failText(gen, prim.unpairNote || 'unpair failed'))); });
-  pair.eventsDirty = true; pair.modesKey = null; scheduleAlign();
+  pair.eventsDirty = true; pair.modesKey = null; paintPairModes(prim, panel); scheduleAlign();   // the chips now, so that a chip can take the focus back
+  for(const [k, v, dirty] of typed){ const i = $(`[data-ptt="${k}"]`, panel); i.value = v; if(dirty) i.dataset.dirty = dirty; }
+  focusBack($('#pp-body'), had);
 }
 // every data-f key may appear several times (bar, glance strip, Details column) — update all of them, only when the text changed
 function setF(panel, f, v){ panel.querySelectorAll(`[data-f="${f}"]`).forEach(el => { if(el.textContent !== String(v)) el.textContent = v; }); }
@@ -371,6 +388,12 @@ function syncCheck(prim, sec){
   if(!diffs.length) return [`settings in sync · ${rows.length} checked`, 'ok', tip];
   return [`differs: ${diffs.slice(0,3).map(([k,x,y]) => `${k}\u00a0${fv(k,x)}\u00a0≠\u00a0${fv(k,y)}`).join(', ')}${diffs.length>3? `, +${diffs.length-3} more` : ''}`, 'warn', tip];
 }
+// The pair's listening modes, as chips. They are drawn anew only when what a chip shows changes, and the active one is marked in
+// place, as in the cards, so a chip chosen with a key keeps the focus. Drawn anew, as for a renamed mode, the chip of the same mode,
+// when there still is one, takes the focus back.
+function paintPairModes(prim, panel){ const box = $('[data-f="modes"]', panel), mk = JSON.stringify((prim.modes||[]).map(m => [m.id, m.name, m.role, m.features?.directivity?.value]));
+  if(mk!==pair.modesKey){ const had = focusedAt(box, ['data-pm']); pair.modesKey = mk; box.innerHTML = (prim.modes||[]).map(m => `<button class="sm ghost" data-pm="${esc(m.id)}" title="role ${esc(m.role)} · directivity ${esc(m.features?.directivity?.value ?? '?')}">${esc(m.name)}</button>`).join(''); focusBack(box, had); scheduleAlign(); }
+  $$('[data-pm]', box).forEach(b => setPressed(b, b.dataset.pm===String(prim.active))); }
 function updatePairPanel({ prim, sec, st, wS, wP, rP, rS, txfDelta, thrS, thrP, qWord, qCls, qWhy, clock, slS }){
   const panel = $('#w-pair'); const a = prim.assoc || {}; const sp = st?.speakers?.[0] || {}; pair.qClsCur = qCls;
   setF(panel, 'name', a.name || ''); setF(panel, 'hdr', `${(a.primary?.channel||'left')==='left'? 'primary = left' : 'primary = right'} · ${st?.type || '?'}`);
@@ -450,7 +473,7 @@ function updatePairPanel({ prim, sec, st, wS, wP, rP, rS, txfDelta, thrS, thrP, 
     const s = stats(vals); if(s.min!==undefined){ const mb = s.max >= 1000, f = v => spec.fmt? (mb? (v/1000).toFixed(2) : v.toFixed(0)) : (k==='txfS'? v.toFixed(1) : v.toFixed(0)), u = spec.fmt? (mb? ' Mbit/s' : ' kbit/s') : spec.unit;
       setF(panel, 'mm.'+k, `min ${f(s.min)} · max ${f(s.max)} · mean ${f(s.mean)}${u}`); } else setF(panel, 'mm.'+k, ''); }
   pair.forceSparks = false;
-  const mk = (prim.modes||[]).map(m => m.id+':'+(m.id===prim.active)).join(','); if(mk!==pair.modesKey){ pair.modesKey = mk; $('[data-f="modes"]', panel).innerHTML = (prim.modes||[]).map(m => `<button class="sm ghost${m.id===prim.active?' on':''}" aria-pressed="${m.id===prim.active}" data-pm="${esc(m.id)}" title="role ${esc(m.role)} · directivity ${esc(m.features?.directivity?.value ?? '?')}">${esc(m.name)}</button>`).join(''); scheduleAlign(); }
+  paintPairModes(prim, panel);
   paintPairEvents(panel);
   $$('[data-pdir]', panel).forEach(b => setPressed(b, b.dataset.pdir===prim.state?.soundSettings?.adjustments?.directivity));
   $$('[data-ploud]', panel).forEach(b => setPressed(b, (b.dataset.ploud==='true')===!!prim.state?.soundSettings?.adjustments?.loudness));

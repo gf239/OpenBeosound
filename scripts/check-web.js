@@ -350,6 +350,70 @@ var __checkWebFiles = typeof scriptArgs !== 'undefined' ? scriptArgs : arguments
   g.document = { querySelector: sel => sel === '#w-pair' ? wPair : inert(), querySelectorAll: () => [] };
   speakers.delete(sat); pair.tick = 1; pairTick(); drainMicrotasks(); g.document = realDoc;
   expect('the link to a secondary with no card is down because it is missing', reason['[data-f="qwhy"]'], 'secondary missing');
+  // pair.js: a control of the stereo pair window that has the focus, as after a key press on it, keeps it when the window is drawn
+  // anew, and the focus goes to something shown when the window goes. fDoc is a stand-in document whose elements are built from the
+  // HTML the panel writes: the focus of an element that is removed falls to the page, and an element that is detached, or in a window
+  // that is hidden or not present, takes none. Setup is minimised.
+  const fDoc = { activeElement: null }, fIds = {}, fWins = [], cssWas = g.CSS, fData = k => 'data-' + String(k).replace(/[A-Z]/g, c => '-' + c.toLowerCase());
+  const fMatch = (n, sel) => { const m = /^(\w*)(?:\.([\w-]+))?(?:\[([\w-]+)(?:="?([^"\]]*)"?)?\])?$/.exec(sel);
+    return !!m && (!m[1] || n.tag === m[1]) && (!m[2] || n.classList.contains(m[2])) && (!m[3] || (m[3] in n.attrs && (m[4] === undefined || n.attrs[m[3]] === m[4]))); };
+  const fAll = (e, sel) => e.kids.flatMap(k => [...(fMatch(k, sel) ? [k] : []), ...fAll(k, sel)]);
+  const fShown = e => { for (let n = e; n; n = n.up) { if (n === fDoc.body) return true; if (n.hidden || (n.classList.contains('win') && (n.dataset.state === 'closed' || n.dataset.present === '0'))) return false; } return false; };
+  const fEl = (tag, attrs = {}, up = fDoc.body) => { const e = { tag, attrs, up, kids: [], className: attrs.class || '', textContent: '', value: attrs.value ?? '', html: '',
+      dataset: new Proxy({}, { get: (o, k) => e.attrs[fData(k)], set: (o, k, v) => { e.attrs[fData(k)] = String(v); return true; }, deleteProperty: (o, k) => delete e.attrs[fData(k)] }),
+      classList: { contains: c => e.className.split(' ').includes(c), toggle: (c, on) => { e.className = [...e.className.split(' ').filter(x => x && x !== c), ...(on ? [c] : [])].join(' '); } },
+      getAttribute: n => e.attrs[n] ?? null, setAttribute: (n, v) => { e.attrs[n] = String(v); }, hasAttribute: n => n in e.attrs, removeAttribute: n => { delete e.attrs[n]; },
+      addEventListener() {}, getContext: () => inert(), focus() { if (fShown(e)) fDoc.activeElement = e; },
+      contains: n => { for (; n; n = n.up) if (n === e) return true; return false; }, closest: sel => { for (let n = e; n; n = n.up) if (fMatch(n, sel)) return n; return null; },
+      querySelectorAll: sel => fAll(e, sel), querySelector: sel => fAll(e, sel)[0] ?? null,
+      set innerHTML(h) { const lost = fDoc.activeElement !== e && e.contains(fDoc.activeElement), open = [e]; for (const k of e.kids) k.up = null; e.kids = []; e.html = h;
+        for (const [, end, t, at] of h.matchAll(/<(\/?)([\w-]+)((?:[^>"]|"[^"]*")*)>/g)) { if (end) { if (open.length > 1) open.pop(); continue; }
+          const k = fEl(t, Object.fromEntries([...at.matchAll(/([\w-]+)(?:="([^"]*)")?/g)].map(([, n, v = '']) => [n, v])), open.at(-1)); if (t !== 'input' && !at.endsWith('/')) open.push(k); }
+        if (lost) fDoc.activeElement = fDoc.body; } };
+    if (up) up.kids.push(e); return e; };
+  fDoc.body = fEl('body', {}, null);
+  const fAt = () => { const e = fDoc.activeElement; return e?.label || (e?.hasAttribute('data-dock') ? 'chip ' + e.getAttribute('data-dock') : e?.tag); };   // where the focus is
+  const fPair = fEl('section', { class: 'win pair', 'data-win': 'pair', 'data-state': 'open', 'data-present': '1' }), fPairBody = fEl('div', { id: 'pp-body' }, fPair);
+  const fCard = fEl('section', { class: 'win card', 'data-win': 'spk:' + hub, 'data-state': 'open' }), fCardTitle = Object.assign(fEl('button', { class: 'win-title' }, fCard), { label: 'card title' });
+  const fSetup = fEl('section', { class: 'win', 'data-win': 'setup', 'data-state': 'min' }), fSetupTitle = Object.assign(fEl('button', { class: 'win-title' }, fSetup), { label: 'Setup title' });
+  const fChips = fEl('span', { id: 'dockchips' }, fEl('div', { id: 'dock' })), fOut = Object.assign(fEl('button', { id: 'reset' }), { label: 'Reset' });   // as Reset in the page header
+  fWins.push(fPair, fCard, fSetup);
+  Object.assign(fIds, { '#w-pair': fPair, '#pp-body': fPairBody, [`.win[data-win="spk:${hub}"]`]: fCard, '#w-setup .win-title': fSetupTitle, '#dock': fChips.up, '#dockchips': fChips });
+  const fView = new Proxy(Object.assign(fDoc, { querySelector: sel => fIds[sel] ?? (sel.startsWith('#dock ') ? fChips.querySelector(sel.slice(6)) : inert()),
+    querySelectorAll: sel => sel === '.win[data-win]' ? [...fWins] : [] }), { get: (o, k) => k in o ? o[k] : inert() });
+  g.document = fView; g.CSS = { escape: String };
+  prim.loaded = true; prim.assoc = swapped; pair.tick = 1; pairTick(); drainMicrotasks();   // the window, drawn with the primary on the right
+  const swapWas = $('[data-pa="swap"]', fPairBody); swapWas.focus(); buildPairPanel(prim, null, true);
+  expect('a control of the stereo pair window that has the focus keeps it when the window is drawn anew, as after Swap L/R', `${fDoc.activeElement !== swapWas}|${fDoc.activeElement.getAttribute('data-pa')}`, 'true|swap');
+  const evWas = $('[data-f="events"]', fPairBody); evWas.focus(); buildPairPanel(prim, null, true);
+  expect('and so does the list of pair events', `${fDoc.activeElement !== evWas}|${fDoc.activeElement.getAttribute('data-f')}`, 'true|events');
+  const [ttX, ttY] = $$('[data-ptt]', fPairBody); ttX.value = '0.30'; ttX.dataset.dirty = '1'; ttY.value = '0.10'; ttX.focus(); buildPairPanel(prim, null, true, true);
+  const [ttX2, ttY2] = $$('[data-ptt]', fPairBody);
+  expect('so does a Beosonic field being typed in, and both fields keep what they hold', `${fDoc.activeElement === ttX2}|${ttX2.value}|${ttX2.dataset.dirty}|${ttY2.value}`, 'true|0.30|1|0.10');
+  fOut.focus(); buildPairPanel(prim, null, false, false);   // as for another primary, or for a pair drawn again after its window went
+  expect('a window drawn for another primary takes none of the Beosonic values typed before', $$('[data-ptt]', fPairBody).map(i => i.value + (i.dataset.dirty ?? '')).join(), ',');
+  prim.modes = [{ id: 1, name: 'Optimal', role: 'standalone' }, { id: 2, name: 'Social', role: 'standalone' }]; prim.active = 1; paintPairModes(prim, fPair);
+  const chipWas = $('[data-pm="2"]', fPairBody); chipWas.focus(); buildPairPanel(prim, null, true);
+  const chipNow = fDoc.activeElement;
+  expect('and so does a mode chip', `${chipNow !== chipWas}|${chipNow.getAttribute('data-pm')}`, 'true|2');
+  prim.active = 2; pair.tick = 1; pairTick(); drainMicrotasks();   // an update of the window, as after the chip's read-back
+  expect('a mode chip chosen with a key keeps the focus when its mode becomes active, and the mark moves in place', `${fDoc.activeElement === chipNow}|${$$('[data-pm]', fPairBody).map(b => b.getAttribute('aria-pressed'))}`, 'true|false,true');
+  prim.modes[1].name = 'Party'; pair.tick = 1; pairTick(); drainMicrotasks();   // and one after the mode was renamed
+  expect('a renamed mode is drawn anew, and its chip gets the focus back', `${fDoc.activeElement !== chipNow}|${fDoc.activeElement.getAttribute('data-pm')}|${$('[data-f="modes"]', fPairBody).html.includes('>Party</button>')}`, 'true|2|true');
+  const unpairBtn = $('[data-pa="unpair"]', fPairBody); unpairBtn.focus();
+  replies['speakerlink/association'] = { type: 'standalone' }; pair.tick = 0; pairTick(); drainMicrotasks();   // an update that reads the association
+  expect('an update that finds the pair dissolved draws nothing, so the window keeps its sides and its focus', `${pair.sides}|${fDoc.activeElement === unpairBtn}`, 'right|true');
+  pairTick(); drainMicrotasks();
+  expect('the next update hides the window and gives the focus to the title of the former primary\'s card', `${fPair.dataset.present}|${fAt()}`, '0|card title');
+  fOut.focus(); fPair.dataset.present = '1'; pairTick(); drainMicrotasks();
+  expect('focus outside the window stays where it is when the window goes', `${fPair.dataset.present}|${fAt()}`, '0|Reset');
+  const fAway = sp => { fDoc.activeElement = unpairBtn; focusAway(sp); return fAt(); };   // as from Unpair in the window that went
+  fCard.dataset.state = 'closed'; dockRender(); const toChip = fAway(prim);
+  fWins.splice(fWins.indexOf(fCard), 1); delete fIds[`.win[data-win="spk:${hub}"]`]; dockRender(); const toSetup = fAway(prim);   // the card forgotten
+  fSetup.dataset.state = 'closed'; dockRender();
+  expect('the focus goes to the card\'s chip while the card is hidden, with no card to Setup\'s title, and to Setup\'s chip while Setup is hidden',
+    [toChip, toSetup, fAway(prim)].join(), `chip spk:${hub},Setup title,chip setup`);
+  g.document = realDoc; g.CSS = cssWas; replies['speakerlink/association'] = swapped;
   for (const base of [hub, sat]) speakers.delete(base);
   // pair.js: in a swapped pair the primary plays right. While its association is not known, Say “Left” and Say “Right” go by the side
   // the window shows the primary on.
