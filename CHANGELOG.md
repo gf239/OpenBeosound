@@ -7,6 +7,7 @@ Newest first. The app shows this file in **Settings › About**.
 - A slow reading from a speaker no longer replaces a newer one. For example, a stereo pair no longer comes back after Unpair.
 - The stereo pair window's Beosonic dot keeps its place when the window is drawn anew.
 - A button that becomes unavailable while it has the keyboard focus keeps the focus.
+- Presets, scenes, the remote menu and source chips keep the keyboard focus when a speaker reloads.
 
 ## 1.0.0 — 2026-12-04
 ### Features

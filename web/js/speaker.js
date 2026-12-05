@@ -629,7 +629,7 @@ class Speaker {
     const bl = d['beolink/latency']; if(bl){ put('[data-bl="wiredMs"]', bl.wiredMs); put('[data-bl="wirelessMs"]', bl.wirelessMs); }
     const qs = d['playback/queue/settings']; if(qs){ put('[data-q="shuffle"]', !!qs.shuffle, 'checked'); put('[data-q="gapless"]', !!qs.gapless, 'checked'); put('[data-q="consume"]', !!qs.consume, 'checked'); put('[data-q="repeat"]', qs.repeat||'none'); }
     const sBox = $('.sources', el), srcs = d['playback/sources']?.items||[], sck = srcs.map(s => `${s.id}|${s.name}|${s.isEnabled}|${s.isPlayable}|${s.isMultiroomAvailable}`).join(';');
-    if(sck!==this.sourcesKey){ this.sourcesKey = sck; sBox.innerHTML = ''; for(const s of srcs){ const b = document.createElement('button'); b.className = 'sm ghost'; b.dataset.sid = s.id; b.textContent = s.name; b.disabled = !s.isEnabled; b.title = `${s.id} · ${s.isPlayable? 'playable' : 'not playable'} · multiroom ${s.isMultiroomAvailable? 'available' : 'not available'}`; b.onclick = () => this.apply({ key:'source', label:`source ${s.name}`, method:'POST', path:`playback/sources/active/${encodeURIComponent(s.id)}`, expected:s.id, verifyMs:[1000,2500,5000,9000], read: () => this.readState(x => x.source?.id) }); sBox.appendChild(b); } }
+    if(sck!==this.sourcesKey){ const had = focusedAt(sBox, ['data-sid']); this.sourcesKey = sck; sBox.innerHTML = ''; for(const s of srcs){ const b = document.createElement('button'); b.className = 'sm ghost'; b.dataset.sid = s.id; b.textContent = s.name; b.disabled = !s.isEnabled; b.title = `${s.id} · ${s.isPlayable? 'playable' : 'not playable'} · multiroom ${s.isMultiroomAvailable? 'available' : 'not available'}`; b.onclick = () => this.apply({ key:'source', label:`source ${s.name}`, method:'POST', path:`playback/sources/active/${encodeURIComponent(s.id)}`, expected:s.id, verifyMs:[1000,2500,5000,9000], read: () => this.readState(x => x.source?.id) }); sBox.appendChild(b); } this.focusChip(sBox, had, 'play'); }
     $$('[data-sid]', sBox).forEach(b => setPressed(b, b.dataset.sid===String(st.source?.id)));
     const swuEl = $('[data-v="swu"]', el); if(swuEl) swuEl.textContent = this.swuLine();   // lives in the Speaker table (built by paintStatic)
     if(d['softwareupdate/settings']) put('[data-sys="autoupdate"]', !!d['softwareupdate/settings'].automaticUpdate, 'checked');
@@ -643,29 +643,34 @@ class Speaker {
   }
   serialMatches(a){ return a?.secondary?.serialNumber && this.serial && String(a.secondary.serialNumber)===String(this.serial); }
   swuLine(){ const s = this.d.softwareupdate; return s? `${s.softwareVersion||'?'} · ${s.state?.value||'?'}${s.lastCheck? ` · checked ${String(s.lastCheck).replace('T',' ').slice(0,16)}\u00a0UTC` : ''}` : '–'; }   // non-breaking: "UTC" never wraps alone
+  // A list drawn anew takes the chip that has the focus with it, and the focus would fall to the page. had is focusedAt's name for that
+  // chip: the chip of the same item takes the focus back, or, when it is gone or disabled now, the tab that holds the list.
+  focusChip(box, had, tab){ if(had) focusFirst([$$(`[${had[0]}]`, box).find(b => b.getAttribute(had[0])===had[1]), $(`[data-tab="${tab}"]`, this.el)]); }
   paintStatic(){
     const el = this.el, d = this.d;
     fillMediaSelects(el);
     const presets = d['setup/presets']||{}, pTitle = p => p?.title || p?.content?.label || p?.name || '?';
-    const pBox = $('.presets', el); pBox.innerHTML = '';
+    const pBox = $('.presets', el), hadP = focusedAt(pBox, ['data-pn']); pBox.innerHTML = '';
     for(const [k,p] of Object.entries(presets)){ const b = document.createElement('button'); b.className = 'sm ghost'; b.dataset.pn = k; const title = pTitle(p), empty = !p.content?.contentUri; b.textContent = `${k} · ${title}`; b.disabled = empty;
       b.dataset.tip = empty? `Preset ${k} is empty — assign it in the Bang & Olufsen app.` : `${p.content.contentUri} · ${p.content.source?.value||''} — the chip lights up while this is what plays.`;
       b.onclick = () => this.apply({ key:'preset', label:`preset ${k} (${title})`, method:'POST', path:`playback/preset/${encodeURIComponent(k)}/trigger`, expected:`playing ${title}`, verifyMs:[2000,5000,9000,15000], read: () => this.readState(st => presetPlaying(st, p)? `playing ${title}` : nowText(st)) }); pBox.appendChild(b); }
     if(!pBox.childElementCount) pBox.textContent = d['setup/presets']===undefined? 'not reported by the speaker' : 'none';   // a request that failed is not an empty list
-    const scBox = $('.scenes', el); scBox.innerHTML = '';
+    this.focusChip(pBox, hadP, 'play');
+    const scBox = $('.scenes', el), hadS = focusedAt(scBox, ['data-scn']); scBox.innerHTML = '';
     const srcNames = Object.fromEntries((d['playback/sources']?.items||[]).map(s => [s.id, s.name]));
     const srcName = v => SRC_NAMES[v] || srcNames[v] || String(v||'').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase();   // netRadio → net radio
     const presetOf = a => { const n = String(a.presetKey||'').replace(/^Preset/, ''); return [n, presets[n] || null]; };
     const action = a => { if(a.type==='sourcePreset'){ const [n, p] = presetOf(a); return `preset ${n}${p? ' · '+pTitle(p) : ' (empty)'}${a.source?.value? ' · '+srcName(a.source.value) : ''}`; } return [a.type, a.presetKey, a.source?.value, a.contentId].filter(Boolean).join(' '); };
     const sceneEntries = Object.entries(d.scenes||{}).map(([id,s]) => [id, s, s.label || (s.actionList||[]).map(action).join(', ') || id.slice(0,8)]).sort((a,b) => a[2].localeCompare(b[2], undefined, {numeric:true}));
-    for(const [id,s,cap] of sceneEntries){ const b = document.createElement('button'); b.className = 'sm ghost' + (s.classification==='system'? ' sys' : ''); const acts = (s.actionList||[]).map(action).join(', '); b.textContent = cap;
+    for(const [id,s,cap] of sceneEntries){ const b = document.createElement('button'); b.className = 'sm ghost' + (s.classification==='system'? ' sys' : ''); b.dataset.scn = id; const acts = (s.actionList||[]).map(action).join(', '); b.textContent = cap;
       const pa = (s.actionList||[]).find(a => a.type==='sourcePreset'), [pn, pp] = pa? presetOf(pa) : [null, null]; if(pn) b.dataset.pn = pn; const emptyP = !!pa && !pp?.content?.contentUri; b.disabled = emptyP;
       b.dataset.tip = `${s.classification==='system'? 'built-in scene' : 'scene'} ${id}${s.label && acts? '\n'+acts : ''}${emptyP? `\npreset ${pn} is empty — nothing to play` : pp? '\nsame as the preset chip above; lights up while it plays' : ''}`;
       b.onclick = () => this.apply({ key:'scene', label:`scene ${cap}`, method:'POST', path:`scene/${encodeURIComponent(id)}/trigger`, expected: pp? `playing ${pTitle(pp)}` : undefined, verifyMs:[2000,5000,9000,15000], read: pp? () => this.readState(st => presetPlaying(st, pp)? `playing ${pTitle(pp)}` : nowText(st)) : undefined }); scBox.appendChild(b); }
     if(!scBox.childElementCount) scBox.textContent = 'none';
+    this.focusChip(scBox, hadS, 'play');
     const rk = $('[data-rk]', el); rk.innerHTML = (d['remote/keys']?.items||[]).filter(k => !k.startsWith('T/')).map(k => `<option>${esc(k)}</option>`).join('');
-    const rm = $('.rmenu', el); rm.innerHTML = '';
-    const leaf = (id, it, text) => { const b = document.createElement('button'); b.className = 'sm ghost'; b.textContent = text; const act = (it.actionList||[])[0], src = it.content?.source?.value || act?.source?.value;
+    const rm = $('.rmenu', el), hadR = focusedAt(rm, ['data-rid']); rm.innerHTML = '';
+    const leaf = (id, it, text) => { const b = document.createElement('button'); b.className = 'sm ghost'; b.dataset.rid = id; b.textContent = text; const act = (it.actionList||[])[0], src = it.content?.source?.value || act?.source?.value;
       b.disabled = !!it.disabled || it.available===false; b.dataset.tip = it.available===false? `${it.label}: not available on this speaker (no account, or the source is not enabled)` : `${act?.type||'action'} ${it.content?.contentUri||src||''}`;
       b.onclick = () => this.apply({ key:'rmenu', label:`menu ${it.label||''}`, method:'POST', path:`remote/${encodeURIComponent(id)}/trigger`, expected: src||undefined, verifyMs:[1500,4000,8000,14000], read: src? () => this.readState(x => x.source?.id) : undefined }); return b; };
     for(const grp of remoteMenu(d.remote)){
@@ -674,6 +679,7 @@ class Speaker {
       for(const f of grp.leaves) g.appendChild(leaf(f.id, f.item, f.text));
       rm.appendChild(g); }
     if(!rm.childElementCount) rm.textContent = 'no triggerable items';
+    this.focusChip(rm, hadR, 'remote');
     $('[data-v="remotes"]', el).textContent = (d['setup/remotes']?.items||[]).map(r => `${r.name} (${r.batteryLevel??'?'}%)`).join(', ') || 'none';
     $('[data-v="btdev"]', el).textContent = (d['setup/bluetooth/devices']?.items||[]).map(b => `${b.name}${b.connected?' ●':''}`).join(', ') || 'none';
     const pi = d['product/info'] || {}, pr = pi.production || {};

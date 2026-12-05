@@ -766,6 +766,42 @@ var __checkWebFiles = typeof scriptArgs !== 'undefined' ? scriptArgs : arguments
   const forgotten = [[phone, laptop, tablet], [phone, tablet]].map(devs => forgetIn(devs)); g.document = realDoc;
   expect('a Forget that had the focus gives it to the new Forget of its device, or when that device is gone to the Player tab',
     forgotten.join('|'), 'Laptop|Player');
+  // speaker.js: each load draws a card's presets, scenes and remote menu anew, and its source chips when they change. A chip that had
+  // the focus, as after a key press on it, gives it to the new chip of its item, or when that item is gone or disabled now to the tab
+  // that holds the list. Focus anywhere else stays where it is. Here the lists and what is drawn in them are stand-ins: an element
+  // takes the focus while it is in the card and not disabled, and one removed with the focus in it leaves the focus to the page.
+  const chipDoc = { activeElement: null, body: { name: 'page' } };
+  const chipEl = (tag, root = false) => { const e = { tag, root, up: null, kids: [], attrs: {}, text: '', className: '', name: '', disabled: false,
+      dataset: new Proxy({}, { get: (o, k) => e.attrs[fData(k)], set: (o, k, v) => { e.attrs[fData(k)] = String(v); return true; } }),
+      classList: { toggle() {}, contains: () => false }, setAttribute: (k, v) => { e.attrs[k] = String(v); }, getAttribute: k => e.attrs[k] ?? null, hasAttribute: k => k in e.attrs,
+      appendChild: d => { e.kids.push(d); d.up = e; return d; }, contains: n => { for (; n; n = n.up) if (n === e) return true; return false; },
+      querySelectorAll: sel => { const a = /^\[([\w-]+)\]$/.exec(sel), all = x => x.kids.flatMap(k => [k, ...all(k)]); return sel === '*' ? all(e) : a ? all(e).filter(k => a[1] in k.attrs) : []; },
+      focus: () => { let n = e; while (n && !n.root) n = n.up; if (n && !e.disabled) chipDoc.activeElement = e; },
+      drop: () => { if (chipDoc.activeElement !== e && e.contains(chipDoc.activeElement)) chipDoc.activeElement = chipDoc.body; for (const k of e.kids) k.up = null; e.kids = []; },
+      get childElementCount() { return e.kids.length; }, get textContent() { return e.text; }, set textContent(t) { e.drop(); e.text = String(t); }, set innerHTML(h) { e.drop(); e.text = ''; } };
+    return e; };
+  const [preBox, sceneBox, menuBox, srcBox] = [0, 1, 2, 3].map(() => chipEl('span', true)), tabOf = { play: Object.assign(chipEl('button', true), { name: 'Player' }), remote: Object.assign(chipEl('button', true), { name: 'Remote' }) };
+  const shelf = Object.assign(solo('192.168.1.98'), { name: 'Study', paint: Speaker.prototype.paint,
+    el: { querySelector: sel => ({ '.presets': preBox, '.scenes': sceneBox, '.rmenu': menuBox, '.sources': srcBox, '[data-tab="play"]': tabOf.play, '[data-tab="remote"]': tabOf.remote })[sel] ?? inert(), querySelectorAll: () => [] },
+    d: { 'setup/presets': { 1: { title: 'Jazz', content: { contentUri: 'radio://jazz' } }, 2: { title: 'News', content: { contentUri: 'radio://news' } } },
+      scenes: { s1: { label: 'Morning', actionList: [{ type: 'sourcePreset', presetKey: 'Preset2' }] }, s2: { label: 'Evening', actionList: [] } },
+      remote: { r1: { label: 'Radio', actionList: [{ type: 'scene' }] }, r2: { label: 'TV', actionList: [{ type: 'source' }] } },
+      'playback/sources': { items: [{ id: 'spotify', name: 'Spotify', isEnabled: true }, { id: 'tidal', name: 'Tidal', isEnabled: true }] } } });
+  g.document = new Proxy(Object.assign(chipDoc, { createElement: tag => chipEl(tag), querySelector: sel => sel === '#grid' ? { children: [], contains: () => false, appendChild() {} } : inert(), querySelectorAll: () => [] }),
+    { get: (o, k) => k in o ? o[k] : inert() });
+  const loaded = () => { shelf.paint(); shelf.paintStatic(); };   // what the end of a load draws
+  // The chip drawn with the text given, and where the focus is after a load when it started on from; change() alters what the load read.
+  const chip = (box, text) => box.querySelectorAll('*').find(b => b.tag === 'button' && b.textContent === text);
+  const afterLoad = (from, change = () => {}) => { chipDoc.activeElement = chipDoc.body; from?.focus(); change(); loaded(); const a = chipDoc.activeElement;
+    return a === from && !a.root ? 'the old chip' : a.name || a.textContent; };
+  loaded();
+  expect('a preset, a scene, a remote menu item and a source chip that had the focus give it to the new chip of their item after a load',
+    [afterLoad(chip(preBox, '2 · News')), afterLoad(chip(sceneBox, 'Morning')), afterLoad(chip(menuBox, 'TV')),
+      afterLoad(chip(srcBox, 'Tidal'), () => { shelf.d['playback/sources'].items.unshift({ id: 'deezer', name: 'Deezer', isEnabled: true }); })].join('|'), '2 · News|Morning|TV|Tidal');
+  expect('or to the tab that holds the list when that item is disabled or gone now, and focus elsewhere stays where it is',
+    [afterLoad(chip(preBox, '2 · News'), () => { delete shelf.d['setup/presets'][2].content; }), afterLoad(chip(menuBox, 'TV'), () => { delete shelf.d.remote.r2; }),
+      afterLoad(chip(srcBox, 'Tidal'), () => { shelf.d['playback/sources'].items[2].isEnabled = false; }), afterLoad(tabOf.remote)].join('|'), 'Player|Remote|Player|Remote');
+  g.document = realDoc;
   // speaker.js, wizard.js and cards.js: Reset is the user's own action. The log has a warning, not an error, for a request of a card's
   // call(), a pairing and a network scan that it cancelled; the test sound of the wizard and the scan say that Reset cancelled them. A
   // stand-in log() keeps each line; a request times out when its controller is aborted with 'timeout', as api()'s own timer does.
