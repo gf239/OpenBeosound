@@ -2,7 +2,7 @@
 
 Newest first. The app shows this file in **Settings › About**.
 
-## 1.0.1 — unreleased
+## 1.0.1 — 2026-12-05
 ### Fixes
 - A slow reading from a speaker no longer replaces a newer one. For example, a stereo pair no longer comes back after Unpair.
 - The stereo pair window's Beosonic dot keeps its place when the window is drawn anew.
