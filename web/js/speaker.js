@@ -328,14 +328,20 @@ class Speaker {
   // changes a shown part of the state, or the active mode, takes the next number as it arrives (onEvent). takeState(), takeModes() and
   // takeActive() store a reading only if its number is higher than that of the one the card holds, takeState() and takeModes() only
   // one that brought a state or a list. So a load or a refetch that waited for its other reads does not put back an older reading.
+  // takeD() does the same, with a number from askState(), for a reading kept in this.d. A failed read (undefined) clears an older one
+  // but takes no number: it says nothing, so a reading asked before it still counts. The event of the software update state numbers
+  // d.softwareupdate.
   askState(){ return this.stateAsked = (this.stateAsked||0) + 1; }
   takeState(st, n){ if(st && n > (this.stateN||0)){ this.state = st; this.stateN = n; } }
   takeModes(list, n){ if(Array.isArray(list) && n > (this.modesN||0)){ this.modes = list; this.modesN = n; } }
   takeActive(v, n){ if(n > (this.activeN||0)){ this.active = v?.id ?? null; this.activeN = n; } }
+  takeD(k, v, n){ const dN = this.dN ||= {}; if(!(n > (dN[k]||0))) return false; this.d[k] = v; if(v!==undefined) dN[k] = n; return true; }
   async readState(pick){ const n = this.askState(), st = await api(this.base,'GET','state', undefined, 6000); this.takeState(st, n); return pick(st); }
   async readModes(){ const n = this.askState(), list = await this.readD('sound/listening-modes'); this.takeModes(list, n); return list; }
   async readActive(){ const n = this.askState(), v = await this.readD('sound/listening-modes/active'); this.takeActive(v, n); return v?.id; }
-  async readD(path, pick){ const v = await api(this.base,'GET',path, undefined, 6000); this.d[path] = v; return pick? pick(v) : v; }
+  async readD(path, pick){ const n = this.askState(), v = await api(this.base,'GET',path, undefined, 6000); this.takeD(path, v, n); return pick? pick(v) : v; }
+  // The association as the newest reading the card holds: this one, or one asked for after it that came back first (takeD).
+  async readAssoc(){ const x = await this.readD('speakerlink/association'); return this.d['speakerlink/association'] ?? x; }
   out(which, v){ $(`[data-out="${which}"]`, this.el).textContent = typeof v==='string'? v : JSON.stringify(v, null, 1); }
   async call(method, path, body, timeoutMs){
     try { const r = await api(this.base, method, path, body, timeoutMs); log(`${this.name}: ${method} ${path}${body!==undefined?' '+j(body):''} ✓`); return r; }
@@ -397,7 +403,7 @@ class Speaker {
     // The association names the secondary to release. Without it, as after a failed check, a LAN card reads it first, and sends
     // nothing more when that read fails or the answer has no type; otherwise the unpair goes on as with an association the card knew.
     if(!this.via && !this.assoc){ this.st('pair', 'pending', 'reading the association…');
-      try { const x = await this.readD('speakerlink/association'); if(!x?.type) throw new Error('GET speakerlink/association answered without a type'); this.assoc = x; }
+      try { const x = await this.readAssoc(); if(!x?.type) throw new Error('GET speakerlink/association answered without a type'); this.assoc = x; }
       catch(e){ if(gen!==RESET_GEN || /cancelled by Reset/.test(e.message)) return cancelled('the association is untouched');
         this.unpairNote = 'association not readable — nothing changed'; this.st('pair', 'fail', this.unpairNote, e.message); this.lastChange(`unpair: ${this.unpairNote}`, true); log(`${this.name}: unpair stopped — the association could not be read (${e.message}), nothing changed`, 'w'); return false; } }
     if(this.isSecondary()){ this.unpairNote = 'unpair from the primary’s card'; this.st('pair', 'fail', this.unpairNote, 'The pair is dissolved on its primary, which releases this speaker first.'); return false; }
@@ -413,7 +419,7 @@ class Speaker {
       if(released) await sleep(4000);
       if(gen!==RESET_GEN) return cancelled(released? 'the secondary is released but the association is still stereo — run Unpair again' : 'the association is untouched'); }
     const ok = await this.apply({ key:'pair', label:'unpair', method:'POST', path:'speakerlink/association', body:{type:'standalone'}, expected:'standalone', timeoutMs:25000, verifyMs:[1500,3000,6000,12000,20000],
-      read: async () => { const x = await this.readD('speakerlink/association'); this.assoc = x; await this.readD('speakerlink/status'); return x.type; } });
+      read: async () => { const x = this.assoc = await this.readAssoc(); await this.readD('speakerlink/status'); return x.type; } });
     if(ok) setTimeout(() => { refreshAll(); suggestPairing(); }, 3000);
     return ok;
   }
@@ -460,7 +466,7 @@ class Speaker {
     const keys = ['state','sound/features','sound/listening-modes','sound/listening-modes/active','beolink/peers','beolink/listeners','speakerlink/status','speakerlink/secondaries','speakerlink/association','beolink/settings','beolink/latency',
       'playback/sources','setup/presets','scenes','remote/keys','remote','product/info','network','softwareupdate','softwareupdate/settings','proximity/settings','powerlink/settings','powerlink/status','sound/volume/settings','playback/queue/settings','setup/bluetooth/devices','setup/remotes','alarms','timers','state/microphones','setup/mode'];
     const n = this.askState(), vals = await Promise.all(keys.map(G)); if(gen!==RESET_GEN || !isCurrent(this)) return;   // aborted by Reset: keep the old data, the next check() reloads. Forgotten meanwhile: write nothing back
-    keys.forEach((k,i) => this.d[k] = vals[i]);
+    keys.forEach((k,i) => this.takeD(k, vals[i], n));
     this.takeState(this.d['state'], n); this.takeModes(this.d['sound/listening-modes'] || [], n); this.takeActive(this.d['sound/listening-modes/active'], n); this.assoc = this.d['speakerlink/association'] || null; this.loaded = true;
     this.paint(); this.paintStatic(); if(!this.via) this.connectWs(); log(`${this.name} [${this.base}]: loaded`); this.discoverSecondaries(); suggestPairing();
     } finally { this.loading = false; }
@@ -472,8 +478,9 @@ class Speaker {
     const gen = RESET_GEN, G = p => api(this.base,'GET',p, undefined, 8000).catch(()=>undefined);
     const keys = ['state','sound/features','sound/listening-modes','sound/listening-modes/active','beolink/peers','beolink/listeners','speakerlink/status','speakerlink/secondaries','speakerlink/association','beolink/settings','beolink/latency','softwareupdate','proximity/settings','powerlink/settings','powerlink/status','sound/volume/settings','playback/queue/settings','state/microphones','setup/bluetooth/devices'];
     const n = this.askState(), vals = await Promise.all(keys.map(G)); if(gen!==RESET_GEN){ this.refetchAgain = false; return; } if(!isCurrent(this)) return;   // cancelled by Reset: nothing is written back, as in load(), and a follow-up asked for meanwhile is dropped; Reset marked the card not loaded, so it is loaded again once the speaker answers a check
-    // The card's state, modes, active mode and association come only from what this refetch read: a failed read leaves each as it is.
-    const got = {}; keys.forEach((k,i) => { if(vals[i]!==undefined) this.d[k] = got[k] = vals[i]; });
+    // The card's state, modes, active mode and association come only from what this refetch read: a failed read leaves each as it is,
+    // as does one older than the reading the card holds (takeD).
+    const got = {}; keys.forEach((k,i) => { if(vals[i]!==undefined && this.takeD(k, vals[i], n)) got[k] = vals[i]; });
     this.takeState(got.state, n); this.takeModes(got['sound/listening-modes'], n); if(got['sound/listening-modes/active']?.id!=null) this.takeActive(got['sound/listening-modes/active'], n); this.assoc = got['speakerlink/association'] || this.assoc; this.paint(); this.discoverSecondaries(); suggestPairing();
     } finally { this.refetching = false; if(this.refetchAgain){ this.refetchAgain = false; this.refetch(); } }
   }
@@ -520,7 +527,7 @@ class Speaker {
       case 'WebSocketEventButton': case 'WebSocketEventBeoRemoteButton': log(`${this.name}: ${short} ${j(data)}`, 'ws'); return;
       case 'WebSocketEventNotification': { const raw = j(data); if(/bluetooth/i.test(raw)){ const pairing = /pairing/i.test(raw); this.btEvent = { t: hms(), ts: Date.now(), pairing, raw: raw.slice(0,160) }; log(`${this.name}: Bluetooth ${pairing? 'pairing state changed' : 'device list changed'}: ${raw.slice(0,140)}`, 'w'); setTimeout(()=>this.refetch(), 800); this.paint(); }
         else log(`${this.name}: notification ${raw.slice(0,160)}`,'ws'); if(/beolink|secondaries|speakerGroup|configuration/i.test(raw)) setTimeout(()=>this.refetch(), 1500); return; }
-      case 'WebSocketEventSoftwareUpdateState': (this.d.softwareupdate ||= {}).state = data; break;
+      case 'WebSocketEventSoftwareUpdateState': (this.d.softwareupdate ||= {}).state = data; (this.dN ||= {}).softwareupdate = this.askState(); break;   // numbered as the newest reading (takeD)
       case 'ProxyError': log(`${this.name}: proxy: ${data.error}`, 'e'); return;
       default: log(`${this.name}: ${short} ${j(data).slice(0,120)}`, 'ws'); return;
     }

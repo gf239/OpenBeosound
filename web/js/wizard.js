@@ -13,7 +13,7 @@ async function openWizard(preselect){
 }
 async function refreshAssociations(){
   await Promise.all([...speakers.values()].filter(s => !s.via && s.online && s.loaded).map(async s => {
-    try { s.assoc = await s.readD('speakerlink/association'); if(s.assoc?.type!=='standalone') await s.readD('speakerlink/secondaries'); } catch {} }));
+    try { s.assoc = await s.readAssoc(); if(s.assoc?.type!=='standalone') await s.readD('speakerlink/secondaries'); } catch {} }));
 }
 // A primary whose association is not standalone: "already paired" when its secondary is connected, "stuck" when it never joined.
 function renderUnpairOffer(body, prim){
@@ -64,7 +64,7 @@ async function waitForStandalone(serial, alive, tick){
   const t0 = Date.now(); let nextScan = t0 + 20000;
   while(alive() && Date.now()-t0 < 120000){
     const sp = [...speakers.values()].find(s => !s.via && String(s.serial)===serial && s.online && s.loaded);
-    if(sp){ try { sp.assoc = await sp.readD('speakerlink/association'); } catch {} if(sp.assoc?.type==='standalone') return sp; }
+    if(sp){ try { sp.assoc = await sp.readAssoc(); } catch {} if(sp.assoc?.type==='standalone') return sp; }
     if(!sp && Date.now() >= nextScan){ const ip = await findIpBySerial(serial, alive); nextScan = Date.now() + 20000; if(!alive()) return null;
       if(ip && !speakers.has(ip)){ for(const [b, s] of [...speakers]) if(!s.via && String(s.serial)===serial) removeSpeaker(b); addSpeaker(ip); log(`pairing: serial ${serial} found at ${ip}`, 'g'); } }
     tick(Math.round((Date.now()-t0)/1000)); await sleep(3000);
@@ -182,7 +182,7 @@ async function runPairing(left, right){
   const nl = `${wiz.base} Left`, nr = `${wiz.base} Right`;
   // The plan was drawn from cached state: re-read both associations and send nothing if either speaker got paired meanwhile.
   let l = line('Checking both speakers…', 'run');
-  try { left.assoc = await left.readD('speakerlink/association'); right.assoc = await right.readD('speakerlink/association'); }
+  try { left.assoc = await left.readAssoc(); right.assoc = await right.readAssoc(); }
   catch(e){ if(!alive()) return stop(); set(l, `Could not reach a speaker: ${e.message}`, 'bad'); return bail(); }
   if(!alive()) return stop();
   if(left.assoc?.type!=='standalone' || right.assoc?.type!=='standalone'){ wiz.running = false; wiz.step = 1; renderWiz(); return false; }   // step 1 offers to unpair
@@ -205,7 +205,7 @@ async function runPairing(left, right){
   const t0 = Date.now(); let joined = false;
   while(Date.now()-t0 < 90000 && alive()){ await sleep(4000); if(!alive()) break;
     set(l, `Waiting for ${nr} to join… ${Math.round((Date.now()-t0)/1000)} s`, 'run');
-    try { const a = await left.readD('speakerlink/association'); left.assoc = a; const st = await left.readD('speakerlink/status'); const secs = await left.readD('speakerlink/secondaries') || [];
+    try { const a = left.assoc = await left.readAssoc(); const st = await left.readD('speakerlink/status'); const secs = await left.readD('speakerlink/secondaries') || [];
       const m = (st.speakers||[]).find(x => String(x.serialNumber)===String(right.serial));
       log(`pairing: ${Math.round((Date.now()-t0)/1000)} s: association ${a.type}, status ${st.type}, member ${m? `${m.ipAddress} health ${m.health}` : 'none'}, secondaries ${secs.length}`);
       joined = a.type==='stereo' && (secs.some(x => String(x.serialNumber)===String(right.serial)) || !!(m?.ipAddress && m.ipAddress!=='0.0.0.0'));

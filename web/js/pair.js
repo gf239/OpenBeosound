@@ -40,7 +40,7 @@ async function swapPair(primary){
   const body = { type:'stereo', name:a.name||'Beolab 8', primary:{ channel:a.secondary.channel, name:cap(a.secondary.channel) }, secondary:{ channel:a.primary.channel, serialNumber:a.secondary.serialNumber } };
   pair.swapNote = null;
   const ok = await primary.apply({ key:'pair', label:'swap channels', method:'POST', path:'speakerlink/association', body, okText:'applied', expected:{ p:body.primary.channel, s:body.secondary.channel }, verifyMs:[2000,5000,10000,20000],
-    read: async () => { const x = await primary.readD('speakerlink/association'); primary.assoc = x; return { p:x.primary?.channel, s:x.secondary?.channel }; } });
+    read: async () => { const x = primary.assoc = await primary.readAssoc(); return { p:x.primary?.channel, s:x.secondary?.channel }; } });
   // The swap changes channels only. A speaker still called “… Left” that now plays right is said out loud; renaming stays the user's
   // step, in the card (see the friendlyname caution in docs/mozart-api.md).
   if(ok){ const wrong = [[primary, body.primary.channel], [sec, body.secondary.channel]].filter(([s, ch]) => { const m = /\b(left|right)\s*$/i.exec(s.name||''); return m && m[1].toLowerCase()!==ch; });
@@ -176,15 +176,15 @@ async function pairTick(){
   const gen = RESET_GEN, jobs = [timed(prim.base,'speakerlink/status')];
   const askS = !!sec && sec.online!==false;   // a secondary still being checked is asked too: its own answers, not its open check, rate the link
   if(askS) jobs.push(timed(sec.base,'network'), timed(sec.base,'speakerlink/status'));
-  const nP = slow && prim.askState(), nS = slow && askS && sec.askState();   // the numbers of the state readings asked for below (takeState)
+  const nP = prim.askState(), nS = askS && sec.askState();   // the numbers of this update's readings (takeState, takeD)
   if(slow) jobs.push(timed(prim.base,'network'), timed(prim.base,'state'), timed(prim.base,'speakerlink/association'), timed(prim.base,'beolink/latency'), timed(prim.base,'beolink/settings'));
   if(slow && askS) jobs.push(timed(sec.base,'state'), timed(sec.base,'speakerlink/role'));
   const res = await Promise.all(jobs); if(gen!==RESET_GEN) return; let i = 0;   // reads that Reset cancelled say nothing about the link
-  const [st, rP] = res[i++]; if(st) prim.d['speakerlink/status'] = st;
+  const [st, rP] = res[i++]; if(st) prim.takeD('speakerlink/status', st, nP);
   let netS = null, rS = null, slS = null, readP = null;
-  if(askS){ [netS, rS] = res[i++]; [slS] = res[i++]; if(netS) sec.d.network = netS; if(slS) sec.d['speakerlink/status'] = slS; }
-  if(slow){ const [netP] = res[i++]; if(netP){ prim.d.network = netP; readP = netP.wireless?.networkInfo; } const [stP] = res[i++]; prim.takeState(stP, nP); const [asc] = res[i++]; if(asc) prim.assoc = asc; const [lat] = res[i++]; if(lat) prim.d['beolink/latency'] = lat; const [bls] = res[i++]; if(bls) prim.d['beolink/settings'] = bls;
-    if(askS){ const [stS] = res[i++]; sec.takeState(stS, nS); const [roleS] = res[i++]; if(roleS) sec.d['speakerlink/role'] = roleS; } }
+  if(askS){ [netS, rS] = res[i++]; [slS] = res[i++]; if(netS) sec.takeD('network', netS, nS); if(slS) sec.takeD('speakerlink/status', slS, nS); }
+  if(slow){ const [netP] = res[i++]; if(netP){ prim.takeD('network', netP, nP); readP = netP.wireless?.networkInfo; } const [stP] = res[i++]; prim.takeState(stP, nP); const [asc] = res[i++]; if(asc && prim.takeD('speakerlink/association', asc, nP)) prim.assoc = asc; const [lat] = res[i++]; if(lat) prim.takeD('beolink/latency', lat, nP); const [bls] = res[i++]; if(bls) prim.takeD('beolink/settings', bls, nP);
+    if(askS){ const [stS] = res[i++]; sec.takeState(stS, nS); const [roleS] = res[i++]; if(roleS) sec.takeD('speakerlink/role', roleS, nS); } }
   // ---- derived metrics
   const now = Date.now(), wS = netS?.wireless?.networkInfo, wP = prim.d.network?.wireless?.networkInfo;
   const L = pair.last; let txfDelta = 0, thrS = null;
@@ -357,7 +357,7 @@ function buildPairPanel(prim, sec, keepBadge, samePrim){
     ppad.onpointerdown = e => { drag = true; pair.padDrag = true; ppad.setPointerCapture(e.pointerId); const [x,y] = pos(e); drawPadOn(cv, x, y); };
     ppad.onpointermove = e => { if(!drag) return; const [x,y] = pos(e); drawPadOn(cv, x, y); };
     ppad.onpointerup = e => { drag = false; pair.padDrag = false; const [x,y] = pos(e); setTT(x, y); };
-    P('tt-apply', () => setTT($('[data-ptt="x"]', panel).value || 0, $('[data-ptt="y"]', panel).value || 0)); P('tt-reset', () => setTT(0, 0)); drawPadOn(cv, 0, 0); }
+    P('tt-apply', () => setTT($('[data-ptt="x"]', panel).value || 0, $('[data-ptt="y"]', panel).value || 0)); P('tt-reset', () => setTT(0, 0)); drawPadOn(cv, 0, 0); pair.padX = null; }   // a new canvas: the update that follows draws the primary's values on it
   P('standby', () => { const gen = RESET_GEN; pst('pair','pending','sending…'); prim.apply({ key:'standby', label:'standby', method:'PUT', path:'state/standby', expected:true, read: () => prim.readState(x => /standby/i.test(x.powerState?.value||'')) }).then(ok => pst('pair', ok?'ok':'fail', ok? `standby ${hms()}` : failText(gen, 'failed'))); });
   // swapPair asks first and resolves undefined when nothing was sent; the badge then goes back to empty
   P('swap', () => { const gen = RESET_GEN, run = swapPair(prim); pst('pair','pending','swapping channels…'); run.then(ok => pst('pair', ok===undefined? '' : ok? 'ok' : 'fail', ok===undefined? '' : ok? `swapped ${hms()}${pair.swapNote? ' · names unchanged' : ''}` : failText(gen, 'swap failed'), ok && pair.swapNote || '')); });

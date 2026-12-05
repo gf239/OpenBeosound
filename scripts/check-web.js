@@ -392,6 +392,12 @@ var __checkWebFiles = typeof scriptArgs !== 'undefined' ? scriptArgs : arguments
   const [ttX, ttY] = $$('[data-ptt]', fPairBody); ttX.value = '0.30'; ttX.dataset.dirty = '1'; ttY.value = '0.10'; ttX.focus(); buildPairPanel(prim, null, true, true);
   const [ttX2, ttY2] = $$('[data-ptt]', fPairBody);
   expect('so does a Beosonic field being typed in, and both fields keep what they hold', `${fDoc.activeElement === ttX2}|${ttX2.value}|${ttX2.dataset.dirty}|${ttY2.value}`, 'true|0.30|1|0.10');
+  // The Beosonic pad of the window drawn anew shows the primary's values, not the 0,0 its new canvas starts with. Here each dot drawn
+  // is recorded, and the page is in light mode.
+  const padWas = g.drawPadOn, mediaWas = g.matchMedia, stateWas = prim.state, padDots = []; g.drawPadOn = (cv, x, y) => padDots.push(`${x},${y}`); g.matchMedia = () => ({ matches: false });
+  prim.state = { soundSettings: { toneTouch: { x: 0.4, y: -0.2 } } }; pair.tick = 1; pairTick(); drainMicrotasks(); buildPairPanel(prim, null, true, true); pair.tick = 1; pairTick(); drainMicrotasks();
+  g.drawPadOn = padWas; g.matchMedia = mediaWas; prim.state = stateWas;
+  expect('the Beosonic pad of the stereo pair window drawn anew shows the primary\'s values', padDots.join(' '), '0.4,-0.2 0,0 0.4,-0.2');
   const typedNow = () => $$('[data-ptt]', fPairBody).map(i => i.value + (i.dataset.dirty ?? '')).join();   // each Beosonic field's value and dirty mark
   fOut.focus(); buildPairPanel(prim, null, false, false);   // as for a pair drawn again after its window went
   expect('a window drawn again after it went takes none of the Beosonic values typed before, and focus outside it stays where it is',
@@ -640,6 +646,46 @@ var __checkWebFiles = typeof scriptArgs !== 'undefined' ? scriptArgs : arguments
   answerOld();
   expect('nor does a load of the secondary replace the list that Sync to secondary reads while the load waits', switcher.modes[0]?.name, 'synced');
   speakers.delete(switcher.base); delete replies['sound/listening-modes/active']; delete replies['sound/listening-modes'];
+  // speaker.js: a load and a refetch wait for their reads while the speaker reports a new software update state. Their reads of
+  // softwareupdate, asked before the event, are answered with the state from before, and the others fail. Neither puts it back.
+  const updater = Object.assign(solo('192.168.1.97'), { discoverSecondaries() {} });
+  speakers.set(updater.base, updater); replies.softwareupdate = { softwareVersion: '1.0', state: { value: 'idle' } };
+  hold = (b, p) => b === updater.base && p !== 'beolink/self'; Speaker.prototype.load.call(updater); drainMicrotasks(); updater.refetch();
+  updater.onEvent('WebSocketEventSoftwareUpdateState', { value: 'downloading' });
+  hold = () => false; for (const r of held.filter(h => h.base === updater.base)) r.path === 'softwareupdate' ? r.reply() : r.fail(new Error('refused')); drainMicrotasks();
+  expect('the software update state an event brings while a load and a refetch wait outlasts their older readings', updater.d.softwareupdate?.state?.value, 'downloading');
+  speakers.delete(updater.base);
+  // speaker.js and pair.js: a load waits for its reads while a refetch, asked after it, finds a newer software version and no pair; the
+  // load's reads, answered last, bring what was there before. Then a slow update of the stereo pair window, and then a write's
+  // read-back, each asked after another load, find the pair dissolved or automatic update on before that load's reads bring the older
+  // readings. The card keeps the newer readings each time.
+  const ascWas = replies['speakerlink/association'], pairWas = pair.primary, answer = (from, to, now) => {
+    Object.assign(replies, now); hold = () => false; for (const r of held.slice(from, to)) r.reply(); drainMicrotasks(); };
+  const before = { softwareupdate: { softwareVersion: '1.0' }, 'speakerlink/association': assoc, 'softwareupdate/settings': { automaticUpdate: false } },
+    after = { softwareupdate: { softwareVersion: '2.0' }, 'speakerlink/association': { type: 'standalone' }, 'softwareupdate/settings': { automaticUpdate: true } };
+  const newer = Object.assign(solo('192.168.1.98'), { serial: '87654321', discoverSecondaries() {} });   // not the secondary the association names
+  const race = ask => { const atLoad = held.length; hold = (b, p) => b === newer.base && p !== 'beolink/self'; Speaker.prototype.load.call(newer); drainMicrotasks();
+    const atNext = held.length; ask(); answer(atNext, held.length, after); answer(atLoad, atNext, before); };
+  speakers.set(newer.base, newer); race(() => newer.refetch());
+  expect('a load that ends after a refetch asked after it keeps the refetch\'s readings', `${newer.d.softwareupdate?.softwareVersion}|${newer.assoc?.type}`, '2.0|standalone');
+  newer.assoc = assoc; race(() => { pair.tick = 0; pairTick(); });   // paired again, and found by the window
+  expect('nor does one replace the association that a slow update of the window, asked after it, read', newer.assoc?.type, 'standalone');
+  race(() => newer.readD('softwareupdate/settings'));
+  expect('nor what a write\'s read-back, asked after it, read', newer.d['softwareupdate/settings']?.automaticUpdate, true);
+  // An association read-back, as Unpair's or the wizard's, asked before a refetch and answered after it: the card keeps the refetch's.
+  newer.assoc = assoc; const atRead = held.length; hold = (b, p) => b === newer.base && p !== 'beolink/self'; let readBack;
+  newer.readAssoc().then(x => { readBack = x; }); drainMicrotasks(); const atRefetch1 = held.length; newer.refetch(); drainMicrotasks();
+  answer(atRefetch1, held.length, after); answer(atRead, atRefetch1, before);
+  expect('nor does an association read-back, answered after a refetch asked after it, bring the older association back',
+    `${readBack?.type}|${newer.d['speakerlink/association']?.type}`, 'standalone|standalone');
+  speakers.delete(newer.base); pair.primary = pairWas; for (const k of Object.keys(after)) delete replies[k]; replies['speakerlink/association'] = ascWas;
+  // A load's read that failed says nothing: a refetch asked before that load and answered after it still brings its reading.
+  const lagged = Object.assign(solo('192.168.1.99'), { discoverSecondaries() {} }); speakers.set(lagged.base, lagged);
+  hold = (b, p) => b === lagged.base && p !== 'beolink/self'; const atRefetch = held.length; lagged.refetch(); const atLoad2 = held.length;
+  Speaker.prototype.load.call(lagged); drainMicrotasks(); hold = () => false; for (const r of held.slice(atLoad2)) r.fail(new Error('refused')); drainMicrotasks();
+  replies.softwareupdate = { softwareVersion: '3.0' }; for (const r of held.slice(atRefetch, atLoad2)) r.reply(); drainMicrotasks(); delete replies.softwareupdate;
+  expect('a load\'s failed read does not keep out the reading of a refetch asked before that load', lagged.d.softwareupdate?.softwareVersion, '3.0');
+  speakers.delete(lagged.base);
   // speaker.js: a card's paint() draws its Beolink peer chips and its Bluetooth list anew when what they list changes. A peer chip
   // pressed with a key keeps the focus when only its joined mark changes, and its next press does what the chip then shows. Its tip is
   // its title, which VoiceOver reads, until the tooltip layer moves it to data-tip on the first hover. A Forget that had the focus
