@@ -8,6 +8,7 @@ Newest first. The app shows this file in **Settings › About**.
 - The stereo pair window's Beosonic dot keeps its place when the window is drawn anew.
 - A button that becomes unavailable while it has the keyboard focus keeps the focus.
 - Presets, scenes, the remote menu and source chips keep the keyboard focus when a speaker reloads.
+- Listening-mode chips and Beolink peer chips keep the keyboard focus when they change.
 
 ## 1.0.0 — 2026-12-04
 ### Features

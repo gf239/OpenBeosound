@@ -561,10 +561,13 @@ class Speaker {
       else if(r==='primary'){ note.hidden = false; note.textContent = 'Primary of the stereo pair: these are the pair’s modes. The secondary follows through Powerlink presets (see the Stereo pair window).'; }
       else note.hidden = true; } }
     const mBox = $('.modes', el), mck = this.modes.map(m => `${m.id}|${m.name}|${m.role}|${m.features?.directivity?.value}|${m.features?.toneTouch?.x?.value}|${m.features?.toneTouch?.y?.value}|${m.origin}`).join(';');
-    if(mck!==this.modeChipsKey){ this.modeChipsKey = mck; mBox.innerHTML = '';
+    if(mck!==this.modeChipsKey){ this.modeChipsKey = mck; const was = $$('button', mBox), at = was.indexOf(document.activeElement); mBox.innerHTML = '';
       for(const m of this.modes){ const b = document.createElement('button'); b.className = 'sm ghost'; b.dataset.mid = m.id; b.textContent = `${m.name} (${m.id})`;
         b.title = `role ${m.role ?? '?'} · directivity ${m.features?.directivity?.value ?? '?'} · Beosonic (${m.features?.toneTouch?.x?.value ?? '?'}, ${m.features?.toneTouch?.y?.value ?? '?'}) · ${m.origin ?? '?'}`;
-        b.onclick = () => this.apply({ key:'mode', label:`mode ${m.name}`, method:'POST', path:`sound/listening-modes/${encodeURIComponent(m.id)}/activate`, expected:m.id, read: () => this.readActive() }); mBox.appendChild(b); } }
+        b.onclick = () => this.apply({ key:'mode', label:`mode ${m.name}`, method:'POST', path:`sound/listening-modes/${encodeURIComponent(m.id)}/activate`, expected:m.id, read: () => this.readActive() }); mBox.appendChild(b); }
+      // A chip that had the focus, as after a key press on it, gives it to the new chip of its mode. When that mode is gone, the chip now
+      // in its place takes it, or the last chip, or with none left the Modes tab, which holds them.
+      if(at >= 0){ const now = $$('button', mBox); focusFirst([now.find(b => b.dataset.mid===was[at].dataset.mid), now[at], now.at(-1), $('[data-tab="modes"]', el)]); } }
     $$('[data-mid]', mBox).forEach(b => setPressed(b, b.dataset.mid===String(this.active)));
     const msel = $('[data-m="id"]', el), mk = this.modes.map(m => `${m.id}|${m.name}|${m.role}`).join(';');
     if(mk!==this.modesKey){ this.modesKey = mk; const cur = msel.value; msel.innerHTML = '<option value="">— new —</option>' + this.modes.map(m => `<option value="${esc(m.id)}">${esc(m.name)} (${esc(m.id)}, ${esc(m.role)})</option>`).join(''); msel.value = cur; }   // an open dropdown is not closed by every paint
@@ -614,11 +617,14 @@ class Speaker {
     { const ub = $('[data-a="unpair"]', el), sec = this.isSecondary(); setDisabled(ub, sec || !(a && a.type!=='standalone')); ub.removeAttribute('title');
       ub.dataset.tip = sec? 'A secondary is unpaired from its primary: use Unpair on the primary’s card or in the Stereo pair window. The primary releases this speaker first.' : 'Releases the secondary, then ends the stereo pair on this speaker. The secondary returns to your Wi-Fi.'; }
     const pBox = $('.peers', el), lset = new Set((d['beolink/listeners']||[]).map(l => l.jid)), peers = d['beolink/peers']||[], pck = peers.map(pr => `${pr.jid}|${pr.friendlyName}|${pr.ipAddress}`).join(';');
-    if(pck!==this.peersKey){ this.peersKey = pck; pBox.innerHTML = '';
+    if(pck!==this.peersKey){ this.peersKey = pck; const was = $$('button', pBox), at = was.indexOf(document.activeElement); pBox.innerHTML = '';
       for(const pr of peers){ const b = document.createElement('button'); b.className = 'sm ghost'; b._peer = pr;
         b.onclick = () => { const joined = b.getAttribute('aria-pressed')==='true';   // what the chip shows now
           this.apply({ key:'peers', label:`${joined? 'disconnect' : 'add listener'} ${pr.friendlyName||pr.ipAddress}`, method:'POST', path:`beolink/${joined?'unexpand':'expand'}/${encodeURIComponent(pr.jid)}`, okText: joined? 'disconnected' : 'added', expected:!joined, verifyMs:[1500,3000,6000,10000], read: () => this.readD('beolink/listeners', l => (l||[]).some(x => x.jid===pr.jid)) }).then(refreshAll); }; pBox.appendChild(b); }
-      if(!pBox.childElementCount) pBox.textContent = 'no peers visible'; }
+      if(!pBox.childElementCount) pBox.textContent = 'no peers visible';
+      // A chip that had the focus gives it to the new chip of its peer. When that peer is gone, the chip now in its place takes it, or the
+      // last chip, or with none left the Beolink tab, which holds them.
+      if(at >= 0){ const now = $$('button', pBox); focusFirst([now.find(b => b._peer.jid===was[at]._peer.jid), now[at], now.at(-1), $('[data-tab="beolink"]', el)]); } }
     // The joined mark, the text and the tip change in place, so a chip pressed with a key keeps the focus. The tip is the chip's title,
     // which VoiceOver reads, until the pointer first hovers the chip. The tooltip layer then moves it to data-tip, where it is written
     // from then on, so that an open tip follows it.

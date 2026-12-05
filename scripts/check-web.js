@@ -726,9 +726,9 @@ var __checkWebFiles = typeof scriptArgs !== 'undefined' ? scriptArgs : arguments
   const box = () => { const b = node('span', { root: true });
     return Object.defineProperties(b, { childElementCount: { get: () => b.kids.length },
       innerHTML: { set: () => { if (under(lists.activeElement, b)) lists.activeElement = lists.body; for (const k of b.kids) k.up = null; b.kids = []; } } }); };
-  const peerBox = box(), btBox = box(), playTab = node('button', { root: true, name: 'Player' });
+  const peerBox = box(), btBox = box(), modeBox = box(), [playTab, modesTab, beolinkTab] = ['Player', 'Modes', 'Beolink'].map(name => node('button', { root: true, name }));
   const lister = Object.assign(solo('192.168.1.95'), { name: 'Den', paint: Speaker.prototype.paint, apply(o) { sentTo.push(`${o.method} ${o.path}`); return new Promise(() => {}); },
-    el: { querySelector: sel => ({ '.peers': peerBox, '.btlist': btBox, '[data-tab="play"]': playTab })[sel] ?? inert(), querySelectorAll: () => [] },
+    el: { querySelector: sel => ({ '.peers': peerBox, '.btlist': btBox, '.modes': modeBox, '[data-tab="play"]': playTab, '[data-tab="modes"]': modesTab, '[data-tab="beolink"]': beolinkTab })[sel] ?? inert(), querySelectorAll: () => [] },
     d: { 'beolink/peers': [{ jid: 'p1', friendlyName: 'Kitchen', ipAddress: '192.168.1.96' }, { ipAddress: '192.168.1.97' }], 'beolink/listeners': [] } });
   g.document = new Proxy(Object.assign(lists, { createElement: tag => node(tag), querySelector: sel => sel === '#grid' ? { children: [], contains: () => false, appendChild() {} } : inert(), querySelectorAll: () => [] }),
     { get: (o, k) => k in o ? o[k] : inert() });
@@ -760,6 +760,23 @@ var __checkWebFiles = typeof scriptArgs !== 'undefined' ? scriptArgs : arguments
     `${unpairHeld}|${calibrateHeld}|${bypassHeld}|${[cardUnpair, calibrate, bypass].map(b => `${b.disabled}|${b.getAttribute('aria-disabled')}`).join('|')}`,
     'Unpair|true|Run calibration|true|bypass|true|true|null|true|null|true|null');
   Object.assign(lister, { el: cardEl, modes: [], active: undefined }); delete lister.d['state/microphones'];
+  // The peer chips and the mode chips are drawn anew when a peer or a mode comes, goes or is renamed. A chip that had the focus gives
+  // it to the new chip of its peer or mode; when that one is gone, to the chip now in its place, else the last chip, else the tab
+  // that holds them.
+  const focusedName = () => { const a = lists.activeElement; return a.up ? a.textContent : a.name; };
+  const peer = (jid, friendlyName, n) => ({ jid, friendlyName, ipAddress: '192.168.1.' + n });
+  const peersThen = seq => seq.map(l => { lister.d['beolink/peers'] = l; lister.paint(); return focusedName(); });
+  lister.d['beolink/peers'] = [peer('p1', 'Kitchen', 96), peer('p2', 'Hall', 97), peer('p3', 'Study', 98)]; lister.paint(); peerBox.kids[1].focus();
+  expect('a peer chip that had the focus gives it to the new chip of its peer as peers come, go or change, else to its neighbour or the Beolink tab',
+    peersThen([[peer('p0', 'Bath', 95), peer('p1', 'Kitchen', 96), peer('p2', 'Hall', 97), peer('p3', 'Study', 98)],
+      [peer('p0', 'Bath', 95), peer('p1', 'Kitchen', 96), peer('p2', 'Hallway', 99), peer('p3', 'Study', 98)],
+      [peer('p0', 'Bath', 95), peer('p1', 'Kitchen', 96), peer('p3', 'Study', 98)], [peer('p0', 'Bath', 95), peer('p1', 'Kitchen', 96)], []]).join('|'),
+    '+ Hall|+ Hallway|+ Study|+ Kitchen|Beolink');
+  const modesThen = seq => seq.map(l => { lister.modes = l; lister.paint(); return focusedName(); });
+  lister.modes = [{ id: 1, name: 'Optimal' }, { id: 2, name: 'Social' }, { id: 3, name: 'Speech' }]; lister.paint(); modeBox.kids[1].focus();
+  expect('a mode chip that had the focus gives it to the new chip of its mode as modes come, go or are renamed, else to its neighbour or the Modes tab',
+    modesThen([[{ id: 1, name: 'Optimal' }, { id: 2, name: 'Party' }, { id: 3, name: 'Speech' }], [{ id: 1, name: 'Optimal' }, { id: 3, name: 'Speech' }], [{ id: 1, name: 'Optimal' }], []]).join('|'),
+    'Party (2)|Speech (3)|Optimal (1)|Modes');
   const btDev = (name, n) => ({ name, address: '00:11:22:33:44:0' + n, connected: false }), [laptop, tablet, phone] = [btDev('Laptop', 1), btDev('Tablet', 2), btDev('Phone', 3)];
   const forgetIn = devs => { lister.d['setup/bluetooth/devices'] = { items: devs }; lister.paint(); const a = lists.activeElement; return a.up ? a.up.kids[0].textContent : a.name; };
   forgetIn([laptop, tablet]); btBox.querySelectorAll('button.danger')[0].focus();
