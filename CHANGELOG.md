@@ -2,6 +2,8 @@
 
 Newest first. The app shows this file in **Settings › About**.
 
+## 1.0.2 — unreleased
+
 ## 1.0.1 — 2026-12-05
 ### Fixes
 - A slow reading from a speaker no longer replaces a newer one. For example, a stereo pair no longer comes back after Unpair.
