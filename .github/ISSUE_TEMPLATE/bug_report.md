@@ -1,6 +1,7 @@
 ---
 name: Bug report
 about: Something does not work as it should
+labels: bug
 ---
 
 **What happened, and what did you expect?**

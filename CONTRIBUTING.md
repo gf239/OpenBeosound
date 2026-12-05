@@ -9,8 +9,10 @@
 ## Working on the code
 
 - Read [docs/architecture.md](docs/architecture.md) first.
-- No third-party dependencies. The app uses Apple frameworks and its own code only; the full panel loads
-  nothing from the internet.
+- No third-party dependencies. The app uses only Apple frameworks and its own code.
+- The full panel loads nothing from the internet.
+- Set event handlers in `web/js`. The page's Content-Security-Policy ignores handlers in the markup, such as
+  `onclick="…"`.
 - Every setting written to a speaker is read back before the UI says "applied". A command with nothing to read
   back, such as next or previous track, says "sent".
 - Left is shown on the left and right on the right, whatever order the speakers were added in.
@@ -26,15 +28,16 @@
 ```bash
 scripts/build-app.sh --debug
 scripts/test.sh
-scripts/ui-check.sh
 ```
 
-`scripts/build-app.sh --debug` builds the app into `.build/app/OpenBeosound.app`. `scripts/test.sh` runs the
-unit tests, then checks the full panel's scripts: load order, what some functions compute and that the markup
-holds no inline script. The page's Content-Security-Policy ignores an `onclick="…"` in the markup, so set event
-handlers in `web/js`. Use the scripts, not plain `swift build` or `swift test`. With the Command Line Tools
-alone, SwiftUI's `@State` does not compile against the macOS 27 SDK and `swift test` does not find Swift
-Testing's macros. The scripts work around both (see `scripts/sdk.sh`).
+- `scripts/build-app.sh --debug` builds the app into `.build/app/OpenBeosound.app`.
+- `scripts/test.sh` runs the unit tests. Then it checks the full panel's scripts: their load order, what a few
+  functions compute and that the markup holds no inline script.
+- With speakers on the network, `scripts/ui-check.sh` also checks the UI. See [The UI check](#the-ui-check).
+
+Use these scripts, not plain `swift build` or `swift test`. With the Command Line Tools alone, SwiftUI's
+`@State` does not compile against the macOS 27 SDK. With them alone, `swift test` also does not find Swift
+Testing's macros. `scripts/sdk.sh` works around both.
 
 ### The UI check
 
@@ -44,10 +47,12 @@ a Mac nobody is logged in to. It only reads from speakers: while it runs, the ap
 would change one. The room compensation chart is drawn from made-up curves that never leave the page, because
 not every speaker reports any.
 
-`scripts/ui-check.sh --fresh` starts as a first launch: it erases the settings and panel data of OpenBeosound
-on this Mac, including those of an installed copy. A first launch saves a speaker only when the scan of this
-Mac's subnet finds one speaker that answers, or one stereo pair. With more it saves none: the check then skips
-"speakers online" and the popover shows no speaker.
+`scripts/ui-check.sh --fresh` starts as a first launch. It erases OpenBeosound's settings and panel data on
+this Mac. This includes the data of an installed copy.
+
+A first launch saves a speaker only if the scan of this Mac's subnet finds one speaker that answers, or one
+stereo pair. If it finds more, it saves none. The check then skips "speakers online", and the popover shows no
+speaker.
 
 The pictures and the report show addresses on your network, your speakers' names and serial numbers, your
 Wi-Fi name, paired Bluetooth devices and what is playing, so look before you share them.
@@ -55,16 +60,22 @@ Wi-Fi name, paired Bluetooth devices and what is playing, so look before you sha
 `scripts/ui-check.sh --pictures` also redraws the pictures the README shows, in `docs/images`. For those
 pictures the check:
 
+- waits until a stereo pair's link charts are full, which takes two minutes
 - moves this Mac's subnet to `192.168.0.0`, and each address keeps its place in the subnet
 - shows serial numbers, MAC addresses, the Wi-Fi name and Bluetooth device names as made-up ones
 - shows times in UTC
 - leaves out what is playing
 - keeps speaker and pair names as they are
 
-It fails if the full panel still shows an address outside `192.168.x.x`, a MAC address, a serial number or a
-track. It also fails if the popover shows no speaker or shows one by its address because its name is not known
-yet, if the scan finds no speaker that answers or if the speakers change what they do while the pictures are
-taken. Leave the speakers alone until the check ends. Look at every picture before you commit it.
+It fails if:
+
+- the full panel still shows an address outside `192.168.x.x`, a MAC address, a serial number or a track
+- the popover shows no speaker, or shows one by its address because its name is not known yet
+- the scan finds no speaker that answers
+- a stereo pair's link charts are still not full after 330 s
+- the speakers change what they do while the pictures are taken
+
+Leave the speakers alone until the check ends. Look at every picture before you commit it.
 
 ## Pull requests
 
