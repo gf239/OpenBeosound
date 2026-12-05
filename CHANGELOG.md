@@ -9,6 +9,7 @@ Newest first. The app shows this file in **Settings › About**.
 - A button that becomes unavailable while it has the keyboard focus keeps the focus.
 - Presets, scenes, the remote menu and source chips keep the keyboard focus when a speaker reloads.
 - Listening-mode chips and Beolink peer chips keep the keyboard focus when they change.
+- The keyboard focus is no longer lost when a chip leaves the Hidden strip, or when a card hides because its speaker joined a stereo pair.
 
 ## 1.0.0 — 2026-12-04
 ### Features

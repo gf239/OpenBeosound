@@ -584,12 +584,15 @@ var __checkWebFiles = typeof scriptArgs !== 'undefined' ? scriptArgs : arguments
   // handler calls it; Esc goes through the handler that winInit() adds. Here the windows, the dock and the menu are stand-ins: an
   // element takes the focus while it is shown, a window's Minimise button only while the windows are not inert, and Show all or a
   // menu item hidden, or a chip drawn anew, with the focus on it leaves the focus to the page; a window hidden with the focus in it
-  // keeps it. The first window is a LAN card hidden as the twin of a secondary's card.
+  // keeps it. A window's title, like its Minimise button, takes the focus only while the window is shown and not inert, and scrolls the
+  // page to itself unless told not to. The first window is a LAN card hidden as the twin of a secondary's card.
   const layDoc = { activeElement: null, body: { name: 'page' } }, layWins = {}, layChips = [], elsewhere = { name: 'Reset' }, layDock = { hidden: true };
   let layInert = false;   // true while the windows are inert, as with the pairing wizard open
   const layWin = (id, state, twin = false) => { const w = { dataset: { win: id, state }, classList: { contains: c => c === 'twin' && twin, add() {}, remove() {} }, offsetWidth: 1,
-      scrollIntoView: () => { w.scrolled = true; }, querySelector: sel => sel === '.wb[data-w="min"]' ? w.min : null };
-    w.min = { name: id + ' Minimise', setAttribute() {}, focus: () => { if (w.dataset.state !== 'closed' && !twin && !layInert) layDoc.activeElement = w.min; } }; layWins[id] = w; };
+      scrollIntoView: () => { w.scrolled = true; }, querySelector: sel => sel === '.wb[data-w="min"]' ? w.min : sel === '.win-title' ? w.title : null };
+    const shown = () => w.dataset.state !== 'closed' && w.dataset.present !== '0' && !twin && !layInert;
+    w.min = { name: id + ' Minimise', setAttribute() {}, focus: () => { if (shown()) layDoc.activeElement = w.min; } };
+    w.title = { name: id + ' title', textContent: id, setAttribute() {}, focus: o => { if (shown()) { layDoc.activeElement = w.title; w.jumped = !o?.preventScroll; } } }; layWins[id] = w; };
   const layBox = { set innerHTML(html) { if (layChips.includes(layDoc.activeElement)) layDoc.activeElement = layDoc.body;
     layChips.splice(0, layChips.length, ...[...html.matchAll(/data-dock="([^"]*)"/g)].map(([, id]) => { const c = { name: 'chip ' + id, dataset: { dock: id },
       querySelector: () => ({ textContent: '', className: '' }), focus: () => { if (layChips.includes(c)) layDoc.activeElement = c; } }; return c; })); } };
@@ -598,7 +601,8 @@ var __checkWebFiles = typeof scriptArgs !== 'undefined' ? scriptArgs : arguments
   const laySummary = { name: 'Layout', focus: () => { layDoc.activeElement = laySummary; } }, layItem = { name: 'Minimise all', focus: () => { if (layMenu.open) layDoc.activeElement = layItem; } };
   const layMenu = { isOpen: false, get open() { return this.isOpen; }, set open(v) { this.isOpen = v; if (!v && layDoc.activeElement === layItem) layDoc.activeElement = layDoc.body; },
     contains: n => n === laySummary || n === layItem, querySelector: sel => sel === 'summary' ? laySummary : null };
-  const layIds = { '#layout': layMenu, '#dock': layDock, '#dockall': layAll, '#dockchips': layBox, '#wiz': { classList: { contains: () => false } } };
+  const laySetup = { name: 'Setup title', focus: () => { if (!layInert) layDoc.activeElement = laySetup; } };
+  const layIds = { '#layout': layMenu, '#dock': layDock, '#dockall': layAll, '#dockchips': layBox, '#wiz': { classList: { contains: () => false } }, '#w-setup .win-title': laySetup };
   let layEsc = null;   // the Esc handler winInit() adds; all else it changes is inert
   g.document = new Proxy({ addEventListener: (type, f) => { if (type === 'keydown') layEsc = f; } }, { get: (o, k) => k in o ? o[k] : inert() }); winInit();
   g.CSS = { escape: String };
@@ -622,6 +626,24 @@ var __checkWebFiles = typeof scriptArgs !== 'undefined' ? scriptArgs : arguments
     [laid(() => closeLayout('collapse')), laid(() => layEsc({ key: 'Escape' }))].join('|'), 'Layout|Layout');
   layMenu.open = true; layDoc.activeElement = elsewhere; closeLayout('expand');
   expect('focus outside the menu stays where it is as the menu closes', `${layDoc.activeElement.name}|${layMenu.open}`, 'Reset|false');
+  // A chip that goes with the focus on it, as when its window comes back or goes on its own, gives the focus to that window's title, or
+  // else to the nearest chip left, after it first, or else to Setup's title, or while the windows are inert to the Layout menu's
+  // button. A chip pressed with a key gives it to its window's Minimise button, or while the pairing wizard makes the windows inert to
+  // the Layout menu's button; the window's title does not take it on the way and scroll the page ahead of the reveal. The chips' click
+  // handler is added while the scripts load, so the check calls openFromDock as that handler does.
+  layWin('epsilon', 'closed'); for (const w of Object.values(layWins)) w.dataset.state = 'closed'; dockRender();   // chips: alpha, beta, delta, epsilon
+  const chipGoes = (id, change) => { layChips.find(c => c.dataset.dock === id).focus(); change(layWins[id]); return layDoc.activeElement.name; };
+  const withdraw = w => { w.dataset.present = '0'; dockRender(); };   // as the pairing notice or the stereo pair window withdrawn
+  const inertly = f => w => { layInert = true; f(w); layInert = false; };
+  expect('a chip that goes with the focus on it gives the focus to its window come back, or else to the nearest chip left, or else to Setup\'s title, or else to the Layout menu\'s button',
+    [chipGoes('beta', () => { UI.del('beta'); setWin('beta', 'open', { user:false }); }), chipGoes('delta', withdraw), chipGoes('epsilon', withdraw), chipGoes('alpha', withdraw),
+      (delete layWins.alpha.dataset.present, dockRender(), chipGoes('alpha', inertly(withdraw)))].join('|'),
+    'beta title|chip epsilon|chip alpha|Setup title|Layout');
+  for (const w of Object.values(layWins)) { delete w.dataset.present; w.dataset.state = 'closed'; w.scrolled = false; w.jumped = false; }
+  dockRender();
+  const pressed = (id, wizOpen) => { const c = layChips.find(c => c.dataset.dock === id); c.focus(); layInert = wizOpen; openFromDock(c); layInert = false; const w = layWins[id]; return `${layDoc.activeElement.name}|${!!w.scrolled}|${!!w.jumped}`; };
+  expect('a chip pressed with a key reveals its window with the focus on its Minimise button, or while the windows are inert gives the focus to the Layout menu\'s button, and its window\'s title does not jump the page there first',
+    [pressed('alpha', false), pressed('beta', true)].join(' / '), 'alpha Minimise|true|false / Layout|true|false');
   for (const id of Object.keys(layWins)) UI.del(id);
   g.CSS = realCSS; g.document = realDoc;
   // speaker.js: a load past its first read, a refetch, a check and a write's read-back wait for their reads while the speaker goes to
@@ -876,14 +898,16 @@ var __checkWebFiles = typeof scriptArgs !== 'undefined' ? scriptArgs : arguments
   // left that can take it, after it first, or else to Setup's title or its chip. orderCards, which each paint calls, re-appends the
   // cards in a new order where the browser has no moveBefore, and the control that had the focus takes it back. Here the grid, its
   // cards and Setup's title are stand-ins: a control in a card takes the focus while the card is in the grid, and a card removed or
-  // re-appended with the focus in it leaves the focus to the page.
+  // re-appended with the focus in it leaves the focus to the page. A card hidden as a twin takes no focus, and one hidden with the focus
+  // in it leaves the focus to the page.
   // removeSpeaker draws the pairing notice anew, which asks the control that has the focus for its attributes.
   const gridDoc = { activeElement: null, body: { name: 'page', hasAttribute: () => false } }, setupHead = { name: 'Setup title', hasAttribute: () => false, focus: () => { gridDoc.activeElement = setupHead; } };
   const within = (n, top) => { for (let a = n; a; a = a.up) if (a === top) return true; return false; };
   const gridEl = { children: [], contains: n => within(n, gridEl), appendChild: c => { c.remove(); gridEl.children.push(c); c.up = gridEl; } };
-  const cardIn = name => { const c = { name, up: null, classList: { contains: () => false, toggle() {} }, contains: n => within(n, c), querySelector: sel => sel === '.win-title' ? c.title : null,
+  const cardIn = name => { const c = { name, up: null, twin: false, contains: n => within(n, c), querySelector: sel => sel === '.win-title' ? c.title : null,
+      classList: { contains: k => k === 'twin' && c.twin, toggle: (k, on) => { if (k !== 'twin') return; c.twin = on; if (on && within(gridDoc.activeElement, c)) gridDoc.activeElement = gridDoc.body; } },
       remove: () => { if (within(gridDoc.activeElement, c)) gridDoc.activeElement = gridDoc.body; if (c.up) gridEl.children.splice(gridEl.children.indexOf(c), 1); c.up = null; } };
-    const part = what => { const p = { name: `${name} ${what}`, up: c, matches: () => false, hasAttribute: () => false, focus: () => { if (within(p, gridEl)) gridDoc.activeElement = p; } }; return p; };
+    const part = what => { const p = { name: `${name} ${what}`, up: c, matches: () => false, hasAttribute: () => false, focus: () => { if (within(p, gridEl) && !c.twin) gridDoc.activeElement = p; } }; return p; };
     c.title = part('title'); c.button = part('button'); gridEl.appendChild(c); return c; };
   const gridCard = (ip, name) => { const sp = Object.assign(solo(ip), { name, el: cardIn(name) }); speakers.set(sp.base, sp); return sp; };
   g.document = new Proxy(Object.assign(gridDoc, { querySelector: sel => ({ '#grid': gridEl, '#w-setup .win-title': setupHead })[sel] ?? inert(), querySelectorAll: () => [] }),
@@ -896,7 +920,17 @@ var __checkWebFiles = typeof scriptArgs !== 'undefined' ? scriptArgs : arguments
   hallCard.el.button.focus(); orderCards();
   expect('cards put in a new order by re-appending them give the focus back to the control that had it', `${gridEl.children.map(c => c.name).join(',')}|${gridDoc.activeElement.name}`,
     'Hall Left,Kitchen|Hall Left button');
-  g.document = realDoc; for (const sp of [kitchenCard, hallCard]) speakers.delete(sp.base);
+  // cards.js: a LAN card that no longer answers while its speaker answers as a secondary through a primary is hidden as the twin of that
+  // card. Hidden with the focus in it or on its chip in the Hidden strip, it gives the focus to the title of the secondary's card; focus
+  // anywhere else stays where it is.
+  const lanCard = Object.assign(gridCard('192.168.1.106', 'Bedroom'), { serial: '555', online: false });
+  const viaCard = Object.assign(gridCard('192.168.1.107/proxy/555', 'Bedroom via'), { via: '192.168.1.107', serial: '555' });
+  const twinIds = { '#grid': gridEl, '#w-setup .win-title': setupHead, '.win[data-win="spk:192.168.1.107/proxy/555"]': viaCard.el };
+  g.document = new Proxy(Object.assign(gridDoc, { querySelector: sel => twinIds[sel] ?? inert() }), { get: (o, k) => k in o ? o[k] : inert() }); g.CSS = { escape: String };
+  const twinned = from => { lanCard.el.classList.toggle('twin', false); gridDoc.activeElement = from; orderCards(); return `${gridDoc.activeElement.name}|${lanCard.el.classList.contains('twin')}`; };
+  expect('a LAN card hidden as a twin with the focus in it or on its chip gives the focus to the title of its speaker\'s card through the primary',
+    [twinned(lanCard.el.button), twinned({ name: 'chip', dataset: { dock: 'spk:192.168.1.106' } }), twinned(setupHead)].join(' / '), 'Bedroom via title|true / Bedroom via title|true / Setup title|true');
+  g.CSS = realCSS; g.document = realDoc; for (const sp of [kitchenCard, hallCard, lanCard, viaCard]) speakers.delete(sp.base);
 
   if (wrong.length) { for (const line of wrong) print('check-web: ' + line); throw new Error(wrong.length + ' of ' + checks + ' checks failed'); }
   print('web/js: ' + checks + ' checks passed');

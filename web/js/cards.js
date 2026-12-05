@@ -72,9 +72,12 @@ function orderCards(){
   const list = [...speakers.values()].map((sp, i) => ({ sp, i, side: sideOf(sp) }));
   for(const {sp, side} of list){ const m = $('.side-mark', sp.el); if(m){ m.textContent = side==='left'? 'L' : side==='right'? 'R' : ''; m.classList.toggle('on', !!side); }
     const r = roleOf(sp), rm = $('.role-mark', sp.el); if(rm){ rm.className = 'role-mark ' + (r||''); $('.rm-f', rm).textContent = r? r.toUpperCase() : ''; $('.rm-s', rm).textContent = r==='primary'? 'PRI' : r==='secondary'? 'SEC' : ''; } }
-  // a LAN card whose speaker is now a secondary (reachable through a primary) is redundant while the proxy card is online
+  // a LAN card whose speaker is now a secondary (reachable through a primary) is redundant while the proxy card is online. Hidden with
+  // the focus in it or on its chip, it gives the focus to the proxy card's title, or else as focusAway does.
   for(const {sp} of list){ if(sp.via || !sp.serial) continue; const twin = [...speakers.values()].find(o => o.via && o.online && String(o.serial)===String(sp.serial));
-    const hide = !!twin && !sp.online; const was = sp.el.classList.contains('twin'); if(hide && !was) log(`${sp.base}: paired as secondary, now shown as “${twin.name}” via ${twin.via} — hiding the direct card`, 'w'); sp.el.classList.toggle('twin', hide); if(was!==hide) dockRender(); }
+    const hide = !!twin && !sp.online; const was = sp.el.classList.contains('twin'); if(hide && !was) log(`${sp.base}: paired as secondary, now shown as “${twin.name}” via ${twin.via} — hiding the direct card`, 'w');
+    const ae = document.activeElement, had = hide && !was && !!ae && (sp.el.contains(ae) || ae.dataset?.dock==='spk:'+sp.base);
+    sp.el.classList.toggle('twin', hide); if(was!==hide) dockRender(); if(had) focusAway(twin); }
   list.sort((x, y) => (rank[x.side] - rank[y.side]) || (x.i - y.i));
   const want = list.map(x => x.sp.el);
   if(want.every((el, i) => grid.children[i]===el)) return;   // already in order: no DOM move, so nothing being edited loses focus

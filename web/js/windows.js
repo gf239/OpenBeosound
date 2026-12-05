@@ -43,7 +43,7 @@ document.addEventListener('click', e => {
     else if(wb.dataset.w==='details') toggleDetails(); return; }
   const title = e.target.closest('.win-title'); const bar = e.target.closest('.win-bar');   // any bar text that is not a control (status badge and stamps included) toggles the window
   if(bar && bar.closest('.win') && (title || !e.target.closest('button,input,select,textarea,label,a'))){ const w = bar.closest('.win'); setWin(w.dataset.win, w.dataset.state==='min'? 'open':'min'); return; }
-  const chip = e.target.closest('[data-dock]'); if(chip){ setWin(chip.dataset.dock, 'open', { reveal:true }); return; }
+  const chip = e.target.closest('[data-dock]'); if(chip){ openFromDock(chip); return; }
   const jump = e.target.closest('[data-open-win]'); if(jump){ setWin(jump.dataset.openWin, 'open', { reveal:true }); return; }
   const lay = e.target.closest('[data-layout]'); if(lay){ closeLayout(lay.dataset.layout); return; }
   if(!e.target.closest('#layout')) $('#layout').open = false;
@@ -58,13 +58,19 @@ function winStatus(w){ const id = w.dataset.win;
   return ['', '']; }
 function dockRender(){
   const wins = $$('.win[data-win]').filter(w => w.dataset.state==='closed' && !w.classList.contains('twin') && w.dataset.present!=='0');
-  const dock = $('#dock'); dock.hidden = !wins.length; $('#dockall').hidden = wins.length < 2; if(!wins.length){ $('#dockchips').innerHTML = ''; return; }
   // The chips are drawn anew. One that had the focus, as after Hide pressed with a key, gives it to the new chip of its window while
-  // that window stays hidden.
-  const had = $$('#dock .dchip').find(c => c===document.activeElement)?.dataset.dock;
+  // that window stays hidden. A chip that went, as when its window came back or went on its own, gives it to the first of these that
+  // takes it: that window's title, the chips left after it, nearest first, then those before it, nearest first, then Setup's title,
+  // then the Layout menu's button.
+  const was = $$('#dock .dchip'), i = was.indexOf(document.activeElement), chipOf = c => $(`#dock [data-dock="${CSS.escape(c.dataset.dock)}"]`);
+  const dock = $('#dock'); dock.hidden = !wins.length; $('#dockall').hidden = wins.length < 2;
   $('#dockchips').innerHTML = wins.map(w => `<button class="dchip" data-dock="${esc(w.dataset.win)}" title="Show this window again."><span class="dc-t">${esc(winTitle(w))}</span><span class="dc-s"></span></button>`).join(''); dockTick();
-  if(had) $(`#dock [data-dock="${CSS.escape(had)}"]`)?.focus();
+  if(i >= 0) focusFirst([chipOf(was[i]), winEl(was[i].dataset.dock)?.querySelector('.win-title'), ...[...was.slice(i + 1), ...was.slice(0, i).reverse()].map(chipOf), $('#w-setup .win-title'), $('summary', $('#layout'))]);
 }
+// A chip opens its window, revealed. Pressed with a key, the chip goes with the focus: the Layout menu's button holds it, so the
+// window's title does not take it and scroll the page, until the window's Minimise button takes it, which it does not while the
+// pairing wizard makes the windows inert. As from Show all, a key still held then presses no other chip.
+function openFromDock(chip){ if(document.activeElement===chip) $('summary', $('#layout')).focus(); setWin(chip.dataset.dock, 'open', { reveal:true }); }
 function dockTick(){ for(const c of $$('#dock .dchip')){ const w = winEl(c.dataset.dock); if(!w) continue; const [t, cls] = winStatus(w); const s = $('.dc-s', c); if(s.textContent!==t) s.textContent = t; const cn = 'dc-s ' + cls; if(s.className!==cn) s.className = cn; } }
 setInterval(dockTick, 2000);
 // Show all opens every hidden window, which hides the dock and this button. When the button had the focus, as after a key press on it,
