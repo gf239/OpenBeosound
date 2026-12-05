@@ -480,7 +480,9 @@ var __checkWebFiles = typeof scriptArgs !== 'undefined' ? scriptArgs : arguments
   // When Cancel has the focus, as after a key press on it, the dialog body takes it first; focus anywhere else stays. Here a pairing is
   // cancelled at its first read, and pairFailed is called as after a failed join.
   const wizDoc = { activeElement: null, body: { id: 'body' } }, wizIds = {};   // a stand-in document, and the elements of the step on screen by selector
-  const wizEl = id => { const e = { id, className: '', style: {}, kids: [], parentElement: { querySelectorAll: () => [] }, focus: () => { wizDoc.activeElement = e; },
+  const wizEl = id => { const e = { id, className: '', style: {}, kids: [], attrs: {}, parentElement: { querySelectorAll: () => [] }, focus: () => { wizDoc.activeElement = e; },
+    getAttribute: n => e.attrs[n] ?? null, setAttribute: (n, v) => { e.attrs[n] = String(v); }, removeAttribute: n => { delete e.attrs[n]; },
+    get disabled() { return !!e.off; }, set disabled(v) { e.off = v; if (v && wizDoc.activeElement === e) wizDoc.activeElement = wizDoc.body; },   // a control disabled with the focus on it leaves the focus to the page
     appendChild: d => { e.kids.push(d); }, append: (...d) => { e.kids.push(...d); }, querySelectorAll: sel => e.kids.filter(d => '.' + d.className === sel),
     after: (...d) => { for (const n of d) if (n.id) wizIds['#' + n.id] = n; },
     remove: () => { if (wizDoc.activeElement === e) wizDoc.activeElement = wizDoc.body; delete wizIds['#' + e.id]; } };   // as in a browser, the focus of a removed element falls to the page
@@ -489,13 +491,34 @@ var __checkWebFiles = typeof scriptArgs !== 'undefined' ? scriptArgs : arguments
   g.document = Object.assign(wizDoc, { querySelector: sel => wizIds[sel] ?? (sel === '#wcancel' ? null : inert()), querySelectorAll: () => [],   // no Cancel until a pairing adds it
     createElement: () => wizEl(), contains: n => n === wizProg });
   const pairL = solo('192.168.1.90'), pairR = solo('192.168.1.91');
-  hold = () => true; runPairing(pairL, pairR); drainMicrotasks();   // it waits for its first read
+  wizDoc.activeElement = wizIds['#wgo']; hold = () => true; runPairing(pairL, pairR); drainMicrotasks();   // Pair now pressed with a key; the pairing waits for its first read
+  expect('Pair now pressed with a key keeps the focus while the pairing runs, marked unavailable', `${wizDoc.activeElement?.id}|${wizIds['#wgo'].getAttribute('aria-disabled')}`, 'wgo|true');
   wizDoc.activeElement = wizIds['#wcancel']; wizIds['#wcancel'].onclick(); hold = () => false; drainMicrotasks();
   expect('Cancel pressed with a key in a running pairing leaves the focus in the dialog', wizDoc.activeElement?.id, 'wizbody');
+  expect('and Pair now is a plain button again', `${wizIds['#wgo'].disabled}|${wizIds['#wgo'].getAttribute('aria-disabled')}`, 'false|null');
   wizDoc.activeElement = wizEl('wcancel'); pairFailed(pairL, pairR, wizProg); drainMicrotasks();
   expect('and so does a failed join, which removes Cancel and Pair now', `${wizDoc.activeElement?.id}|${'#wcancel' in wizIds}|${'#wgo' in wizIds}`, 'wizbody|false|false');
   const headerReset = Object.assign(wizEl(), { id: 'reset' }); wizDoc.activeElement = headerReset; pairFailed(pairL, pairR, wizProg); drainMicrotasks();   // as on Reset in the page header
   expect('but focus outside the step stays where it is', wizDoc.activeElement?.id, 'reset');
+  // Unpair in the first step, and Undo and try again after a failed join, pressed with a key keep the focus while the unpair runs,
+  // marked unavailable, and take no second press. A failed unpair makes Unpair a plain button again. Each unpair waits for the check.
+  let unpairsAsked = 0, endUnpair = null;
+  const waitUnpair = () => { unpairsAsked++; return new Promise(r => { endUnpair = r; }); };
+  const wizUnpair = wizEl('wunpair'); wizUnpair.focus(); unpairThenContinue(Object.assign(solo('192.168.1.92'), { unpair: waitUnpair }), '', 'the other speaker'); drainMicrotasks();
+  const wizUnpairHeld = `${wizDoc.activeElement?.id}|${wizUnpair.getAttribute('aria-disabled')}`; endUnpair(false); drainMicrotasks();
+  expect('Unpair pressed with a key keeps the focus while the unpair runs, marked unavailable, and is a plain button again when it fails',
+    `${wizUnpairHeld}|${wizDoc.activeElement?.id}|${wizUnpair.disabled}|${wizUnpair.getAttribute('aria-disabled')}`, 'wunpair|true|wunpair|false|null');
+  const undoRow = [], afterWas = wizProg.after; wizProg.after = (...d) => { undoRow.push(...d); };   // pairFailed puts its note and buttons after the progress list
+  pairL.unpair = waitUnpair; pairFailed(pairL, pairR, wizProg); drainMicrotasks(); wizProg.after = afterWas;
+  const undo = undoRow[1].kids[0]; undo.focus(); undo.onclick(); undo.onclick();
+  expect('so does Undo and try again, which takes no second press', `${wizDoc.activeElement === undo}|${undo.getAttribute('aria-disabled')}|${unpairsAsked}`, 'true|true|2');
+  endUnpair(false); drainMicrotasks(); delete pairL.unpair;
+  // After a Reset during the unpair, Unpair stays unavailable, as the wizard says to open it again: a press on it sends nothing.
+  const wizStuck = Object.assign(solo('192.168.1.93'), { unpair: waitUnpair });
+  wizUnpair.focus(); unpairThenContinue(wizStuck, '', 'the other speaker'); drainMicrotasks(); wiz.abort = true; endUnpair(true); drainMicrotasks();
+  unpairThenContinue(wizStuck, '', 'the other speaker'); drainMicrotasks();
+  expect('after a Reset during the unpair, a press on Unpair sends nothing', `${wizDoc.activeElement?.id}|${wizUnpair.getAttribute('aria-disabled')}|${unpairsAsked}`, 'wunpair|true|3');
+  endUnpair(false); drainMicrotasks(); wiz.abort = false;
   g.document = realDoc;
   // wizard.js and core.js: closing the wizard gives the focus back to the control that opened it, as after a key press on it. When
   // that control is gone or hidden by then, the first of these that can take the focus takes it: the notice's Pair speakers…, the one
@@ -718,6 +741,25 @@ var __checkWebFiles = typeof scriptArgs !== 'undefined' ? scriptArgs : arguments
   lister.d['beolink/listeners'] = []; lister.paint();   // the speaker has left
   expect('once the pointer has hovered a peer chip, its tip changes in data-tip, which an open tip follows',
     `${kitchen.dataset.tip}|${'title' in kitchen}`, 'add as listener: it will play what this speaker plays (192.168.1.96)|false');
+  // A control the card disables while it has the focus keeps it, marked unavailable: Unpair pressed with a key, once the pair is
+  // dissolved, Run calibration when the microphone is muted meanwhile, and the room compensation switch when the active mode is not in
+  // the list. The paint after the focus has left one disables it. Here a control disabled with the focus on it leaves the focus to the page.
+  const offable = name => { const b = node('button', { root: true, name, removeAttribute: k => { delete b.attrs[k]; } }); let off = false;
+    Object.defineProperty(b, 'disabled', { get: () => off, set: v => { off = !!v; if (off && lists.activeElement === b) lists.activeElement = lists.body; } }); return b; };
+  const cardUnpair = offable('Unpair'), calibrate = offable('Run calibration'), bypass = offable('bypass'), cardEl = lister.el, soloAssoc = lister.assoc;
+  bypass.dataset.rcm = 'off'; Object.assign(lister, { modes: [{ id: 1, name: 'Optimal', role: 'standalone', features: {} }], active: 1 });
+  lister.el = { ...cardEl, querySelector: sel => ({ '[data-a="unpair"]': cardUnpair, '[data-a="rc-run"]': calibrate })[sel] ?? cardEl.querySelector(sel),
+    querySelectorAll: sel => sel === '[data-rcm]' ? [bypass] : cardEl.querySelectorAll(sel) };
+  lister.assoc = { type: 'stereo', primary: { channel: 'left' }, secondary: { channel: 'right', serialNumber: '44444444' } }; lister.paint(); cardUnpair.focus();
+  lister.assoc = soloAssoc; lister.paint(); const unpairHeld = `${lists.activeElement.name}|${cardUnpair.getAttribute('aria-disabled')}`;   // the pair is dissolved
+  calibrate.focus(); lister.d['state/microphones'] = { microphoneState: { value: 'off' } }; lister.paint();   // the microphone is muted
+  const calibrateHeld = `${lists.activeElement.name}|${calibrate.getAttribute('aria-disabled')}`;
+  bypass.focus(); lister.active = 2; lister.paint(); const bypassHeld = `${lists.activeElement.name}|${bypass.getAttribute('aria-disabled')}`;   // a mode the list lacks
+  playTab.focus(); lister.paint();
+  expect('a control the card disables while it has the focus keeps it, marked unavailable, and the paint after the focus has left it disables it',
+    `${unpairHeld}|${calibrateHeld}|${bypassHeld}|${[cardUnpair, calibrate, bypass].map(b => `${b.disabled}|${b.getAttribute('aria-disabled')}`).join('|')}`,
+    'Unpair|true|Run calibration|true|bypass|true|true|null|true|null|true|null');
+  Object.assign(lister, { el: cardEl, modes: [], active: undefined }); delete lister.d['state/microphones'];
   const btDev = (name, n) => ({ name, address: '00:11:22:33:44:0' + n, connected: false }), [laptop, tablet, phone] = [btDev('Laptop', 1), btDev('Tablet', 2), btDev('Phone', 3)];
   const forgetIn = devs => { lister.d['setup/bluetooth/devices'] = { items: devs }; lister.paint(); const a = lists.activeElement; return a.up ? a.up.kids[0].textContent : a.name; };
   forgetIn([laptop, tablet]); btBox.querySelectorAll('button.danger')[0].focus();
@@ -753,6 +795,30 @@ var __checkWebFiles = typeof scriptArgs !== 'undefined' ? scriptArgs : arguments
   expect('a scan that Reset cancelled says so and drops its detail, one that failed says why', scanSaid.join(' / '),
     'scan cancelled by Reset | scan cancelled by Reset | Scan cancelled by Reset | – / scan failed: HTTP 503 | scan failed: HTTP 503 | Scan failed | HTTP 503');
   expect('and the log has a warning for the one, an error for the other', logged.filter(l => l.includes('scan')).join(' | '), 'w scan cancelled by Reset | e scan failed: HTTP 503');
+  // cards.js: Scan network pressed with a key keeps the focus while the scan runs, marked unavailable, and takes no second press; Scan
+  // again is disabled meanwhile. Both are plain buttons again when the scan ends. A speaker's Add pressed with a key keeps the focus too
+  // when it opens no card, as for a speaker added since the scan found it. Here the scan window takes no focus, as when its state is the
+  // user's choice and the scan does not reveal it, and a control disabled with the focus on it leaves the focus to the page. The app's
+  // stream finds one speaker, then ends when the check says so.
+  const scanDoc = { activeElement: null, body: { name: 'page' } }, scansAsked = [], decWas = g.TextDecoder;
+  const scanEl = name => { const b = { name, attrs: {}, dataset: {}, style: {}, kids: [], appendChild: d => { b.kids.push(d); }, focus: () => { scanDoc.activeElement = b; },
+      getAttribute: k => b.attrs[k] ?? null, setAttribute: (k, v) => { b.attrs[k] = String(v); }, removeAttribute: k => { delete b.attrs[k]; } }; let off = false;
+    Object.defineProperty(b, 'disabled', { get: () => off, set: v => { off = !!v; if (off && scanDoc.activeElement === b) scanDoc.activeElement = scanDoc.body; } }); return b; };
+  const scanGo = scanEl('Scan network'), scanAgain = scanEl('Scan again'), scanBox = Object.defineProperty(scanEl('results'), 'innerHTML', { set() { scanBox.kids = []; } });
+  g.document = new Proxy(Object.assign(scanDoc, { createElement: tag => scanEl(tag),
+    querySelector: sel => ({ '#scan': scanGo, '#scanagain': scanAgain, '#scanres': scanBox, '#w-scan': scanWin, '#cidr': { value: '' } })[sel] ?? inert() }), { get: (o, k) => k in o ? o[k] : inert() });
+  const found = '192.168.1.110', stream = [JSON.stringify({ ev: 'found', ip: found, name: 'Den', api: 'ok' }) + '\n']; let endStream = null;
+  g.fetch = url => { scansAsked.push(url); return Promise.resolve({ ok: true, body: { getReader: () => ({ read: () => stream.length ? Promise.resolve({ value: stream.shift(), done: false }) : new Promise(r => { endStream = r; }) }) } }); };
+  g.TextDecoder = function () { this.decode = v => v ?? ''; };
+  scanDoc.activeElement = scanGo; scanNetwork(); scanNetwork(); drainMicrotasks();
+  const scanBusy = `${scanDoc.activeElement.name}|${scanGo.getAttribute('aria-disabled')}|${scanAgain.disabled}|${scansAsked.length}`;
+  const addKey = scanBox.kids[0].kids[0]; speakers.set(found, solo(found)); addKey.focus(); addKey.onclick();
+  const addHeld = `${scanDoc.activeElement === addKey}|${addKey.textContent}|${addKey.getAttribute('aria-disabled')}`; speakers.delete(found);
+  endStream({ done: true }); drainMicrotasks(); g.fetch = apiFetch; g.document = realDoc; g.TextDecoder = decWas;
+  expect('Scan network pressed with a key keeps the focus while the scan runs, marked unavailable, and starts one scan; both buttons are plain again at its end',
+    `${scanBusy}|${[scanGo, scanAgain].map(b => `${b.disabled}|${b.getAttribute('aria-disabled')}`).join('|')}`,
+    'Scan network|true|true|1|false|null|false|null');
+  expect('Add pressed with a key keeps the focus, marked unavailable, when it opens no card', addHeld, 'true|added|true');
   // cards.js: a card removed with the focus in it, as after Forget pressed with a key, gives the focus to the title of the nearest card
   // left that can take it, after it first, or else to Setup's title or its chip. orderCards, which each paint calls, re-appends the
   // cards in a new order where the browser has no moveBefore, and the control that had the focus takes it back. Here the grid, its

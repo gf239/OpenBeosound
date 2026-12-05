@@ -5,6 +5,11 @@ const $ = (s, r=document) => r.querySelector(s);
 const $$ = (s, r=document) => [...r.querySelectorAll(s)];
 // Gives the focus to the first of els that takes it: focus() does nothing on an element that is gone, hidden, inert or disabled.
 function focusFirst(els){ for(const el of els){ el?.focus(); if(el && document.activeElement===el) return; } }
+// Disables control b, or enables it again. While b has the focus, as after a key press on it, it is marked aria-disabled instead and
+// keeps the focus: a disabled control drops it to the page. A press on it still runs its handler; one that must not run then checks markedOff(b).
+function setDisabled(b, on){ const keep = on && document.activeElement===b; b.disabled = on && !keep;
+  if(keep) b.setAttribute('aria-disabled', 'true'); else b.removeAttribute('aria-disabled'); }
+const markedOff = b => b.getAttribute('aria-disabled')==='true';
 // Local time unless the app's "Show times in UTC" setting is on (TIME_UTC comes from /info).
 let TIME_UTC = false;
 // What the app reports at /info: its build, the test-sound listener and its clips, the voices, the saved speakers in use

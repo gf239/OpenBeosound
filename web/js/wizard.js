@@ -31,8 +31,8 @@ function renderUnpairOffer(body, prim){
   $('#wunpair').onclick = () => unpairThenContinue(prim, serial, other);
 }
 async function unpairThenContinue(prim, serial, other){
-  const prog = $('#wprog'), btn = $('#wunpair'); if(wiz.running || !prog) return;
-  wiz.running = true; wiz.abort = false; const gen = RESET_GEN; btn.disabled = true;
+  const prog = $('#wprog'), btn = $('#wunpair'); if(wiz.running || !prog || markedOff(btn)) return;
+  wiz.running = true; wiz.abort = false; const gen = RESET_GEN; setDisabled(btn, true);
   const alive = () => !wiz.abort && gen===RESET_GEN && document.contains(prog);
   const line = (t, cls) => { const d = document.createElement('div'); prog.appendChild(d); set(d, t, cls); return d; };
   // Screen readers hear each new line and each outcome (announce); a running line that only counts its seconds up is not read again.
@@ -42,7 +42,7 @@ async function unpairThenContinue(prim, serial, other){
   try {
     let l = line('Unpairing…', 'run'); log(`pairing: unpair ${prim.name} (${prim.ip}) before pairing again`);
     const ok = await prim.unpair(); if(!alive()) return stop();
-    if(!ok){ set(l, 'Unpairing failed. Click Unpair to try again.', 'bad'); btn.disabled = false; return; }
+    if(!ok){ set(l, 'Unpairing failed. Click Unpair to try again.', 'bad'); setDisabled(btn, false); return; }
     set(l, `${prim.name} is no longer paired`, 'ok');
     let back = null;
     if(serial){
@@ -171,11 +171,11 @@ async function runPairing(left, right){
   const set = (d, t, cls) => { if(cls!=='run' || d.className!=='run') announce(t); d.className = cls; d.textContent = `${hms()}  ${t}`; };   // read out as in unpairThenContinue
   const line = (t, cls='', lvl=cls==='bad'?'e':cls==='ok'?'g':'') => { const d = document.createElement('div'); prog.appendChild(d); set(d, t, cls); log(`pairing: ${t}`, lvl); return d; };
   let ghosts = [];   // Back and the plan's own Cancel: hidden while running, so there is one Cancel and no Back into a half-done pairing
-  const bail = () => { const g = $('#wgo'); if(g) g.disabled = false; wizRemove($('#wcancel')); ghosts.forEach(b => b.hidden = false); return false; };
+  const bail = () => { const g = $('#wgo'); if(g) setDisabled(g, false); wizRemove($('#wcancel')); ghosts.forEach(b => b.hidden = false); return false; };
   const stop = () => { if(document.contains(prog)){ $$('.run', prog).forEach(d => { d.className = 'bad'; }); line('Cancelled. Nothing more is sent.', 'bad', 'w'); } return bail(); };   // the line that was running stops spinning; the log has a warning, not an error: the user stopped the pairing
   try {
   prog.innerHTML = '';   // a retry starts with a clean list
-  const go = $('#wgo'); if(go) go.disabled = true;
+  const go = $('#wgo'); if(go) setDisabled(go, true);
   ghosts = go? [...go.parentElement.querySelectorAll('button.ghost')] : []; ghosts.forEach(b => b.hidden = true);
   const note = $('#wnote'); if(note) note.textContent = 'Takes up to two and a half minutes. Keep this window open.';
   if(!$('#wcancel')){ const cancel = document.createElement('button'); cancel.id = 'wcancel'; cancel.className = 'sm danger'; cancel.textContent = 'Cancel'; cancel.onclick = () => { wiz.abort = true; resetAll(); }; go?.after(cancel); }
@@ -239,8 +239,8 @@ async function pairFailed(left, right, prog){
   if(onWifi){
     note.textContent = `${right.name} never left your Wi-Fi, so the pair is not working. Undo it, then try again.`;
     const undo = document.createElement('button'); undo.className = 'big'; undo.textContent = 'Undo and try again';
-    undo.onclick = async () => { const gen = RESET_GEN; undo.disabled = true; undo.textContent = 'Undoing…'; const ok = await left.unpair({ secondaryOffLink:true }); if(!document.contains(undo)) return;
-      if(ok){ wiz.step = 4; renderWiz(); } else { undo.disabled = false; undo.textContent = gen!==RESET_GEN? 'Undo cancelled by Reset. Try again' : 'Undo failed. Try again'; } };
+    undo.onclick = async () => { if(markedOff(undo)) return; const gen = RESET_GEN; setDisabled(undo, true); undo.textContent = 'Undoing…'; const ok = await left.unpair({ secondaryOffLink:true }); if(!document.contains(undo)) return;
+      if(ok){ wiz.step = 4; renderWiz(); } else { setDisabled(undo, false); undo.textContent = gen!==RESET_GEN? 'Undo cancelled by Reset. Try again' : 'Undo failed. Try again'; } };
     row.append(undo);
   } else note.textContent = (gen!==RESET_GEN? `Reset cancelled the check whether ${right.name} still answers on your Wi-Fi.` : `${right.name} left your Wi-Fi but does not answer through ${left.name} yet.`) + ' Wait a minute, then open Pair speakers… again: it shows whether the pair works and offers to unpair if not.';
   const close = document.createElement('button'); close.className = 'ghost'; close.textContent = 'Close'; close.onclick = wizClose; row.append(close);

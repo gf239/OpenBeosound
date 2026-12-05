@@ -184,7 +184,7 @@ class Speaker {
     $$('[data-fade]', el).forEach(b => b.onclick = () => this.set('fadein', b.dataset.fade==='true', true));
     $$('[data-cmd]', el).forEach(b => b.onclick = () => { const c = b.dataset.cmd; const exp = { play:'started', pause:'paused' }[c];
       this.apply({ key:'play', label: ({ prev:'previous track', skip:'next track' })[c] || c, method:'POST', path:`playback/command/${c}`, expected:exp, verifyMs:[800,2000,4000], read: exp? () => this.readState(st => st.playback?.state?.value) : undefined }); });
-    const A = (name, fn) => { const b = $(`[data-a="${name}"]`, el); if(b) b.onclick = fn; };
+    const A = (name, fn) => { const b = $(`[data-a="${name}"]`, el); if(b) b.onclick = () => { if(!markedOff(b)) fn(); }; };   // as on a disabled button, a press on one setDisabled() marked does nothing
     A('mute', () => { const m = !(this.state?.volume?.muted?.muted); this.apply({ key:'volume', label:'mute', method:'PUT', path:'sound/volume/mute', body:{muted:m}, expected:m, read: () => this.readState(st => !!st.volume?.muted?.muted) }); });
     A('standby', () => this.apply({ key:'standby', label:'standby', method:'PUT', path:'state/standby', expected:true, read: () => this.readState(st => /standby/i.test(st.powerState?.value||'')) }));
     A('reload', () => { this.clean('[data-dirty]'); this.load(); });
@@ -229,7 +229,7 @@ class Speaker {
     A('uri', () => { const u = $('[data-uri]', el).value.trim(); if(!u) return; const file = ourClip(u), t0 = Date.now() - 1000;
       this.apply({ key:'uri', label:'play URI', method:'POST', path:'playback/uri', body:{location:u}, expected: file? 'started' : undefined, verifyMs:[1500,4000,8000],
         read: file? async () => { const v = await this.readState(st => st.playback?.state?.value); return v==='started' && !(await mediaDownloads(t0, file))? `started, but the speaker has not fetched ${file}` : v; } : undefined }); });
-    $$('[data-rcm]', el).forEach(b => b.onclick = () => this.setRcMode(b.dataset.rcm==='on'));
+    $$('[data-rcm]', el).forEach(b => b.onclick = () => { if(!markedOff(b)) this.setRcMode(b.dataset.rcm==='on'); });
     A('tts', async () => { const t = $('[data-tts="text"]', el).value.trim(); if(!t) return; const v = $('[data-tts="vol"]', el).value, voice = $('[data-tts="voice"]', el).value;
       const gen = RESET_GEN; this.st('tts', 'pending', 'rendering speech on this Mac…');
       let r; try { r = await sayRender(t, voice); } catch(e){ if(gen!==RESET_GEN || !isCurrent(this)) return; this.st('tts', 'fail', 'failed', e.message); this.lastChange(`speak: FAILED — ${e.message}`, true); log(`${this.name}: speak — ${e.message}`, 'e'); return; }
@@ -579,11 +579,11 @@ class Speaker {
     { const m = this.modes.find(x => x.id===this.active), feat = d['sound/features'], grp = feat? (feat[m?.role] || Object.values(feat)[0]) : null, eff = grp?.roomCompensation?.value;
       const explicit = m?.features?.roomCompensation?.value, on = Array.isArray(explicit)? explicit.length > 0 : (Array.isArray(eff)? eff.length > 0 : null);   // no explicit choice in the mode: the product default (the data set sound/features lists) applies
       $('[data-v="rcmode"]', el).textContent = m? `${on===null? '?' : on? 'correction on' : 'bypassed'} in “${m.name}”${Array.isArray(explicit)? ' (stored in the mode)' : ' (not set in the mode — speaker default)'}` : '–';
-      $$('[data-rcm]', el).forEach(b => { setPressed(b, on!==null && (b.dataset.rcm==='on')===on); b.disabled = !m; }); }
+      $$('[data-rcm]', el).forEach(b => { setPressed(b, on!==null && (b.dataset.rcm==='on')===on); setDisabled(b, !m); }); }
     { const nowEl = $('[data-v="nowplay"]', el); if(nowEl) nowEl.textContent = 'now: ' + nowText(st); const cur = Object.entries(d['setup/presets']||{}).find(([k,p]) => presetPlaying(st, p))?.[0] ?? null;
       $$('[data-pn]', el).forEach(b => { const on = cur!==null && b.dataset.pn===cur; b.classList.toggle('on', on); b.setAttribute('aria-current', String(on)); }); }   // lit while its content plays: current, not pressed (a press starts it again)
     { const micD = d['state/microphones'] || st.microphones; const swOff = micD?.microphoneSwitchState?.value==='off', muted = micD?.microphoneState?.value==='off';   // a speaker that does not report its microphones is not 'muted'
-      const rb = $('[data-a="rc-run"]', el); if(rb){ rb.disabled = !!(swOff || muted); rb.dataset.tip = swOff? 'Cannot run: the microphone slide switch on the speaker’s connection panel is OFF. Flip it on, wait a few seconds, then run.' : muted? 'Cannot run: the microphone is muted from the touch panel. Unmute it, then run.' : TIP.rc + ' The microphone must be on. Takes about a minute.'; }
+      const rb = $('[data-a="rc-run"]', el); if(rb){ setDisabled(rb, !!(swOff || muted)); rb.dataset.tip = swOff? 'Cannot run: the microphone slide switch on the speaker’s connection panel is OFF. Flip it on, wait a few seconds, then run.' : muted? 'Cannot run: the microphone is muted from the touch panel. Unmute it, then run.' : TIP.rc + ' The microphone must be on. Takes about a minute.'; }
       const note = $('[data-v="rcnote"]', el); if(note){ note.textContent = swOff? '⚠ microphone switch OFF on the speaker — calibration is blocked until you flip it' : muted? '⚠ microphone muted on the touch panel' : ''; note.style.display = (swOff||muted)? '' : 'none'; } }
     $('[data-v="power"]', el).textContent = `${pw} · ${st.systemState || '?'}`;
     const md = st.playback?.metadata, title = told(md?.title), artist = told(md?.artistName); $('[data-v="track"]', el).textContent = title? `${artist} — ${title}`.replace(/^ — /,'') : '–';
@@ -611,7 +611,7 @@ class Speaker {
     const sl = d['speakerlink/status']; if(sl){ const count = sl.speakers?.length || 0; $('[data-v="sl"]', el).textContent = this.isSecondary()? `led by ${speakers.get(this.via)?.name || 'its primary'}` : `${sl.type} · ${count} ${count===1? 'secondary' : 'secondaries'}`; const r = sl.roleInfo||{}; $('[data-v="slrole"]', el).textContent = `${r.role ?? '?'}${r.desired && r.desired!==r.role? ' (desired '+r.desired+')':''} · channel ${r.channel ?? '?'}${r.primary?' · primary '+r.primary:''}${r.clockSync?' · clock '+r.clockSync:''}`; }
     $('[data-v="assoc"]', el).textContent = a? (a.type==='standalone' || !(a.primary || a.secondary)? a.type || '–' : `${a.type} “${a.name||''}” · primary ${a.primary?.channel||'?'} (${a.primary?.name||''}) · secondary ${a.secondary?.channel||'?'} serial ${a.secondary?.serialNumber||'?'}`) : '–';
     $('[data-v="slsec"]', el).textContent = (d['speakerlink/secondaries']||[]).map(x => `${x.serialNumber ?? '?'} @ ${x.ipAddress ?? '?'}`).join(', ') || 'none';
-    { const ub = $('[data-a="unpair"]', el), sec = this.isSecondary(); ub.disabled = sec || !(a && a.type!=='standalone'); ub.removeAttribute('title');
+    { const ub = $('[data-a="unpair"]', el), sec = this.isSecondary(); setDisabled(ub, sec || !(a && a.type!=='standalone')); ub.removeAttribute('title');
       ub.dataset.tip = sec? 'A secondary is unpaired from its primary: use Unpair on the primary’s card or in the Stereo pair window. The primary releases this speaker first.' : 'Releases the secondary, then ends the stereo pair on this speaker. The secondary returns to your Wi-Fi.'; }
     const pBox = $('.peers', el), lset = new Set((d['beolink/listeners']||[]).map(l => l.jid)), peers = d['beolink/peers']||[], pck = peers.map(pr => `${pr.jid}|${pr.friendlyName}|${pr.ipAddress}`).join(';');
     if(pck!==this.peersKey){ this.peersKey = pck; pBox.innerHTML = '';

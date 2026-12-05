@@ -44,7 +44,7 @@ button.sm{padding:4px 9px;font-size:12.5px}
 button.xs{padding:1px 7px;font-size:11.5px;line-height:16px}
 button.on{background:var(--olive);color:var(--on-accent);border-color:var(--olive)}
 button.danger{background:var(--k-fff);color:var(--err-t);border:1.5px solid var(--err)} button.danger:hover{background:var(--k-f9e3df)}
-button:disabled{opacity:.45;cursor:default}
+button:disabled,button[aria-disabled="true"]:not(.btlist button){opacity:.45;cursor:default}   /* aria-disabled: setDisabled() in core.js; the Bluetooth list's device names carry it too and stay as they are */
 button.on:hover{background:var(--k-56652e)}   /* an active chip stays olive under the pointer (the ghost hover would paint it pink with white text) */
 /* one focus ring everywhere: 2 px olive. Inside clipped containers (segments, tab strip, the pair events at the edges of the Details fold) the ring is drawn inset so it stays visible. */
 :focus-visible{outline:2px solid var(--olive);outline-offset:2px} input[type=range]:focus-visible{outline-offset:4px}
