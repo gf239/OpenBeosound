@@ -35,9 +35,11 @@ scripts/test.sh
   functions compute and that the markup holds no inline script.
 - With speakers on the network, `scripts/ui-check.sh` also checks the UI. See [The UI check](#the-ui-check).
 
-Use these scripts, not plain `swift build` or `swift test`. With the Command Line Tools alone, SwiftUI's
-`@State` does not compile against the macOS 27 SDK. With them alone, `swift test` also does not find Swift
-Testing's macros. `scripts/sdk.sh` works around both.
+Use these scripts, not plain `swift build` or `swift test`. With the Command Line Tools alone, `swift test` does
+not find Swift Testing's macros. `scripts/test.sh` tells it where they are.
+
+In SwiftUI views, write `@ViewState` instead of `@State`. With the Command Line Tools alone, `@State` does not
+compile against the macOS 27 SDK. `Sources/OpenBeosound/UI/ViewState.swift` says why.
 
 ### The UI check
 

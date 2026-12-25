@@ -9,8 +9,14 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 case "${1:-}" in -h|--help) sed -n '2,/^[^#]/s/^# \{0,1\}//p' "$ROOT/scripts/test.sh"; exit 0 ;; esac
-# shellcheck source=scripts/sdk.sh
-source "$ROOT/scripts/sdk.sh"
+
+# Swift Testing's macros live in a subfolder the package manager does not search on its own when the
+# Command Line Tools are the only toolchain.
+SWIFT_TEST_FLAGS=()
+plugins="$(dirname "$(xcrun --find swiftc)")/../lib/swift/host/plugins/testing"
+if [[ "$(xcode-select -p)" == *CommandLineTools* ]] && [ -d "$plugins" ]; then
+  SWIFT_TEST_FLAGS=(-Xswiftc -plugin-path -Xswiftc "$(cd "$plugins" && pwd)")
+fi
 
 swift test ${SWIFT_TEST_FLAGS[@]+"${SWIFT_TEST_FLAGS[@]}"} "$@"
 

@@ -15,9 +15,9 @@ struct DraftSliderRow<Trailing: View>: View {
     let onCommit: (Double) -> Void
     let trailing: () -> Trailing
 
-    @State private var draft: Double?
-    @State private var dragging = false
-    @State private var pendingCommit: Task<Void, Never>?
+    @ViewState private var draft: Double?
+    @ViewState private var dragging = false
+    @ViewState private var pendingCommit: Task<Void, Never>?
 
     init(title: String, value: Double, range: ClosedRange<Double>, step: Double, prominent: Bool,
          format: @escaping (Double) -> String, badge: ApplyState,

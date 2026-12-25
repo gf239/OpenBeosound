@@ -38,9 +38,6 @@ COMMIT="$(git rev-parse --short HEAD 2>/dev/null || echo local)"
 BUILT_AT="$(date -u '+%Y-%m-%d %H:%M UTC')"
 echo "$NAME v$VERSION · build $BUILD_NUM ($COMMIT) · $BUILT_AT"
 
-# shellcheck source=scripts/sdk.sh
-source "$ROOT/scripts/sdk.sh"
-
 # — compile ————————————————————————————————————————————————————————————
 swift build -c "$CONFIG" --product "$NAME"
 BIN="$(swift build -c "$CONFIG" --show-bin-path)/$NAME"

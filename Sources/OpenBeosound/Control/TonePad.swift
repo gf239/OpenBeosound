@@ -11,10 +11,10 @@ struct TonePad: View {
     let size: CGFloat
     let onCommit: (Double, Double) -> Void
 
-    @State private var drag: CGPoint?
+    @ViewState private var drag: CGPoint?
     /// Where the arrow keys or the VoiceOver actions have moved the dot, until its write starts.
-    @State private var nudged: (x: Double, y: Double)?
-    @State private var pendingCommit: Task<Void, Never>?
+    @ViewState private var nudged: (x: Double, y: Double)?
+    @ViewState private var pendingCommit: Task<Void, Never>?
 
     /// One arrow press or one VoiceOver action.
     private static let step = 0.05

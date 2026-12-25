@@ -51,15 +51,15 @@ struct SettingsView: View {
         _scan = ObservedObject(wrappedValue: scan)
         _router = ObservedObject(wrappedValue: router)
     }
-    @State private var newSpeaker = ""
-    @State private var speakerError: String?
-    @State private var voices: [String] = []
-    @State private var voicesRequested = false
-    @State private var loginError: String?
-    @State private var loginStatus = SMAppService.Status.notRegistered   // cached: reading it is a synchronous XPC call
-    @State private var regenerating = false
-    @State private var voicesLoaded = false
-    @State private var showUninstall = false
+    @ViewState private var newSpeaker = ""
+    @ViewState private var speakerError: String?
+    @ViewState private var voices: [String] = []
+    @ViewState private var voicesRequested = false
+    @ViewState private var loginError: String?
+    @ViewState private var loginStatus = SMAppService.Status.notRegistered   // cached: reading it is a synchronous XPC call
+    @ViewState private var regenerating = false
+    @ViewState private var voicesLoaded = false
+    @ViewState private var showUninstall = false
 
     var body: some View {
         VStack(spacing: 0) {
