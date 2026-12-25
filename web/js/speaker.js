@@ -189,7 +189,7 @@ class Speaker {
     A('standby', () => this.apply({ key:'standby', label:'standby', method:'PUT', path:'state/standby', expected:true, read: () => this.readState(st => /standby/i.test(st.powerState?.value||'')) }));
     A('reload', () => { this.clean('[data-dirty]'); this.load(); });
     $$('[data-a="remove"]', el).forEach(b => b.onclick = () => { if(confirm(`${this.name}: forget this speaker? The card is removed and the address leaves the saved list.`)) removeSpeaker(this.base); });
-    A('tt-apply', () => this.setTone(+$('[data-tt="x"]', el).value || 0, +$('[data-tt="y"]', el).value || 0, true));
+    A('tt-apply', () => { const x = numIn($('[data-tt="x"]', el)), y = numIn($('[data-tt="y"]', el)); if(x===null || y===null){ this.st('toneTouch', 'fail', 'enter both x and y'); return; } this.setTone(x, y, true); });
     A('tt-reset', () => this.setTone(0, 0, true));
     A('adj-apply', async () => { const want = {}; for(const k of ['ambience','balance','fader','advancedBeamforming']){ const v = $(`[data-adj="${k}"]`, el).value; if(v!=='') want[k] = +v; }
       const c = $('[data-adj="compression"]', el).value; want.compression = c==='false'? false: c;
@@ -276,9 +276,16 @@ class Speaker {
     // window auto-state: a card that is offline on its very first check (and has no stored state) minimises itself; it opens again the first time it is online while still marked auto
     const key = 'spk:'+this.base; if(this.firstCheck===undefined){ this.firstCheck = false; const cur = UI.get(key); if(!ok && (!cur.s || cur.auto)) setWin(key, 'min', { user:false }); }
     if(ok && this.el.dataset.state==='min' && UI.get(key).auto) setWin(key, 'open', { user:false });
-    if(ok && (was===false || !this.loaded) && !this.loading) { log(`${this.name} [${this.base}]: online — loading`, 'g'); this.load(); }
-    else if(ok) this.paint();
-    else if(!ok && was!==false) { log(`${this.name} [${this.base}]: OFFLINE (no answer within 3 s)`, 'e'); this.dropWs(); this.assoc = null; suggestPairing(); }
+    if(ok && (was===false || !this.loaded || this.needsLoad) && !this.loading) { log(`${this.name} [${this.base}]: online — loading`, 'g'); this.load(); }
+    else if(ok){ this.paint(); this.retryAssoc(); }
+    else if(!ok && was!==false) { log(`${this.name} [${this.base}]: OFFLINE (no answer within 3 s)`, 'e'); this.dropWs(); this.assoc = null; this.needsLoad = true; suggestPairing(); }
+  }
+  // A card whose association could not be read asks for it again on its next checks, a few times only: another product may have no such route.
+  async retryAssoc(){
+    if(this.via || this.assoc || !this.loaded || this.loading || (this.assocTries||0) >= 5) return;
+    this.assocTries = (this.assocTries||0) + 1; const gen = RESET_GEN; let x; try { x = await this.readAssoc(); } catch { return; }
+    if(!x?.type || gen!==RESET_GEN || !isCurrent(this) || !this.online || this.assoc) return;
+    this.assoc = x; this.paint(); this.discoverSecondaries(); suggestPairing();
   }
   // The card's dot from the power state the card holds, for a speaker that answers.
   paintDot(){ const pw = this.state?.powerState?.value || '?'; $('.dot', this.el).className = 'dot ' + (pw==='on'?'on': pw.includes('tandby')?'standby':''); }
@@ -300,26 +307,28 @@ class Speaker {
   st(key, cls, text, title=''){ const b = $(`[data-st="${key}"]`, this.el); if(!b) return; b.className = 'st ' + cls; stText(b, text); if(title) b.dataset.tip = title; else delete b.dataset.tip; b.removeAttribute('title'); if(cls==='pending'){ b.dataset.since = Date.now(); b.dataset.base = text; } else delete b.dataset.since;
     if(['ok','fail','sent'].includes(cls)){ this.stSay = `${this.name}: ${text}${title? ' — '+title : ''}`; queueMicrotask(() => { if(this.stSay) announce(this.stSay); this.stSay = null; }); } scheduleAlign(); }
   lastChange(text, bad=false){ $('[data-v="lastchg"]', this.el).innerHTML = `last change: <b class="${bad?'bad':''}">${esc(text)}</b>`; this.stSay = null; announce(`${this.name}: ${text}`); }
+  // Resolves true once the speaker reported the value (or accepted a request with nothing to read back), false when the write failed or
+  // Reset cancelled it, and undefined when a newer write to the same control superseded it: that one has the outcome.
   async apply({ key, label, method, path, body, expected, read, tolerance=0, verifyMs=[500, 1200, 2500, 4000], timeoutMs, okText }){
     const gen = RESET_GEN;   // Reset in the middle: no further reads, no repaint of the badge Reset just cleared
     // A newer write to the same control supersedes this one: its result is the one the badge shows.
     this.applySeq = this.applySeq || {}; const seq = this.applySeq[key] = (this.applySeq[key] || 0) + 1;
-    const stale = () => gen!==RESET_GEN || this.applySeq[key]!==seq || !isCurrent(this);
+    const stale = () => gen!==RESET_GEN || this.applySeq[key]!==seq || !isCurrent(this), lost = () => this.applySeq[key]!==seq? undefined : false;
     this.st(key, 'pending', 'sending…'); const t0 = Date.now();
     try { await this.call(method, path, body, timeoutMs); }
-    catch(e){ if(this.applySeq[key]!==seq || !isCurrent(this)) return false; const rst = gen!==RESET_GEN; this.st(key, 'fail', rst? 'cancelled by Reset' : 'failed', e.message); this.lastChange(rst? `${label}: cancelled by Reset` : `${label}: FAILED — ${e.message}`, true); return false; }
+    catch(e){ if(this.applySeq[key]!==seq || !isCurrent(this)) return lost(); const rst = gen!==RESET_GEN; this.st(key, 'fail', rst? 'cancelled by Reset' : 'failed', e.message); this.lastChange(rst? `${label}: cancelled by Reset` : `${label}: FAILED — ${e.message}`, true); return false; }
     if(!read){ this.st(key, 'sent', `sent ${hms()}`, `The speaker accepted ${method} ${path}. There is no value to read back.`); this.lastChange(`${label}: sent ${hms()}`); return true; }
     let actual; this.st(key, 'pending', 'verifying…');
     for(const ms of verifyMs){
       const wait = ms - (Date.now()-t0); if(wait > 0) await sleep(wait);
-      if(stale()) return false;
-      try { actual = await read(); } catch(e){ if(stale()) return false; actual = `read error: ${e.message}`; continue; }
-      if(stale()) return false;
+      if(stale()) return lost();
+      try { actual = await read(); } catch(e){ if(stale()) return lost(); actual = `read error: ${e.message}`; continue; }
+      if(stale()) return lost();
       if(same(actual, expected, tolerance)){ const took = ((Date.now()-t0)/1000).toFixed(1);
         this.st(key, 'ok', `${okText || 'applied'} ${hms()}`, `The speaker reported ${j(actual)} back after ${took} s.`); this.lastChange(`${label}${okText? '' : ' = '+fmtv(expected)} · ${okText || 'applied'} ${hms()} (read back in ${took} s)`);
         log(`${this.name}: ${label} verified = ${j(actual)} (${took} s)`, 'g'); this.paint(); return true; }
     }
-    if(stale()) return false;
+    if(stale()) return lost();
     this.st(key, 'fail', `mismatch: ${fmtv(actual)}`, `Expected ${j(expected)}; the speaker reports ${j(actual)} after ${verifyMs.at(-1)/1000} s.`);
     this.lastChange(`${label}: MISMATCH — expected ${fmtv(expected)}, speaker reports ${fmtv(actual)}`, true);
     log(`${this.name}: ${label} MISMATCH — expected ${j(expected)}, speaker reports ${j(actual)}`, 'e'); this.paint(); return false;
@@ -426,10 +435,10 @@ class Speaker {
   initPad(pad){
     const cv = $('canvas', pad); this.padCv = cv;
     const pos = e => { const r = cv.getBoundingClientRect(); const x = ((e.clientX - r.left)/r.width)*2-1, y = -(((e.clientY - r.top)/r.height)*2-1); return [x, y]; };
-    let drag = false;
-    pad.onpointerdown = e => { drag = true; pad.setPointerCapture(e.pointerId); const [x,y] = pos(e); this.drawPad(x,y); };
-    pad.onpointermove = e => { if(!drag) return; const [x,y] = pos(e); this.drawPad(x,y); };
-    pad.onpointerup = e => { drag = false; const [x,y] = pos(e); this.setTone(x, y, true); };
+    pad.onpointerdown = e => { if(e.button!==0 || e.ctrlKey) return; this.padDrag = true; pad.setPointerCapture(e.pointerId); const [x,y] = pos(e); this.drawPad(x,y); };
+    pad.onpointermove = e => { if(!this.padDrag) return; const [x,y] = pos(e); this.drawPad(x,y); };
+    pad.onpointerup = e => { if(!this.padDrag) return; this.padDrag = false; const [x,y] = pos(e); this.setTone(x, y, true); };
+    pad.onpointercancel = () => { this.padDrag = false; this.paint(); };
     this.drawPad(0,0);
   }
   drawPad(x, y){ drawPadOn(this.padCv, x, y); $('[data-v="ttx"]', this.el).textContent = x.toFixed(2); $('[data-v="tty"]', this.el).textContent = y.toFixed(2); }
@@ -443,7 +452,8 @@ class Speaker {
   }
   async saveMode(){
     const el = this.el, id = $('[data-m="id"]', el).value, name = $('[data-m="name"]', el).value.trim(); if(!name) return alert('Enter a name for the mode.');
-    const body = { name, role: $('[data-m="role"]', el).value, features: { directivity:{value:$('[data-m="dir"]', el).value}, toneTouch:{ x:{value:+$('[data-m="x"]', el).value||0}, y:{value:+$('[data-m="y"]', el).value||0} } }, triggers: [] };
+    const x = numIn($('[data-m="x"]', el)), y = numIn($('[data-m="y"]', el)); if(x===null || y===null) return alert('Enter both Beosonic values, x and y.');
+    const body = { name, role: $('[data-m="role"]', el).value, features: { directivity:{value:$('[data-m="dir"]', el).value}, toneTouch:{ x:{value:x}, y:{value:y} } }, triggers: [] };
     const p = $('[data-m="preset"]', el).value; if(p!=='') body.triggers.push({ powerLinkPreset:+p });
     const m0 = this.modes.find(x => String(x.id)===id), rcv = $('[data-m="rc"]', el).value; if(rcv) body.features.roomCompensation = { value: rcv==='on'? ['@internal'] : [] }; else if(m0?.features?.roomCompensation) body.features.roomCompensation = m0.features.roomCompensation;
     if(!confirm(`${this.name}: ${id? `update mode ${id}` : 'create a mode'} “${name}”?\n\nRole ${body.role} · directivity ${body.features.directivity.value} · Beosonic ${body.features.toneTouch.x.value}, ${body.features.toneTouch.y.value} · Powerlink preset ${p!==''? p : 'none'}${rcv? ` · room compensation ${rcv==='on'? 'on' : 'bypassed'}` : ''}`)) return;
@@ -457,17 +467,17 @@ class Speaker {
 
   async load(){
     if(this.loading) return;   // one full load at a time: check() every 5 s and Reset must not stack 30-request loads
-    this.loading = true; const gen = RESET_GEN;
+    this.loading = true; this.needsLoad = false; this.assocTries = 0; const gen = RESET_GEN;   // needsLoad: the speaker went away, or a load ended early, since the last full one
     try {
     // The secondary of the pair tested answers setup/presets with an error from its net radio service every time: a line in the log, not a warning.
     const G = p => api(this.base,'GET',p, undefined, 10000).catch(e => { log(`${this.base}: ${e.message}`, this.via && p==='setup/presets'? '' : 'w'); return undefined; });
     try { const me = await api(this.base,'GET','beolink/self', undefined, 6000); this.name = me.friendlyName || this.name; this.jid = me.jid; this.serial = me.jid?.split('@')[0].split('.')[2] || this.serial; if(!this.via && this.serial) serials.set(this.base, this.serial); }
-    catch(e){ if(gen!==RESET_GEN || !isCurrent(this)) return; $('.dot', this.el).className = 'dot err'; log(`${this.base}: ${e.message}`, 'e'); return; }
+    catch(e){ if(gen!==RESET_GEN || !isCurrent(this)) return; this.needsLoad = true; $('.dot', this.el).className = 'dot err'; log(`${this.base}: ${e.message}`, 'e'); return; }
     const keys = ['state','sound/features','sound/listening-modes','sound/listening-modes/active','beolink/peers','beolink/listeners','speakerlink/status','speakerlink/secondaries','speakerlink/association','beolink/settings','beolink/latency',
       'playback/sources','setup/presets','scenes','remote/keys','remote','product/info','network','softwareupdate','softwareupdate/settings','proximity/settings','powerlink/settings','powerlink/status','sound/volume/settings','playback/queue/settings','setup/bluetooth/devices','setup/remotes','alarms','timers','state/microphones','setup/mode'];
     const n = this.askState(), vals = await Promise.all(keys.map(G)); if(gen!==RESET_GEN || !isCurrent(this)) return;   // aborted by Reset: keep the old data, the next check() reloads. Forgotten meanwhile: write nothing back
     keys.forEach((k,i) => this.takeD(k, vals[i], n));
-    this.takeState(this.d['state'], n); this.takeModes(this.d['sound/listening-modes'] || [], n); this.takeActive(this.d['sound/listening-modes/active'], n); this.assoc = this.d['speakerlink/association'] || null; this.loaded = true;
+    this.takeState(this.d['state'], n); this.takeModes(this.d['sound/listening-modes'], n); this.takeActive(this.d['sound/listening-modes/active'], n); this.assoc = this.d['speakerlink/association'] || null; this.loaded = true;
     this.paint(); this.paintStatic(); if(!this.via) this.connectWs(); log(`${this.name} [${this.base}]: loaded`); this.discoverSecondaries(); suggestPairing();
     } finally { this.loading = false; }
   }
@@ -543,8 +553,9 @@ class Speaker {
     const subHtml = subParts.map(p => `<span class="si">${esc(p)}</span>`).join(''); const srcEl = $('.src', el); if(srcEl.innerHTML!==subHtml) srcEl.innerHTML = subHtml;
     // put(): write a value into a field unless the user is in it or has edited it and not applied it yet
     const put = (sel, v, prop='value') => { const i = $(sel, el); if(i && document.activeElement!==i && !i.dataset.dirty) i[prop] = v; };
-    // a slider is left alone while it is held, and while its own write is still on its way (the old value would pull the knob back)
-    const setR = (k, v) => { const r = $(`[data-k="${k}"]`, el); if(document.activeElement===r || r.dataset.drag || $(`[data-st="${k}"]`, el)?.classList.contains('pending')) return; if(v!==undefined) r.value = v; $(`[data-v="${k}"]`, el).textContent = fmt(k, v); };
+    // a slider is left alone while it is held, and while its own write is still on its way (the old value would pull the knob back).
+    // The focus does not count: an arrow key starts from the value the slider shows, so it must be the speaker's
+    const setR = (k, v) => { const r = $(`[data-k="${k}"]`, el); if(r.dataset.drag || $(`[data-st="${k}"]`, el)?.classList.contains('pending')) return; if(v!==undefined) r.value = v; $(`[data-v="${k}"]`, el).textContent = fmt(k, v); };
     setR('volume', st.volume?.level?.level); setR('bass', adj.bass); setR('treble', adj.treble);
     $('[data-v="wsum"]', el).textContent = `vol ${st.volume?.level?.level ?? '–'}${st.volume?.muted?.muted? ' MUTED':''} · ${this.modes.find(m => m.id===this.active)?.name || '–'}`;
     setPressed($('[data-a="mute"]', el), !!st.volume?.muted?.muted);
@@ -554,7 +565,7 @@ class Speaker {
     for(const k of ['ambience','balance','fader','advancedBeamforming']) if(adj[k]!==undefined) put(`[data-adj="${k}"]`, adj[k]);
     for(const k of ['balance','fader']){ const i = $(`[data-adj="${k}"]`, el); if(!i) continue; if(adj[k]===undefined) i.dataset.tip = 'Not reported by this speaker.'; else delete i.dataset.tip; }   // the tip only while the speaker does not report the value
     if(adj.compression!==undefined) put('[data-adj="compression"]', String(adj.compression));
-    if(tt){ this.drawPad(+tt.x||0, +tt.y||0); if(document.activeElement!==$('[data-tt="x"]', el) && document.activeElement!==$('[data-tt="y"]', el)) { put('[data-tt="x"]', (+tt.x||0).toFixed(2)); put('[data-tt="y"]', (+tt.y||0).toFixed(2)); } }   // the speaker reports floats like 0.4000000059604645
+    if(tt){ if(!this.padDrag) this.drawPad(+tt.x||0, +tt.y||0); if(document.activeElement!==$('[data-tt="x"]', el) && document.activeElement!==$('[data-tt="y"]', el)) { put('[data-tt="x"]', (+tt.x||0).toFixed(2)); put('[data-tt="y"]', (+tt.y||0).toFixed(2)); } }   // the speaker reports floats like 0.4000000059604645
     // chips (.modes, .peers, .sources) are rebuilt only when their content key changes: a hovered chip (tooltip, half-click) survives the 5 s paint and WebSocket events; the active mark is toggled in place
     { const note = $('[data-v="modenote"]', el), r = roleOf(this); if(note){
       if(r==='secondary'){ note.hidden = false; note.innerHTML = 'Secondary of the stereo pair: it follows the primary’s mode through Powerlink presets — the primary’s mode with preset <i>n</i> activates the mode here whose trigger is PL <i>n</i>. Keep this list identical to the primary’s with <b>Sync to secondary</b> in the Stereo pair window; a mode that exists only on the primary leaves this speaker on its previous mode.'; }

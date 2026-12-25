@@ -54,7 +54,7 @@ button.on:hover{background:var(--k-56652e)}   /* an active chip stays olive unde
 .win{background:var(--card);border:1px solid var(--line);border-radius:var(--r-win);box-shadow:0 2px 0 var(--k-e9dcc6);margin:0 24px 16px;min-width:0;scroll-margin-top:calc(var(--hdr-h) + 10px)}
 .win.pair{border:1.5px solid var(--terra)} .grid .win{margin:0} .win[data-state=closed],.win.twin,.win[data-present="0"]{display:none}
 .win-bar{display:flex;align-items:center;gap:10px;min-height:42px;padding:5px 8px 5px 16px;border-bottom:1px solid var(--line);user-select:none;flex-wrap:nowrap;cursor:pointer}
-.win.card .win-bar{flex-wrap:wrap}   /* cards carry user-chosen names: for an absurdly long one the tools wrap under the title instead of being pushed out of the card */
+.win.card .win-bar,.win.pair .win-bar{flex-wrap:wrap}   /* cards and the pair window carry user-chosen names: for an absurdly long one the tools wrap under the title instead of being pushed out */
 .win[data-state=min] .win-bar{border-bottom-color:transparent}
 /* the title never truncates: it keeps its full width and the meta / summary next to it shrink with an ellipsis instead */
 .win-title{font:400 20px/1.2 Caprasimo,Georgia,serif;color:var(--ink);background:none;border:0;padding:0;cursor:pointer;text-align:left;display:inline-block;flex:none;min-width:max-content;white-space:nowrap} .win-title:hover{background:none;color:var(--terra-t)}

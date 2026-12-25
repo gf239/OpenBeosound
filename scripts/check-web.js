@@ -318,7 +318,7 @@ var __checkWebFiles = typeof scriptArgs !== 'undefined' ? scriptArgs : arguments
   // pair.js and speaker.js: a write that Reset cancelled says so, and an unpair says what the secondary may have done meanwhile.
   const badges = [];
   hold = () => true; syncModes(prim, sec, (k, cls, text) => badges.push(`${k} ${cls}: ${text}`)); resetAll(); hold = () => false; drainMicrotasks();
-  expect('a Sync to secondary that Reset cancelled says so', badges.join(' | '), 'msync pending: reading the secondary’s modes… | msync fail: cancelled by Reset');
+  expect('a Sync to secondary that Reset cancelled says so', badges.join(' | '), 'msync pending: reading both mode lists… | msync fail: cancelled by Reset');
   let unpaired = '';
   prim.assoc = assoc; prim.lastChange = text => { unpaired = text; };
   hold = () => true; prim.unpair(); resetAll(); hold = () => false; drainMicrotasks();
@@ -687,7 +687,8 @@ var __checkWebFiles = typeof scriptArgs !== 'undefined' ? scriptArgs : arguments
   // pair.js: nor does a load of the secondary's card replace the list that Sync to secondary reads while the load waits. The card above
   // stands in for the secondary, and the primary holds the same list, so the sync ends after that read.
   hold = (b, p) => b === switcher.base && p !== 'beolink/self'; Speaker.prototype.load.call(switcher); drainMicrotasks();
-  syncModes({ modes: [{ id: 3, name: 'synced' }] }, switcher, () => {}); replies['sound/listening-modes'] = [{ id: 3, name: 'synced' }]; held.at(-1).reply(); drainMicrotasks();   // the sync's read
+  const reference = solo('192.168.1.94'); replies['sound/listening-modes'] = [{ id: 3, name: 'synced' }];
+  syncModes(reference, switcher, () => {}); drainMicrotasks(); held.at(-1).reply(); drainMicrotasks();   // the sync's read of the secondary; the primary's is answered at once
   answerOld();
   expect('nor does a load of the secondary replace the list that Sync to secondary reads while the load waits', switcher.modes[0]?.name, 'synced');
   speakers.delete(switcher.base); delete replies['sound/listening-modes/active']; delete replies['sound/listening-modes'];
@@ -930,7 +931,40 @@ var __checkWebFiles = typeof scriptArgs !== 'undefined' ? scriptArgs : arguments
   const twinned = from => { lanCard.el.classList.toggle('twin', false); gridDoc.activeElement = from; orderCards(); return `${gridDoc.activeElement.name}|${lanCard.el.classList.contains('twin')}`; };
   expect('a LAN card hidden as a twin with the focus in it or on its chip gives the focus to the title of its speaker\'s card through the primary',
     [twinned(lanCard.el.button), twinned({ name: 'chip', dataset: { dock: 'spk:192.168.1.106' } }), twinned(setupHead)].join(' / '), 'Bedroom via title|true / Bedroom via title|true / Setup title|true');
-  g.CSS = realCSS; g.document = realDoc; for (const sp of [kitchenCard, hallCard, lanCard, viaCard]) speakers.delete(sp.base);
+  // Forgetting the card through the primary shows the direct card again: nothing else would, as an offline card is never painted.
+  removeSpeaker(viaCard.base);
+  expect('a LAN card hidden as a twin shows again once the card through the primary is forgotten', lanCard.el.classList.contains('twin'), false);
+  g.CSS = realCSS; g.document = realDoc; for (const sp of [kitchenCard, hallCard, lanCard]) speakers.delete(sp.base);
+
+  // pair.js: Sync to secondary deletes what the primary's list does not hold, so without that list it plans nothing and asks nothing.
+  const refSp = solo('192.168.1.110'), copySp = card('192.168.1.110/proxy/777', { modes: [{ id: 1, name: 'Optimal' }] }), confirmWas = g.confirm, fetchWas = g.fetch;
+  let questions = 0; const requests = []; g.confirm = () => { questions++; return true; };
+  g.fetch = (url, o) => { requests.push(`${o.method} ${url}`); return fetchWas(url, o); };
+  const syncSays = list => { let last = ''; replies['sound/listening-modes'] = list; syncModes(refSp, copySp, (k, cls, text) => { last = `${cls}: ${text}`; }); drainMicrotasks(); return last; };
+  expect('a sync without the primary\'s modes changes nothing', [syncSays([]), syncSays({}), questions, requests.filter(r => !r.startsWith('GET')).length].join(' | '),
+    'fail: the primary reports no listening modes | fail: the primary returned no mode list | 0 | 0');
+  g.confirm = confirmWas; g.fetch = fetchWas; delete replies['sound/listening-modes'];
+  expect('nor are the two lists compared then', [modesDiff({ modes: [] }, copySp), modesDiff(copySp, copySp)?.same].join('|'), '|true');
+  // speaker.js: a load whose read of the modes fails keeps the list the card holds.
+  const keeper = Object.assign(solo('192.168.1.111'), { modes: [{ id: 1, name: 'Optimal' }], discoverSecondaries() {} }); speakers.set(keeper.base, keeper);
+  const atKeep = held.length; hold = (b, p) => b === keeper.base && p !== 'beolink/self'; Speaker.prototype.load.call(keeper); drainMicrotasks(); hold = () => false;
+  for (const r of held.slice(atKeep)) r.fail(new Error('refused')); drainMicrotasks();
+  expect('a load whose read of the listening modes fails keeps the list the card holds', keeper.modes[0]?.name, 'Optimal');
+  // The association failed too: the next check asks for it again.
+  replies['speakerlink/association'] = { type: 'standalone' }; expect('and has no association', keeper.assoc, null);
+  keeper.check(); drainMicrotasks();
+  expect('until the next check reads it', keeper.assoc?.type, 'standalone');
+  // A load that ends early, as when its first request fails after an outage, is repeated on the next check.
+  let loads = 0; const atEarly = held.length; hold = (b, p) => p === 'beolink/self'; Speaker.prototype.load.call(keeper); drainMicrotasks(); hold = () => false;
+  held.slice(atEarly).forEach(r => r.fail(new Error('refused'))); drainMicrotasks();
+  keeper.load = () => { loads++; keeper.needsLoad = false; }; keeper.check(); drainMicrotasks(); keeper.check(); drainMicrotasks();
+  expect('a load that ended early is repeated once', loads, 1);
+  // A write that a newer one to the same control supersedes resolves undefined, not false: it did not fail.
+  const outcomes = [], atWrite = held.length; hold = b => b === keeper.base; keeper.st = keeper.lastChange = () => {};
+  for (const v of [1, 2]) keeper.apply({ key: 'volume', label: 'volume', method: 'PUT', path: 'sound/volume/level', body: { level: v }, expected: v, read: () => v }).then(ok => outcomes.push(String(ok)));
+  held.slice(atWrite).forEach(r => r.fail(new Error('refused'))); drainMicrotasks(); hold = () => false;
+  expect('a superseded write has no outcome, the newest one has', outcomes.join(), 'undefined,false');
+  speakers.delete(keeper.base);
 
   if (wrong.length) { for (const line of wrong) print('check-web: ' + line); throw new Error(wrong.length + ' of ' + checks + ' checks failed'); }
   print('web/js: ' + checks + ' checks passed');

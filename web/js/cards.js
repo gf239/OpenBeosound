@@ -94,7 +94,8 @@ function persist(){ store.set([...speakers.keys()].filter(b => !b.includes('/pro
 const PRIVATE_RE = /^(10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.)/;
 const BASE_RE = /^((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\/proxy\/[A-Za-z0-9_-]{1,64})?$/;
 // opts.reveal: only the Add button and a scan chip scroll the new card into view; startup and discoverSecondaries() add silently
-function addSpeaker(base, opts={}){ base = String(base).trim().replace(/^https?:\/\//i,'').replace(/\/+$/,''); if(!base || speakers.has(base)) return speakers.get(base);
+function addSpeaker(base, opts={}){ base = String(base).trim().replace(/^https?:\/\//i,'').replace(/\/+$/,''); if(!base) return undefined;
+  if(speakers.has(base)){ if(opts.reveal) setWin('spk:'+base, 'open', { reveal:true }); return speakers.get(base); }   // Add for a speaker whose card is hidden or minimised shows it
   if(!BASE_RE.test(base) || !PRIVATE_RE.test(base)){ log(`not a speaker address: ${base}`, 'e'); return undefined; } const s = new Speaker(base); speakers.set(base, s); persist(); dockRender(); s.check(); if(opts.reveal) setWin('spk:'+base, 'open', { user:false, reveal:true }); return s; }
 // Set once a card has left the list (fromApp).
 let cardRemoved = false;
@@ -103,7 +104,7 @@ function removeSpeaker(base){
   const doomed = [base, ...[...speakers.values()].filter(s => s.via && s.via===speakers.get(base)?.ip && s.base!==base).map(s => s.base)];
   const cards = [...$('#grid').children], gone = doomed.map(b => speakers.get(b)?.el), i = cards.findIndex(c => gone.includes(c) && c.contains(document.activeElement));
   for(const b of doomed){ speakers.get(b)?.close(); speakers.delete(b); UI.del('spk:'+b); }
-  cardRemoved = true; persist(); dockRender(); suggestPairing();
+  cardRemoved = true; persist(); orderCards(); dockRender(); suggestPairing();   // orderCards: a direct card hidden behind a forgotten secondary's shows again
   // A card removed with the focus in it, as after Forget pressed with a key, takes the focus with it. The first of these that can take
   // it then does: the titles of the cards after it, nearest first, then of those before it, nearest first, then Setup's title and
   // Setup's chip in the Hidden strip.

@@ -216,14 +216,19 @@ async function pairTick(){
 
 // listening modes of the pair: the primary holds them and drives the secondary through Powerlink presets, so the secondary needs the same list
 const modeSig = m => JSON.stringify({ n:m.name, r:m.role, d:m.features?.directivity?.value ?? null, x:Math.round(+(m.features?.toneTouch?.x?.value ?? 0) * 100), y:Math.round(+(m.features?.toneTouch?.y?.value ?? 0) * 100), rc:m.features?.roomCompensation? m.features.roomCompensation.value : null, t:(m.triggers||[]).map(t => t.powerLinkPreset ?? JSON.stringify(t)).sort() });   // Beosonic in hundredths: the speaker stores 0.4 as 0.4000000059604645
-function modesDiff(prim, sec){ if(!sec || !sec.loaded) return null; const A = prim.modes||[], B = sec.modes||[]; const sigB = new Set(B.map(modeSig)), sigA = new Set(A.map(modeSig)); return { missing: A.filter(m => !sigB.has(modeSig(m))), extra: B.filter(m => !sigA.has(modeSig(m))), same: A.every(m => sigB.has(modeSig(m))) && B.every(m => sigA.has(modeSig(m))) }; }
+// null while either list is not known: a primary's list that could not be read must not read as "everything on the secondary is extra".
+function modesDiff(prim, sec){ if(!sec || !sec.loaded || !prim.modes?.length) return null; const A = prim.modes||[], B = sec.modes||[]; const sigB = new Set(B.map(modeSig)), sigA = new Set(A.map(modeSig)); return { missing: A.filter(m => !sigB.has(modeSig(m))), extra: B.filter(m => !sigA.has(modeSig(m))), same: A.every(m => sigB.has(modeSig(m))) && B.every(m => sigA.has(modeSig(m))) }; }
 async function syncModes(prim, sec, pst){
-  const gen = RESET_GEN, A = prim.modes||[]; let B; pst('msync','pending','reading the secondary’s modes…');
+  const gen = RESET_GEN; let A, B; pst('msync','pending','reading both mode lists…');
   // After a Reset no further step is sent (Reset cancels the one in flight); the badge and the log say that Reset cancelled the sync.
   const cancelled = () => { pst('msync','fail','cancelled by Reset'); log(`${sec.name}: mode sync cancelled by Reset`, 'w'); return false; };
-  const nB = sec.askState(); try { B = await api(sec.base,'GET','sound/listening-modes', undefined, 10000); }
-  catch(e){ if(gen!==RESET_GEN) return cancelled(); pst('msync','fail', `secondary: ${e.message}`); log(`${sec.name}: mode sync failed — ${e.message}`, 'e'); return false; }
-  if(gen!==RESET_GEN) return cancelled(); if(!Array.isArray(B)){ pst('msync','fail','the secondary returned no mode list'); return false; } sec.takeModes(B, nB);
+  // Both lists are read now. The primary's is the reference: a mode missing from it is deleted on the secondary, so without a list of
+  // the primary's own nothing is planned.
+  const read = async (sp, who) => { const n = sp.askState(), list = await api(sp.base,'GET','sound/listening-modes', undefined, 10000).catch(e => { throw new Error(`${who}: ${e.message}`); });
+    if(gen===RESET_GEN && !Array.isArray(list)) throw new Error(`the ${who} returned no mode list`); if(gen===RESET_GEN) sp.takeModes(list, n); return list; };
+  try { A = await read(prim, 'primary'); if(gen!==RESET_GEN) return cancelled(); if(!A.length) throw new Error('the primary reports no listening modes'); B = await read(sec, 'secondary'); }
+  catch(e){ if(gen!==RESET_GEN) return cancelled(); pst('msync','fail', e.message); log(`${sec.name}: mode sync failed — ${e.message}`, 'e'); return false; }
+  if(gen!==RESET_GEN) return cancelled();
   const plOf = m => (m.triggers||[]).map(t => t.powerLinkPreset).find(v => v!==undefined), used = new Set(), plan = [];
   for(const m of A){ const pl = plOf(m); const t = (pl!==undefined? B.find(b => !used.has(b.id) && plOf(b)===pl) : null) || B.find(b => !used.has(b.id) && b.name===m.name) || B.find(b => !used.has(b.id) && b.id===m.id);
     const body = { name:m.name, role:m.role, features:m.features||{}, triggers:m.triggers||[] };
@@ -317,17 +322,25 @@ function buildPairPanel(prim, sec, keepBadge, samePrim){
   const pst = (k, cls, text, tip='') => { const b = $(`[data-pst="${k}"]`, panel); if(b){ b.className = 'st ' + cls; b.textContent = text; if(tip) b.dataset.tip = tip; else delete b.dataset.tip; if(cls==='pending'){ b.dataset.since = Date.now(); b.dataset.base = text; } else delete b.dataset.since; if(cls==='ok' || cls==='fail') announce(`Stereo pair: ${text}`); scheduleAlign(); } };
   // What the badge of a write that did not succeed says: after a Reset, that Reset cancelled it, as the speaker may still have taken it.
   const failText = (gen, text) => gen!==RESET_GEN? 'cancelled by Reset' : text;
-  const both = async (key, fn) => { const gen = RESET_GEN; pst(key, 'pending', 'sending…'); const r1 = await fn(prim); if(gen!==RESET_GEN){ pst(key, 'fail', 'cancelled by Reset'); return false; }   // Reset after the primary: the secondary is not written
-    const secOn = !!(sec && sec.online), r2 = secOn? await fn(sec) : false; if(gen!==RESET_GEN){ pst(key, 'fail', 'cancelled by Reset'); return false; }
+  // claim(): the returned function says whether this write is still the last this window sent for the badge. A write that a newer one
+  // superseded (apply() resolves undefined) has no outcome of its own: it leaves the badge to the newer write, or clears it when that
+  // one was made in the speaker's card.
+  const claim = key => { const o = pair.writes ||= {}, n = o[key] = (o[key]||0) + 1; return () => o[key]===n; };
+  const superseded = (key, mine) => { if(mine()) pst(key, '', ''); return undefined; };
+  const one = (key, write, done = () => `applied ${hms()}`) => { const gen = RESET_GEN, mine = claim(key); pst(key, 'pending', 'sending…');
+    return write().then(ok => ok===undefined? superseded(key, mine) : (pst(key, ok? 'ok' : 'fail', ok? done() : failText(gen, 'failed')), ok)); };
+  const both = async (key, fn) => { const gen = RESET_GEN, mine = claim(key); pst(key, 'pending', 'sending…'); const r1 = await fn(prim); if(gen!==RESET_GEN){ pst(key, 'fail', 'cancelled by Reset'); return false; }   // Reset after the primary: the secondary is not written
+    if(r1===undefined) return superseded(key, mine);   // the newer value goes to the secondary, not this one
+    const secOn = !!(sec && sec.online), r2 = secOn? await fn(sec) : false; if(gen!==RESET_GEN){ pst(key, 'fail', 'cancelled by Reset'); return false; } if(r2===undefined) return superseded(key, mine);
     pst(key, r1 && r2? 'ok' : 'fail', r1 && r2? `applied on both ${hms()}` : !r1? 'primary failed' : secOn? 'secondary failed' : `applied on the primary only: the secondary ${whyNotSent(sec)}`); return !!(r1 && r2); };
   $$('input[type=range]', panel).forEach(r => { r.addEventListener('input', () => $(`[data-pv="${r.dataset.pk}"]`, panel).textContent = fmt(r.dataset.pk, +r.value));
     const end = () => { delete r.dataset.drag; }; r.addEventListener('pointerdown', () => { r.dataset.drag = '1'; }); r.addEventListener('pointerup', end); r.addEventListener('pointercancel', end);   // WebKit does not focus a slider on click, so the repaint cannot go by focus
-    r.addEventListener('change', () => { const k = r.dataset.pk, v = +r.value; if(k==='volume'){ const gen = RESET_GEN; pst('volume','pending','sending…'); prim.set('volume', v, false).then(ok => pst('volume', ok?'ok':'fail', ok? `applied ${hms()}` : failText(gen, 'failed'))); } else both(k, sp => sp.set(k, v, false)); }); });
+    r.addEventListener('change', () => { const k = r.dataset.pk, v = +r.value; if(k==='volume') one('volume', () => prim.set('volume', v, false)); else both(k, sp => sp.set(k, v, false)); }); });
   $$('[data-pdir]', panel).forEach(b => b.onclick = () => both('dirloud', sp => sp.set('directivity', b.dataset.pdir, false)));
   $$('[data-ploud]', panel).forEach(b => b.onclick = () => both('dirloud', sp => sp.set('loudness', b.dataset.ploud==='true', false)));
-  $('[data-f="modes"]', panel).onclick = e => { const b = e.target.closest('[data-pm]'); if(!b) return; const gen = RESET_GEN; pst('mode','pending','sending…'); prim.apply({ key:'mode', label:`mode ${b.textContent}`, method:'POST', path:`sound/listening-modes/${encodeURIComponent(b.dataset.pm)}/activate`, expected:+b.dataset.pm, read: () => prim.readActive() }).then(ok => pst('mode', ok?'ok':'fail', ok? `applied ${hms()}` : failText(gen, 'failed'))); };
+  $('[data-f="modes"]', panel).onclick = e => { const b = e.target.closest('[data-pm]'); if(!b) return; one('mode', () => prim.apply({ key:'mode', label:`mode ${b.textContent}`, method:'POST', path:`sound/listening-modes/${encodeURIComponent(b.dataset.pm)}/activate`, expected:+b.dataset.pm, read: () => prim.readActive() })); };
   const P = (name, fn) => { const b = $(`[data-pa="${name}"]`, panel); if(b) b.onclick = fn; };
-  P('mute', () => { const m = !(prim.state?.volume?.muted?.muted); prim.apply({ key:'volume', label:'mute', method:'PUT', path:'sound/volume/mute', body:{muted:m}, expected:m, read: () => prim.readState(x => !!x.volume?.muted?.muted) }); });
+  P('mute', () => { const m = !(prim.state?.volume?.muted?.muted); one('volume', () => prim.apply({ key:'volume', label:'mute', method:'PUT', path:'sound/volume/mute', body:{muted:m}, expected:m, read: () => prim.readState(x => !!x.volume?.muted?.muted) }), () => `${m? 'muted' : 'unmuted'} ${hms()}`); });
   // speaker tests: the clip goes to the speaker of that side (overlays are local to the speaker that receives them). The app's media log
   // is the evidence: one download (a GET, not a HEAD probe) per speaker asked. It shows that the clip was downloaded that often, not by whom.
   const fetched = async (t0, file, n, ms=[1500, 3000, 6000, 10000]) => { for(const m of ms){ await sleep(Math.max(50, m - (Date.now() - t0))); if(await mediaDownloads(t0, file) >= n) return true; } return false; };
@@ -350,18 +363,19 @@ function buildPairPanel(prim, sec, keepBadge, samePrim){
     pst('test', ok? 'ok' : 'fail', ok? `stereo track playing ${hms()} — “Left” must come from the left, “Right” from the right` : failText(gen, 'the primary did not fetch and start the track')); pairEvent('speaker test: stereo track on the primary'); });
   P('msync', () => { if(!sec || !sec.online){ pst('msync','fail', `the secondary ${whyNotSent(sec)}`); return; } syncModes(prim, sec, pst); });
   // Beosonic pad for the pair: same drawing as the cards, written to both speakers
-  const ppad = $('[data-ppad]', panel); if(ppad){ const cv = $('canvas', ppad); pair.padCv = cv; const pos = e => { const r = cv.getBoundingClientRect(); return [((e.clientX - r.left)/r.width)*2-1, -(((e.clientY - r.top)/r.height)*2-1)]; }; let drag = false;
-    const setTT = (x, y) => { x = Math.max(-1, Math.min(1, +(+x).toFixed(2))); y = Math.max(-1, Math.min(1, +(+y).toFixed(2))); drawPadOn(cv, x, y); setF(panel, 'tt.x', x.toFixed(2)); setF(panel, 'tt.y', y.toFixed(2)); both('tt', sp => sp.setTone(x, y, false)).then(ok => { if(ok) $$('[data-ptt]', panel).forEach(i => i.removeAttribute('data-dirty')); }); };
+  const ppad = $('[data-ppad]', panel); if(ppad){ const cv = $('canvas', ppad); pair.padCv = cv; const pos = e => { const r = cv.getBoundingClientRect(); return [((e.clientX - r.left)/r.width)*2-1, -(((e.clientY - r.top)/r.height)*2-1)]; }; pair.padDrag = false;   // a drag on the canvas this one replaces has ended
+    const setTT = (x, y) => { x = Math.max(-1, Math.min(1, +(+x).toFixed(2))); y = Math.max(-1, Math.min(1, +(+y).toFixed(2))); drawPadOn(cv, x, y); setF(panel, 'tt.x', x.toFixed(2)); setF(panel, 'tt.y', y.toFixed(2)); both('tt', sp => sp.setTone(x, y, false)).then(ok => { if(ok!==undefined) pair.padX = null; /* the next update draws what the primary reports, also after a failure */ if(ok) $$('[data-ptt]', panel).forEach(i => i.removeAttribute('data-dirty')); }); };
     // typed x/y stay until they are applied: the 2 Hz repaint skips a field marked dirty, as in the cards
     $$('[data-ptt]', panel).forEach(i => i.addEventListener('input', () => { i.dataset.dirty = '1'; }));
-    ppad.onpointerdown = e => { drag = true; pair.padDrag = true; ppad.setPointerCapture(e.pointerId); const [x,y] = pos(e); drawPadOn(cv, x, y); };
-    ppad.onpointermove = e => { if(!drag) return; const [x,y] = pos(e); drawPadOn(cv, x, y); };
-    ppad.onpointerup = e => { drag = false; pair.padDrag = false; const [x,y] = pos(e); setTT(x, y); };
-    P('tt-apply', () => setTT($('[data-ptt="x"]', panel).value || 0, $('[data-ptt="y"]', panel).value || 0)); P('tt-reset', () => setTT(0, 0)); drawPadOn(cv, 0, 0); pair.padX = null; }   // a new canvas: the update that follows draws the primary's values on it
-  P('standby', () => { const gen = RESET_GEN; pst('pair','pending','sending…'); prim.apply({ key:'standby', label:'standby', method:'PUT', path:'state/standby', expected:true, read: () => prim.readState(x => /standby/i.test(x.powerState?.value||'')) }).then(ok => pst('pair', ok?'ok':'fail', ok? `standby ${hms()}` : failText(gen, 'failed'))); });
-  // swapPair asks first and resolves undefined when nothing was sent; the badge then goes back to empty
-  P('swap', () => { const gen = RESET_GEN, run = swapPair(prim); pst('pair','pending','swapping channels…'); run.then(ok => pst('pair', ok===undefined? '' : ok? 'ok' : 'fail', ok===undefined? '' : ok? `swapped ${hms()}${pair.swapNote? ' · names unchanged' : ''}` : failText(gen, 'swap failed'), ok && pair.swapNote || '')); });
-  P('unpair', () => { if(!confirm('Unpair the two speakers?')) return; const gen = RESET_GEN; pst('pair','pending','unpairing…'); prim.unpair().then(ok => pst('pair', ok?'ok':'fail', ok? `unpaired ${hms()}` : failText(gen, prim.unpairNote || 'unpair failed'))); });
+    ppad.onpointerdown = e => { if(e.button!==0 || e.ctrlKey) return; pair.padDrag = true; ppad.setPointerCapture(e.pointerId); const [x,y] = pos(e); drawPadOn(cv, x, y); };
+    ppad.onpointermove = e => { if(!pair.padDrag) return; const [x,y] = pos(e); drawPadOn(cv, x, y); };
+    ppad.onpointerup = e => { if(!pair.padDrag) return; pair.padDrag = false; const [x,y] = pos(e); setTT(x, y); };
+    ppad.onpointercancel = () => { pair.padDrag = false; pair.padX = null; };
+    P('tt-apply', () => { const x = numIn($('[data-ptt="x"]', panel)), y = numIn($('[data-ptt="y"]', panel)); if(x===null || y===null){ pst('tt', 'fail', 'enter both x and y'); return; } setTT(x, y); }); P('tt-reset', () => setTT(0, 0)); drawPadOn(cv, 0, 0); pair.padX = null; }   // a new canvas: the update that follows draws the primary's values on it
+  P('standby', () => { const gen = RESET_GEN; claim('pair'); pst('pair','pending','sending…'); prim.apply({ key:'standby', label:'standby', method:'PUT', path:'state/standby', expected:true, read: () => prim.readState(x => /standby/i.test(x.powerState?.value||'')) }).then(ok => pst('pair', ok?'ok':'fail', ok? `standby ${hms()}` : failText(gen, 'failed'))); });
+  // swapPair asks first and resolves undefined when nothing was sent, or when an unpair superseded it
+  P('swap', () => { const gen = RESET_GEN, mine = claim('pair'), run = swapPair(prim); pst('pair','pending','swapping channels…'); run.then(ok => ok===undefined? superseded('pair', mine) : pst('pair', ok? 'ok' : 'fail', ok? `swapped ${hms()}${pair.swapNote? ' · names unchanged' : ''}` : failText(gen, 'swap failed'), ok && pair.swapNote || '')); });
+  P('unpair', () => { if(!confirm('Unpair the two speakers?')) return; const gen = RESET_GEN; claim('pair'); pst('pair','pending','unpairing…'); prim.unpair().then(ok => pst('pair', ok?'ok':'fail', ok? `unpaired ${hms()}` : failText(gen, prim.unpairNote || 'unpair failed'))); });
   pair.eventsDirty = true; pair.modesKey = null; paintPairModes(prim, panel); scheduleAlign();   // the chips now, so that a chip can take the focus back
   for(const [k, v, dirty] of typed){ const i = $(`[data-ptt="${k}"]`, panel); i.value = v; if(dirty) i.dataset.dirty = dirty; }
   const title = $('.win-title', panel); if(samePrim) focusBack($('#pp-body'), had, title); else if(had) title?.focus({ preventScroll:true });
@@ -477,14 +491,15 @@ function updatePairPanel({ prim, sec, st, wS, wP, rP, rS, txfDelta, thrS, thrP, 
   pair.forceSparks = false;
   paintPairModes(prim, panel);
   paintPairEvents(panel);
+  setPressed($('[data-pa="mute"]', panel), !!prim.state?.volume?.muted?.muted);
   $$('[data-pdir]', panel).forEach(b => setPressed(b, b.dataset.pdir===prim.state?.soundSettings?.adjustments?.directivity));
   $$('[data-ploud]', panel).forEach(b => setPressed(b, (b.dataset.ploud==='true')===!!prim.state?.soundSettings?.adjustments?.loudness));
   for(const k of ['volume','bass','treble']){ const r = $(`[data-pk="${k}"]`, panel), v = k==='volume'? prim.state?.volume?.level?.level : prim.state?.soundSettings?.adjustments?.[k];
-    if(!r || v===undefined || document.activeElement===r || r.dataset.drag || $(`[data-pst="${k}"]`, panel)?.classList.contains('pending')) continue;
+    if(!r || v===undefined || r.dataset.drag || $(`[data-pst="${k}"]`, panel)?.classList.contains('pending')) continue;
     if(+r.value!==+v) r.value = v; const out = $(`[data-pv="${k}"]`, panel), t = fmt(k, v); if(out && out.textContent!==t) out.textContent = t; }
   const ttP = prim.state?.soundSettings?.toneTouch; if(ttP && pair.padCv && !pair.padDrag){ const tx = +ttP.x||0, ty = +ttP.y||0; const dark = darkScheme(); if(pair.padX!==tx || pair.padY!==ty || pair.padDark!==dark){ pair.padX = tx; pair.padY = ty; pair.padDark = dark; drawPadOn(pair.padCv, tx, ty); } setF(panel, 'tt.x', tx.toFixed(2)); setF(panel, 'tt.y', ty.toFixed(2));
     const ix = $('[data-ptt="x"]', panel), iy = $('[data-ptt="y"]', panel); if(ix && iy && !ix.dataset.dirty && !iy.dataset.dirty && document.activeElement!==ix && document.activeElement!==iy){ ix.value = tx.toFixed(2); iy.value = ty.toFixed(2); } }
-  const md = modesDiff(prim, sec), ms = panel.querySelector('[data-f="msync"]'); if(ms){ const [txt, cls, tip] = !md? ['modes: secondary not loaded', 'dim', 'The secondary’s mode list is not available yet.'] : md.same? [`modes identical · ${(prim.modes||[]).length}`, 'ok', 'Both speakers hold the same listening-mode list.'] : [`modes differ: ${md.missing.length} missing on the secondary, ${md.extra.length} extra`, 'warn', `Primary: ${(prim.modes||[]).map(m => m.name).join(', ')}\nSecondary: ${(sec.modes||[]).map(m => m.name).join(', ')}\nUse “Sync to secondary” in Pair controls.`]; if(ms.textContent!==txt) ms.textContent = txt; const cn = 'sync ' + cls; if(ms.className!==cn) ms.className = cn; ms.dataset.tip = tip; }
+  const md = modesDiff(prim, sec), ms = panel.querySelector('[data-f="msync"]'); if(ms){ const who = prim.modes?.length? 'secondary' : 'primary', [txt, cls, tip] = !md? [`modes: ${who} not loaded`, 'dim', `The ${who}’s mode list is not available yet.`] : md.same? [`modes identical · ${(prim.modes||[]).length}`, 'ok', 'Both speakers hold the same listening-mode list.'] : [`modes differ: ${md.missing.length} missing on the secondary, ${md.extra.length} extra`, 'warn', `Primary: ${(prim.modes||[]).map(m => m.name).join(', ')}\nSecondary: ${(sec.modes||[]).map(m => m.name).join(', ')}\nUse “Sync to secondary” in Pair controls.`]; if(ms.textContent!==txt) ms.textContent = txt; const cn = 'sync ' + cls; if(ms.className!==cn) ms.className = cn; ms.dataset.tip = tip; }
 }
 // 2 Hz while someone can see the pair window; every 5 s while the page is in the background or the window
 // is hidden, so the speakers are not polled flat out for nobody.

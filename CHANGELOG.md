@@ -3,6 +3,15 @@
 Newest first. The app shows this file in **Settings › About**.
 
 ## 1.0.2 — unreleased
+### Fixes
+- Sync to secondary reads both mode lists first. It no longer offers to delete the secondary's modes when the primary's list could not be read.
+- Changing a control twice in the stereo pair window no longer says "failed", nor leaves the two speakers on different values.
+- The full panel loads a speaker again after an outage, also when its first request fails. Its live updates come back.
+- A slider with the keyboard focus in the full panel follows the speaker.
+- An empty Beosonic field is no longer written as 0.
+- Mute in the stereo pair window shows its result and whether it is on.
+- Forgetting a pair's primary shows the card of its old secondary again.
+- A right-click on a Beosonic pad no longer changes it.
 
 ## 1.0.1 — 2026-12-05
 ### Fixes
