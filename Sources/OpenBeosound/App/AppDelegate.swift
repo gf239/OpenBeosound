@@ -240,6 +240,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             button.action = #selector(statusItemClicked(_:))
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
             button.toolTip = "OpenBeosound"
+            button.setAccessibilityLabel("OpenBeosound")
         }
         statusItem = item
 
@@ -309,13 +310,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return NSSize(width: width, height: height)
     }
 
-    /// Sends each time the speakers, or the listening modes, go from none to some. A popover measured with
+    /// Sends each time there are more speakers, or more listening modes, than before. A popover measured with
     /// the empty state, while it asks the saved speakers or a sweep runs, is far shorter than the controls
-    /// that replace it, and the pass that brings the speakers reads their modes after it has shown them.
+    /// that replace it, and the pass that brings the speakers reads their modes after it has shown them. A
+    /// pair's secondary comes one pass after its primary: in tiles half as wide a track title takes a second line.
     nonisolated static func popoverGrows<S: Publisher, M: Publisher>(speakers: S, modes: M) -> AnyPublisher<Void, Never>
     where S.Output == [PairModel.Speaker], S.Failure == Never, M.Output == [(id: Int, name: String)], M.Failure == Never {
         func arrive<P: Publisher>(_ list: P) -> AnyPublisher<Void, Never> where P.Output: Collection, P.Failure == Never {
-            list.map(\.isEmpty).removeDuplicates().filter { !$0 }.map { _ in () }.eraseToAnyPublisher()
+            list.map(\.count).scan((was: 0, now: 0)) { (was: $0.now, now: $1) }.filter { $0.now > $0.was }.map { _ in () }.eraseToAnyPublisher()
         }
         return arrive(speakers).merge(with: arrive(modes)).eraseToAnyPublisher()
     }
@@ -369,7 +371,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     } else {
                         wanted = ""
                     }
-                    if button.title != wanted { button.title = wanted }   // an unchanged title still forces a relayout
+                    if button.title != wanted {                            // an unchanged title still forces a relayout
+                        button.title = wanted
+                        button.setAccessibilityLabel(wanted.isEmpty ? "OpenBeosound" : "OpenBeosound, volume\(wanted)")
+                    }
                     self.applyMediaBase()
                 }
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
@@ -425,8 +430,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             view.onRemoveSpeaker = { [weak self] base in self?.removeSpeaker(base) }
             view.onRegenerateSounds = {
                 // Off the main thread: rendering the clips with the speech synthesiser would freeze the window.
-                _ = await Task.detached(priority: .userInitiated) { MediaKit.ensureFiles(force: true) }.value
-                AppLog.shared.add("test sounds regenerated", .good)
+                let files = await Task.detached(priority: .userInitiated) { MediaKit.ensureFiles(force: true) }.value
+                if files.isEmpty { AppLog.shared.add("no test sound could be written", .error) }
+                else { AppLog.shared.add("test sounds regenerated: \(files.count) file(s)", .good) }
             }
             let host = NSHostingController(rootView: view.tinted())
             let window = NSWindow(contentViewController: host)
@@ -436,6 +442,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             window.contentMinSize = NSSize(width: 560, height: 470)
             window.center()
             window.isReleasedWhenClosed = false
+            window.collectionBehavior.insert(.moveToActiveSpace)   // as the other windows
             window.backgroundColor = Theme.creamNS
             window.titlebarAppearsTransparent = true
             settingsWindow = NSWindowController(window: window)

@@ -277,6 +277,7 @@ struct SettingsView: View {
         let devices = scan.found.count == 1 ? "1 Bang & Olufsen device" : "\(scan.found.count) Bang & Olufsen devices"
         let stopped = scan.phase == .stopped ? "Stopped after \(scan.done) of \(addresses(scan.hosts)). " : ""
         let added = scan.added.isEmpty ? "" : " \(scan.added.count) added."
+        if scan.denied { return LocalNetwork.explanation }
         if scan.found.isEmpty {
             return "\(stopped)No Bang & Olufsen device answered on \(scan.cidr): \(addresses(scan.hosts)), \(scan.open) with port 80 open, \(secs(scan.seconds)). A speaker that is the secondary of a pair is not on the Wi-Fi and cannot be found this way."
         }

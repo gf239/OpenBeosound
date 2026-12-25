@@ -40,8 +40,14 @@ struct ControlView: View {
     private var shownTreble: Int { model.pending.treble ?? lead?.treble ?? 0 }
     private var shownToneX: Double { model.pending.toneX ?? lead?.toneX ?? 0 }
     private var shownToneY: Double { model.pending.toneY ?? lead?.toneY ?? 0 }
-    private var shownDirectivity: String { model.pending.directivity ?? lead?.directivity ?? "narrow" }   // Speaker's own default
-    private var shownLoudness: Bool { model.pending.loudness ?? lead?.loudness ?? false }
+    /// nil, with no segment selected, until the speaker has reported one.
+    private var shownDirectivity: String? { known ? model.pending.directivity ?? lead?.directivity : nil }
+    private var shownLoudness: Bool? { known ? model.pending.loudness ?? lead?.loudness : nil }
+
+    /// Whether the lead has answered since launch. Until then its values are placeholders, shown as "–".
+    private var known: Bool { lead?.lastOnline != nil }
+    /// The controls are disabled once the lead no longer counts as answering: they would all fail.
+    private var usable: Bool { lead.map(Selection.countsAsAnswering) ?? false }
 
     var body: some View {
         // Always scrollable, including in the popover: a popover that sizes itself to its content
@@ -69,10 +75,13 @@ struct ControlView: View {
             } else {
                 speakerTiles
                 if !model.others.isEmpty { otherSpeakers }
-                soundCard
-                toneCard
-                if !model.modes.isEmpty { modesCard }
-                playbackCard
+                Group {
+                    soundCard
+                    toneCard
+                    if !model.modes.isEmpty { modesCard }
+                    playbackCard
+                }
+                .disabled(!usable)
             }
             footer
         }
@@ -166,6 +175,8 @@ struct ControlView: View {
                         .foregroundColor(Theme.onAccent)
                         .frame(width: 16, height: 16)
                         .background(Circle().fill(speaker.online ? Theme.olive : Theme.muted))
+                        .accessibilityLabel(speaker.side == .left ? "Left speaker" : "Right speaker")
+                        .accessibilityHidden(speaker.side == .unknown)
                     Text(speaker.name)
                         .font(Theme.body(12, weight: .semibold))
                         .foregroundColor(Theme.ink)
@@ -192,6 +203,7 @@ struct ControlView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .help(speaker.base)
+        .accessibilityElement(children: .combine)
     }
 
     private func sideMark(_ side: PairModel.Side) -> String {
@@ -225,18 +237,20 @@ struct ControlView: View {
         CardBox {
             VStack(alignment: .leading, spacing: gap) {
                 DraftSliderRow(title: "Volume", value: Double(shownVolume), range: 0...100, step: 1,
-                               prominent: true, format: { String(Int($0.rounded())) },
+                               prominent: true, format: { known ? String(Int($0.rounded())) : "–" },
                                badge: volumeBadge,
                                onCommit: { model.setVolume(Int($0.rounded())) },
                                trailing: { muteButton })
                 DraftSliderRow(title: "Bass", value: Double(shownBass), range: -6...6, step: 1,
-                               prominent: false, format: { signed(Int($0.rounded())) },
+                               prominent: false, format: { known ? signed(Int($0.rounded())) : "–" },
                                badge: applyState("bass"),
-                               onCommit: { model.setBass(Int($0.rounded())) })
+                               onCommit: { model.setBass(Int($0.rounded())) },
+                               trailing: { retryButton("bass", "Bass") })
                 DraftSliderRow(title: "Treble", value: Double(shownTreble), range: -6...6, step: 1,
-                               prominent: false, format: { signed(Int($0.rounded())) },
+                               prominent: false, format: { known ? signed(Int($0.rounded())) : "–" },
                                badge: applyState("treble"),
-                               onCommit: { model.setTreble(Int($0.rounded())) })
+                               onCommit: { model.setTreble(Int($0.rounded())) },
+                               trailing: { retryButton("treble", "Treble") })
             }
         }
     }
@@ -280,6 +294,7 @@ struct ControlView: View {
                         axisReading("x", shownToneX, "warm ↔ bright")
                         axisReading("y", shownToneY, "relaxed ↔ energetic")
                         ApplyBadge(state: applyState("tone"))
+                        retryButton("tone", "Beosonic")
                         Spacer(minLength: 0)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -288,45 +303,47 @@ struct ControlView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         label("Directivity")
                         Picker("Directivity", selection: directivity) {
-                            Text("Narrow").tag("narrow")
-                            Text("Wide").tag("wide")
+                            Text("Narrow").tag(String?.some("narrow"))
+                            Text("Wide").tag(String?.some("wide"))
                         }
                         .pickerStyle(.segmented)
                         .labelsHidden()
                         .segmentedTint()
                         ApplyBadge(state: applyState("directivity"))
+                        retryButton("directivity", "Directivity")
                     }
                     VStack(alignment: .leading, spacing: 4) {
                         label("Loudness")
                         Picker("Loudness", selection: loudness) {
-                            Text("On").tag(true)
-                            Text("Off").tag(false)
+                            Text("On").tag(Bool?.some(true))
+                            Text("Off").tag(Bool?.some(false))
                         }
                         .pickerStyle(.segmented)
                         .labelsHidden()
                         .segmentedTint()
                         ApplyBadge(state: applyState("loudness"))
+                        retryButton("loudness", "Loudness")
                     }
                 }
             }
         }
     }
 
-    private var directivity: Binding<String> {
+    private var directivity: Binding<String?> {
         Binding(
             get: { shownDirectivity },
             set: { new in
-                guard new != shownDirectivity else { return }
+                guard let new, new != shownDirectivity else { return }
                 model.setDirectivity(new)
             }
         )
     }
 
-    private var loudness: Binding<Bool> {
+    private var loudness: Binding<Bool?> {
         Binding(
             get: { shownLoudness },
             set: { new in
-                guard new != shownLoudness else { return }
+                guard let new, new != shownLoudness else { return }
                 model.setLoudness(new)
             }
         )
@@ -334,7 +351,7 @@ struct ControlView: View {
 
     private func axisReading(_ axis: String, _ value: Double, _ meaning: String) -> some View {
         HStack(spacing: 6) {
-            Text(String(format: "\(axis) % .2f", value)).font(Theme.mono(10))
+            Text(known ? String(format: "\(axis) % .2f", value) : "\(axis)  –").font(Theme.mono(10))
             Text(meaning).font(Theme.body(10))
         }
         .foregroundColor(Theme.muted)
@@ -486,6 +503,18 @@ struct ControlView: View {
         value > 0 ? "+\(value)" : "\(value)"
     }
 
+    /// Next to the badge of a tone setting that failed on a speaker of the pair: sends the same value again.
+    @ViewBuilder private func retryButton(_ key: String, _ name: String) -> some View {
+        if model.canRetry(key) {
+            Button("Retry") { model.retry(key) }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .tint(Theme.controlTint)
+                .help("Send the same value again")
+                .accessibilityLabel("Retry \(name)")
+        }
+    }
+
     /// The badge for one control, by the key PairModel reports its writes under.
     private func applyState(_ key: String) -> ApplyState {
         model.apply[key] ?? .idle
@@ -500,7 +529,9 @@ private struct NoSpeakers: View {
     @ObservedObject var settings: Settings
     var onOpenSettings: (() -> Void)?
 
-    private var note: String { ScanPolicy.emptyNote(phase: scan.phase, found: scan.found, saved: settings.speakersInUse) }
+    private var note: String {
+        ScanPolicy.emptyNote(phase: scan.phase, found: scan.found, saved: settings.speakersInUse, denied: scan.denied)
+    }
 
     var body: some View {
         CardBox {

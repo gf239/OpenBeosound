@@ -21,6 +21,7 @@ enum TimeText {
         let f = DateFormatter()
         f.dateStyle = date
         f.timeStyle = time
+        f.timeZone = .autoupdatingCurrent       // follows a Mac that travels while the app runs
         return f
     }
     private static let utcTime = utcFormatter("HH:mm:ss' UTC'")

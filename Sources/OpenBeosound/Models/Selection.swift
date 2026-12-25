@@ -13,7 +13,8 @@ import Foundation
 // - Volume, mute, listening mode, playback and Standby go to the lead. Bass, treble, Beosonic, directivity,
 //   loudness and Say “A” go to the lead's group, Say “Left” and “Right” to that side's speaker in it.
 //   No control reaches another saved speaker.
-// - While the lead does not answer, every control fails at once: Say “Left” and “Right” with "that speaker
+// - While the lead does not answer, its controls are disabled. After one missed probe they are not yet, and
+//   every control fails at once: Say “Left” and “Right” with "that speaker
 //   is not reachable", the others with "no speaker is reachable". While its secondary does not answer, the
 //   tone controls write the primary and say "primary only: the secondary is not reachable", and Say “A” is
 //   refused: "the secondary speaker is not reachable".
@@ -351,13 +352,14 @@ enum ScanPolicy {
     }
 
     /// What the popover says under that line, from the last sweep; nothing while it asks the saved speakers.
-    static func emptyNote(phase: ScanModel.Phase, found: [Found], saved: [String]) -> String {
+    static func emptyNote(phase: ScanModel.Phase, found: [Found], saved: [String], denied: Bool = false) -> String {
         guard saved.isEmpty else { return "" }
         switch phase {
         case .sweeping, .identifying:
             return "Looking for speakers on this network…"
         case .finished:
             let n = found.filter { $0.api == "ok" }.count
+            if n == 0, denied { return LocalNetwork.explanation }
             if n == 0 { return "The network scan found no speaker. Add one by its address in Settings, or scan again there." }
             return n == 1 ? "The network scan found a speaker. Click Add next to it in Settings."
                           : "The network scan found \(n) speakers. Click Add next to yours in Settings."

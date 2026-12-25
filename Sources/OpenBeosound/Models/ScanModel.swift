@@ -22,6 +22,8 @@ final class ScanModel: ObservableObject {
     @Published private(set) var found: [Found] = []
     /// Addresses this sweep saved, so a row can say "added" rather than merely "saved".
     @Published private(set) var added: [String] = []
+    /// True when the sweep found nothing because macOS withholds local network access.
+    @Published private(set) var denied = false
 
     var isRunning: Bool { phase == .sweeping || phase == .identifying }
 
@@ -50,7 +52,7 @@ final class ScanModel: ObservableObject {
         phase = .sweeping
         cidr = wanted
         hosts = 0; done = 0; open = 0; seconds = 0
-        found = []; added = []
+        found = []; added = []; denied = false
         log("scan started on \(wanted.isEmpty ? "this Mac's subnet" : wanted)", .info)
         task = Task { [weak self] in
             do {
@@ -127,8 +129,10 @@ final class ScanModel: ObservableObject {
 
     private func conclude(_ end: Phase, from sweep: Int) {
         guard sweep == generation else { return }
+        denied = found.isEmpty && open == 0 && LocalNetwork.sweepWasDenied
         phase = end
         task = nil
+        if denied { log(LocalNetwork.explanation, .warn) }
         switch end {
         case .finished:
             log("scan finished: \(Self.count(found.count, "device", "devices")) on \(cidr), \(added.count) added — "

@@ -103,7 +103,7 @@ See [releasing.md](releasing.md).
 | `Tests/OpenBeosoundTests` | Unit tests (Swift Testing). |
 | `web/` | The full panel: `index.html`, `css/`, `js/` (plain scripts loaded in order), bundled fonts. |
 | `Resources/` | App and menu bar icons. |
-| `scripts/` | Build, test (with the check of the full panel's scripts), UI check, README pictures, release, SDK choice, icon generator, release signing key tool. |
+| `scripts/` | Build, test (with the check of the full panel's scripts), UI check, README pictures, release, icon generator, release signing key tool. |
 
 ## Conventions
 

@@ -8,6 +8,7 @@ enum LocalNetwork {
     private static var blocked = false
     private static var everWorked = false
     private static var announced = false
+    private static var sweepDenied = false
 
     static let explanation = "macOS is blocking local network access for OpenBeosound. Allow it in System Settings › Privacy & Security › Local Network, then try again."
 
@@ -21,6 +22,13 @@ enum LocalNetwork {
     static func markBlocked() {
         lock.withLock { blocked = true }
     }
+
+    /// Around each network scan. macOS names the withheld permission as the reason why a connection cannot start.
+    /// Kept apart from markBlocked(): at a first launch macOS may still be asking, and an alert from the app would
+    /// cover its question. The scan's result says it instead.
+    static func sweepStarted() { lock.withLock { sweepDenied = false } }
+    static func markSweepDenied() { lock.withLock { sweepDenied = true } }
+    static var sweepWasDenied: Bool { lock.withLock { sweepDenied && !everWorked } }
 
     /// Called whenever a speaker actually answers. That settles it: the permission is in place, and
     /// no warning should ever be shown for this session.

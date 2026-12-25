@@ -11,6 +11,7 @@ struct TonePad: View {
     let size: CGFloat
     let onCommit: (Double, Double) -> Void
 
+    @Environment(\.isEnabled) private var isEnabled
     @ViewState private var drag: CGPoint?
     /// Where the arrow keys or the VoiceOver actions have moved the dot, until its write starts.
     @ViewState private var nudged: (x: Double, y: Double)?
@@ -55,7 +56,7 @@ struct TonePad: View {
     /// after the last step, as DraftSliderRow does. Without the wait, each step of a held arrow key
     /// would start a verified write, with its read-back, on each speaker of the pair.
     private func nudge(dx: Double, dy: Double) {
-        guard drag == nil else { return }            // the pointer has the dot until it lets go
+        guard isEnabled, drag == nil else { return }            // the pointer has the dot until it lets go
         let from = nudged ?? (x: min(1, max(-1, x)), y: min(1, max(-1, y)))
         let nx = (min(1, max(-1, from.x + dx)) * 100).rounded() / 100
         let ny = (min(1, max(-1, from.y + dy)) * 100).rounded() / 100
@@ -89,6 +90,7 @@ struct TonePad: View {
             Circle()
                 .fill(Theme.terra)
                 .frame(width: 12, height: 12)
+                .opacity(isEnabled ? 1 : 0.35)       // dimmed as macOS dims a disabled control
                 .position(dot)
         }
         .frame(width: size, height: size)

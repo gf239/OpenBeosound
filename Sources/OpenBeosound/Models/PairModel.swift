@@ -110,6 +110,13 @@ final class PairModel: ObservableObject {
     /// The most recent write task per control. A newer write to the same control cancels the one in
     /// flight, so a late result of the older write cannot repaint the badge.
     private var inflight: [String: Task<Void, Never>] = [:]
+    /// Counts the changes of lead. The pending values and badges belong to the lead they were written to.
+    private var leadCount = 0
+    /// When a write began: a result from before a Reset or a change of lead is not shown.
+    private struct Turn: Equatable { let generation: Int; let lead: Int }
+    private var turn: Turn { Turn(generation: RequestRegistry.shared.generation, lead: leadCount) }
+    /// Sends a tone setting again that failed on a speaker of the lead's group, per control.
+    private var retries: [String: () -> Void] = [:]
     /// Values a speaker confirmed recently. A refresh pass that began before one of them carries an
     /// older reading, so the value is put on top of that pass's result.
     private var recentPatches: [(at: Date, bases: [String], change: (inout Speaker) -> Void)] = []
@@ -122,6 +129,8 @@ final class PairModel: ObservableObject {
     /// is read on the very tick a speaker comes back rather than up to three ticks later. Cleared too when
     /// a new secondary turns up, or an association does not answer (silentAssociations).
     private var topologyFresh = false
+    /// Set by refreshNow(), used up by the next pass that begins.
+    private var topologyWanted = false
     /// The speakers that answered on the last topology read while their association did not. Each is read
     /// again on the next pass once in a row, so a product without the pairing API is not read on every pass.
     private var silentAssociations: Set<String> = []
@@ -156,7 +165,12 @@ final class PairModel: ObservableObject {
 
     func stop() { loop?.cancel(); loop = nil }
 
-    func refreshNow() { Task { await refresh() } }
+    /// A pass the user asked for, by opening a view or with Refresh now, reads the pair and the listening modes too:
+    /// the full panel or another app may have changed them since the last fourth pass.
+    func refreshNow() {
+        topologyWanted = true
+        Task { await refresh() }
+    }
 
     // — saved speakers ————————————————————————————————————————————————
 
@@ -199,6 +213,7 @@ final class PairModel: ObservableObject {
         if Selection.dropsTopology(pairBase: pairBase, topologyLead: topologyLead, saved: saved) {
             pairName = nil; pairBase = nil; topologyLead = nil; linkQuality = ""; linkDetail = ""
             dropModes()
+            dropWrites()
         }
         updateSetAside(reads: [:], answered: [])     // an address whose primary, or itself, is no longer saved is released
         let inUse = settings.speakersInUse
@@ -213,6 +228,8 @@ final class PairModel: ObservableObject {
             return
         }
         tick += 1
+        let wanted = topologyWanted
+        topologyWanted = false
         // Names are read again every fourth pass, so a speaker renamed elsewhere (by the pairing wizard,
         // for example) shows its new name.
         let rename = tick % 4 == 1
@@ -238,7 +255,7 @@ final class PairModel: ObservableObject {
         // another speaker leads. Each probe kept its speaker's last role, so the lead is known here.
         let anyOnline = found.contains { $0.online }
         let lastLead = topologyLead
-        let slow = Selection.readsTopology(tick: tick, anyOnline: anyOnline, fresh: topologyFresh,
+        let slow = Selection.readsTopology(tick: tick, anyOnline: anyOnline, fresh: topologyFresh && !wanted,
                                            cameUp: Selection.cameUp(found, previous: speakers, saved: saved),
                                            lead: Selection.lead(of: found)?.base, lastLead: lastLead)
         if slow {
@@ -251,6 +268,8 @@ final class PairModel: ObservableObject {
         if !anyOnline { topologyFresh = false }
         // The mode chips belong to the lead: another lead's are read below, and none are offered until then.
         if topologyLead != lastLead { dropModes() }
+        // So do the values and badges of the writes under way: they are not the new lead's.
+        if lastLead != nil, topologyLead != lastLead { dropWrites() }
         askSerials(found)
         // Log the transitions only: a line every five seconds would bury anything worth reading.
         for speaker in found {
@@ -275,6 +294,14 @@ final class PairModel: ObservableObject {
     /// another lead shows none of them until its own modes are read.
     private func dropModes() {
         modes = []; activeModeID = nil; modeVerifiedAt = nil; pending.mode = nil; apply["mode"] = nil
+    }
+
+    /// Forgets what the controls show of the last lead's writes. The writes themselves go on: the user asked for them.
+    private func dropWrites() {
+        leadCount += 1
+        pending = Pending()
+        apply.removeAll()
+        retries.removeAll()
     }
 
     /// Selection.setAside, kept in Settings, with one log line for each address set aside or released, never
@@ -494,7 +521,13 @@ final class PairModel: ObservableObject {
         let pairLead = lead.flatMap { $0.role == .primary && primaries.contains($0.base) ? $0 : nil }
         let name = pairLead.flatMap { names[$0.base] }
         var (quality, detail) = ("", "")
-        if let pairLead { (quality, detail) = await linkHealth(primary: pairLead.base) }
+        if let pairLead {
+            if let health = await linkHealth(primary: pairLead.base) {
+                (quality, detail) = health
+            } else if pairLead.base == pairBase {
+                (quality, detail) = (linkQuality, linkDetail)     // no answer says nothing about the link
+            }
+        }
         if name != pairName {
             log(name.map { "stereo pair “\($0)” detected" } ?? "no stereo pair", name == nil ? .warn : .good)
         }
@@ -518,10 +551,10 @@ final class PairModel: ObservableObject {
         switch channel { case "left": return .left; case "right": return .right; default: return .unknown }
     }
 
-    /// One short sentence about the link, from the primary's own view of its secondary.
-    private func linkHealth(primary base: String) async -> (String, String) {
-        guard let st = try? await link.json(base, "speakerlink/status", 4) as? [String: Any],
-              let peers = st["speakers"] as? [[String: Any]], let peer = peers.first else {
+    /// One short sentence about the link, from the primary's own view of its secondary. nil without an answer.
+    private func linkHealth(primary base: String) async -> (String, String)? {
+        guard let answer = try? await link.json(base, "speakerlink/status", 4) else { return nil }
+        guard let st = answer as? [String: Any], let peers = st["speakers"] as? [[String: Any]], let peer = peers.first else {
             return ("DOWN", "the primary did not report a secondary")
         }
         let health = peer["health"] as? String ?? "unknown"
@@ -605,8 +638,8 @@ final class PairModel: ObservableObject {
 
     /// One write to one speaker. `verified` runs once the speaker has reported the value back;
     /// `settled` runs when the write has a result either way, and is where a setter drops its
-    /// pending value. Neither runs for a write that a newer one or Reset replaced: the newer write
-    /// has set its own pending value, and Reset clears them all. A result that `shown` refuses when it
+    /// pending value. Neither runs for a write that a newer one, Reset or a change of lead
+    /// replaced: the newer write has set its own pending value, and the other two clear them all. A result that `shown` refuses when it
     /// comes back is not shown, but the write is over: `settled` runs, and a badge that still says it is
     /// under way goes. The lead can move while no speaker answers, and then no topology read clears them.
     private func write<T: Equatable>(key: String, base: String, method: String, path: String,
@@ -616,13 +649,13 @@ final class PairModel: ObservableObject {
                                      settled: (@MainActor () -> Void)? = nil,
                                      readBack: @escaping (String) async throws -> T?) {
         inflight[key]?.cancel()          // the newest value of this control is the one that counts
-        let generation = RequestRegistry.shared.generation
+        let turn = turn
         apply[key] = .sending
         let task = Task { [weak self] in
             guard let self else { return }
             let failure = await self.performWrite(base: base, method: method, path: path,
                                                   body: body, expected: expected, readBack: readBack)
-            guard !Task.isCancelled, generation == RequestRegistry.shared.generation else { return }
+            guard !Task.isCancelled, turn == self.turn else { return }
             guard shown?() ?? true else {
                 settled?()
                 if self.apply[key]?.inProgress == true { self.apply[key] = nil }
@@ -738,11 +771,12 @@ final class PairModel: ObservableObject {
     func setTone(x: Double, y: Double) {
         let rx = (x * 100).rounded() / 100, ry = (y * 100).rounded() / 100
         guard let reach = Selection.reach(lead: lead, group: group) else {
+            retries["tone"] = nil
             apply["tone"] = .failed("no speaker is reachable")
             return
         }
         let targets = reach.targets
-        let generation = RequestRegistry.shared.generation
+        let turn = turn
         apply["tone"] = .sending
         pending.toneX = rx
         pending.toneY = ry
@@ -750,7 +784,7 @@ final class PairModel: ObservableObject {
         inflight["tone"]?.cancel()
         let task = Task { [weak self] in
             guard let self else { return }
-            var failures: [String] = []
+            var failures: [String] = [], confirmed: [String] = []
             for speaker in targets {
                 guard !Task.isCancelled else { return }
                 let failure = await self.performWrite(base: speaker.base, method: "PUT", path: "sound/settings/toneTouch",
@@ -763,54 +797,65 @@ final class PairModel: ObservableObject {
                     // The speaker stores 0.4 as 0.4000000059604645, so compare with a tolerance.
                     return abs(gx - rx) <= 0.011 && abs(gy - ry) <= 0.011
                 }
-                if let failure { failures.append("\(speaker.name): \(failure)") }
+                if let failure { failures.append("\(speaker.name): \(failure)") } else { confirmed.append(speaker.base) }
             }
-            guard !Task.isCancelled, generation == RequestRegistry.shared.generation else { return }
-            if failures.isEmpty { self.patch(targets.map(\.base)) { $0.toneX = rx; $0.toneY = ry } }
+            guard !Task.isCancelled, turn == self.turn else { return }
+            self.patch(confirmed) { $0.toneX = rx; $0.toneY = ry }
             self.pending.toneX = nil
             self.pending.toneY = nil
+            self.retries["tone"] = { [weak self] in self?.setTone(x: rx, y: ry) }
             self.apply["tone"] = Selection.outcome(failures: failures, secondaryMissing: reach.secondaryMissing)
                 .map { ApplyState.failed($0) } ?? .applied(Date())
-            if failures.isEmpty { await self.refresh() }
+            await self.refresh()
         }
         keep(task, for: "tone")
     }
 
     /// One write applied to the lead's group, the speakers of the pair that answer, reported under a
     /// single badge. A failure anywhere is a failure: the badge never says "applied" while one speaker
-    /// refused or did not answer. `hold` sets or clears the control's pending value; `patch` writes the
-    /// confirmed one into a speaker.
+    /// refused or did not answer. The speakers that took the value show it, and Retry sends it again.
+    /// `hold` sets or clears the control's pending value; `patch` writes the confirmed one into a speaker.
     private func onBoth<T: Equatable>(key: String, path: String, value: T,
                                       hold: @escaping (inout Pending, T?) -> Void,
                                       patch change: @escaping (inout Speaker) -> Void,
                                       read: @escaping (String) async throws -> T?) {
         guard let reach = Selection.reach(lead: lead, group: group) else {
+            retries[key] = nil
             apply[key] = .failed("no speaker is reachable")
             return
         }
         let targets = reach.targets
-        let generation = RequestRegistry.shared.generation
+        let turn = turn
         apply[key] = .sending
         hold(&pending, value)
         inflight[key]?.cancel()          // the newest value of this control is the one that counts
         let task = Task { [weak self] in
             guard let self else { return }
-            var failures: [String] = []
+            var failures: [String] = [], confirmed: [String] = []
             for speaker in targets {
                 guard !Task.isCancelled else { return }
                 let failure = await self.performWrite(base: speaker.base, method: "PUT", path: path,
                                                       body: ["value": value], expected: value, readBack: read)
-                if let failure { failures.append("\(speaker.name): \(failure)") }
+                if let failure { failures.append("\(speaker.name): \(failure)") } else { confirmed.append(speaker.base) }
             }
-            guard !Task.isCancelled, generation == RequestRegistry.shared.generation else { return }
-            if failures.isEmpty { self.patch(targets.map(\.base), change) }
+            guard !Task.isCancelled, turn == self.turn else { return }
+            self.patch(confirmed, change)
             hold(&self.pending, nil)
+            self.retries[key] = { [weak self] in self?.onBoth(key: key, path: path, value: value, hold: hold, patch: change, read: read) }
             self.apply[key] = Selection.outcome(failures: failures, secondaryMissing: reach.secondaryMissing)
                 .map { ApplyState.failed($0) } ?? .applied(Date())
-            if failures.isEmpty { await self.refresh() }
+            await self.refresh()
         }
         keep(task, for: key)
     }
+
+    /// Whether a tone setting failed on a speaker of the pair and can be sent again. The control shows the primary's
+    /// value, so choosing the same value there changes nothing.
+    func canRetry(_ key: String) -> Bool {
+        guard case .failed = apply[key] else { return false }
+        return retries[key] != nil
+    }
+    func retry(_ key: String) { retries[key]?() }
 
     func activateMode(_ id: Int) {
         guard let p = reachableLead else { apply["mode"] = .failed("no speaker is reachable"); return }
@@ -856,18 +901,18 @@ final class PairModel: ObservableObject {
     /// A request with nothing to read back: the badge says "sent" once the speaker accepts it.
     private func sendUnverified(key: String, base: String, method: String, path: String) {
         inflight[key]?.cancel()
-        let generation = RequestRegistry.shared.generation
+        let turn = turn
         apply[key] = .sending
         let task = Task { [weak self] in
             guard let self else { return }
             do {
                 try await self.link.send(base, method, path, nil, self.settings.requestTimeoutSeconds)
             } catch {
-                guard !Task.isCancelled, generation == RequestRegistry.shared.generation else { return }
+                guard !Task.isCancelled, turn == self.turn else { return }
                 self.apply[key] = .failed((error as? APIError)?.message ?? error.localizedDescription)
                 return
             }
-            guard !Task.isCancelled, generation == RequestRegistry.shared.generation else { return }
+            guard !Task.isCancelled, turn == self.turn else { return }
             self.apply[key] = .sent(Date())
             await self.refresh()
         }
@@ -912,7 +957,7 @@ final class PairModel: ObservableObject {
         let since = Date().timeIntervalSince1970 * 1000 - 1000
         let volume = settings.testVolume
         // Tracked like every other write, so Reset cancels it and it cannot repaint the badge afterwards.
-        let generation = RequestRegistry.shared.generation
+        let turn = turn
         let task = Task { [weak self] in
             guard let self else { return }
             do {
@@ -923,15 +968,15 @@ final class PairModel: ObservableObject {
                     try await self.link.send(base, "POST", "overlay/play", body, 30)
                 }
             } catch {
-                guard !Task.isCancelled, generation == RequestRegistry.shared.generation else { return }
+                guard !Task.isCancelled, turn == self.turn else { return }
                 self.apply["test"] = .failed((error as? APIError)?.message ?? error.localizedDescription)
                 return
             }
-            guard !Task.isCancelled, generation == RequestRegistry.shared.generation else { return }
+            guard !Task.isCancelled, turn == self.turn else { return }
             self.apply["test"] = .verifying
             for delay in [1.2, 3.0, 6.0, 10.0] {
                 try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
-                guard !Task.isCancelled, generation == RequestRegistry.shared.generation else { return }
+                guard !Task.isCancelled, turn == self.turn else { return }
                 // One download per speaker. Downloads are counted, not source addresses: a paired
                 // secondary can reach this Mac through its primary, and then both come from one address.
                 if MediaLog.shared.downloads(of: file, since: since) >= targets.count {
@@ -947,8 +992,7 @@ final class PairModel: ObservableObject {
     /// Cancels every request in flight and clears the badges, as Reset does in the full panel.
     func reset() {
         let n = RequestRegistry.shared.cancelAll()
-        apply.removeAll()
-        pending = Pending()
+        dropWrites()
         log("reset: cancelled \(n) request(s)", .warn)
         refreshNow()
     }

@@ -593,6 +593,8 @@ import Testing
         #expect(ScanPolicy.emptyNote(phase: .identifying, found: [], saved: []) == "Looking for speakers on this network…")
         #expect(ScanPolicy.emptyNote(phase: .finished, found: [], saved: [])
                 == "The network scan found no speaker. Add one by its address in Settings, or scan again there.")
+        // macOS refused the scan: the note names the permission, not the speakers.
+        #expect(ScanPolicy.emptyNote(phase: .finished, found: [], saved: [], denied: true) == LocalNetwork.explanation)
         // Found and not saved, for example forgotten after the sweep saved it: Add brings it back.
         #expect(ScanPolicy.emptyNote(phase: .finished, found: [Self.found("192.168.1.20")], saved: [])
                 == "The network scan found a speaker. Click Add next to it in Settings.")
@@ -609,9 +611,9 @@ import Testing
     }
 
     /// The popover is sized when it opens. When the first speakers arrive while it is shown, the controls
-    /// replace the much shorter empty state, and the mode card follows once the modes are read: it is
-    /// measured again at each, and only then.
-    @Test func thePopoverIsMeasuredAgainWhenTheFirstSpeakersArrive() {
+    /// replace the much shorter empty state, a pair's secondary follows a pass later, and the mode card once the
+    /// modes are read: it is measured again at each, and only then.
+    @Test func thePopoverIsMeasuredAgainWhenMoreArrives() {
         let speakers = PassthroughSubject<[Speaker], Never>()
         let modes = PassthroughSubject<[(id: Int, name: String)], Never>()
         var sent = 0
@@ -622,18 +624,21 @@ import Testing
         #expect(sent == 0)
         speakers.send([Self.left])
         #expect(sent == 1)
-        speakers.send([Self.left, Self.right])
+        speakers.send([Self.left])
         #expect(sent == 1)
+        speakers.send([Self.left, Self.right])
+        #expect(sent == 2)
+        speakers.send([Self.left, Self.right])
         modes.send([(id: 1, name: "Music"), (id: 2, name: "Movie")])
-        #expect(sent == 2)
+        #expect(sent == 3)
         modes.send([(id: 1, name: "Music")])
-        #expect(sent == 2)
+        #expect(sent == 3)
         // Another lead: no modes until its own are read, then its card.
         modes.send([])
         modes.send([(id: 100, name: "Optimised")])
-        #expect(sent == 3)
+        #expect(sent == 4)
         speakers.send([])
         speakers.send([Self.left])
-        #expect(sent == 4)
+        #expect(sent == 5)
     }
 }

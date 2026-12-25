@@ -233,6 +233,7 @@ enum Scanner {
         let started = DispatchTime.now().uptimeNanoseconds
         func seconds() -> Double { (Double(DispatchTime.now().uptimeNanoseconds - started) / 100_000_000).rounded() / 10 }
 
+        LocalNetwork.sweepStarted()
         onEvent(.start(cidr: cidr, hosts: hosts.count))
 
         var open: [String] = []
@@ -410,10 +411,12 @@ enum Scanner {
                     let connection = NWConnection(host: NWEndpoint.Host(ip), port: port, using: parameters)
                     waiting[index] = (ip, connection)
                     group.enter()
-                    connection.stateUpdateHandler = { [weak self] state in
+                    connection.stateUpdateHandler = { [weak self, weak connection] state in
                         switch state {
                         case .ready: self?.report(index, true)
-                        case .waiting, .failed: self?.report(index, false)    // refused or unreachable
+                        case .waiting, .failed:                              // refused, unreachable or not allowed
+                            if connection?.currentPath?.unsatisfiedReason == .localNetworkDenied { LocalNetwork.markSweepDenied() }
+                            self?.report(index, false)
                         default: break
                         }
                     }

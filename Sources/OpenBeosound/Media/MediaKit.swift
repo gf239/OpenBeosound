@@ -348,6 +348,8 @@ enum MediaKit {
         }
         pcm.withUnsafeBufferPointer { out.append(Data(buffer: $0)) }
         do {
+            // The uninstaller may have removed the folder while the app went on running.
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try out.write(to: url, options: .atomic)
             return true
         } catch {

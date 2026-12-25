@@ -3,15 +3,27 @@
 Newest first. The app shows this file in **Settings › About**.
 
 ## 1.0.2 — unreleased
+### Features
+- Retry. When a sound setting reaches only one speaker of a stereo pair, a button next to its badge sends it again.
+- When macOS blocks local network access, a scan that finds nothing says so.
+
 ### Fixes
 - Sync to secondary reads both mode lists first. It no longer offers to delete the secondary's modes when the primary's list could not be read.
 - Changing a control twice in the stereo pair window no longer says "failed", nor leaves the two speakers on different values.
 - The full panel loads a speaker again after an outage, also when its first request fails. Its live updates come back.
+- Opening the popover, or Refresh now, reads the pair's sides, the link grade and the listening mode at once.
+- One unanswered request no longer shows the pair's link as DOWN.
+- When another speaker takes over the controls, they no longer show the last speaker's pending values.
+- The controls are dimmed while no speaker answers. A value the speaker never reported shows as "–", not 0.
 - A slider with the keyboard focus in the full panel follows the speaker.
 - An empty Beosonic field is no longer written as 0.
 - Mute in the stereo pair window shows its result and whether it is on.
 - Forgetting a pair's primary shows the card of its old secondary again.
 - A right-click on a Beosonic pad no longer changes it.
+- Test sounds can be regenerated after an uninstall was started and not finished.
+- The popover grows when a pair's second speaker appears.
+- Settings opens on the current Space.
+- VoiceOver reads which side a speaker is on, and the menu bar icon has a name.
 
 ## 1.0.1 — 2026-12-05
 ### Fixes

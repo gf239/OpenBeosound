@@ -182,6 +182,79 @@ import Testing
         #expect(lines.all.dropFirst(before).allSatisfy { !$0.contains("stereo pair") })
     }
 
+    // — a pass the user asked for ——————————————————————————————————————————
+
+    /// The full panel changed the listening mode and swapped the sides. Refresh now, and opening the popover, read
+    /// both at once, not on the next fourth pass.
+    @Test func refreshNowReadsThePairAndTheModes() async {
+        let fake = Speakers()
+        fake.pair(Self.pairAt, "Living Room", secondary: "12345678")
+        let (model, _, _) = Self.model(fake, saved: [Self.pairAt])
+        for _ in 1...2 { await model.refresh() }
+        #expect(model.lead?.side == .left)
+        fake.answer(Self.pairAt, "sound/listening-modes/active", ["id": 2])
+        fake.answer(Self.pairAt, "speakerlink/association", ["type": "stereo", "name": "Living Room",
+                                                             "primary": ["channel": "right", "name": "Right"],
+                                                             "secondary": ["channel": "left", "serialNumber": "12345678"]])
+        await model.refresh()                               // the third pass reads neither
+        #expect(model.activeModeID == 1)
+        model.refreshNow()
+        await Self.wait { model.activeModeID == 2 }
+        #expect(model.activeModeID == 2)
+        #expect(model.lead?.side == .right)
+    }
+
+    /// The link status that does not answer once says nothing about the link; an answer without a secondary does.
+    @Test func aSilentLinkStatusKeepsTheLastGrade() async {
+        let fake = Speakers()
+        fake.pair(Self.pairAt, "Living Room", secondary: "12345678")
+        let (model, _, _) = Self.model(fake, saved: [Self.pairAt])
+        for _ in 1...4 { await model.refresh() }
+        #expect(model.linkQuality == "EXCELLENT")
+        fake.silent = [Self.pairAt + " speakerlink/status"]
+        await model.refresh()                               // the fifth pass reads the pair
+        #expect(model.linkQuality == "EXCELLENT")
+        fake.silent = []
+        fake.answer(Self.pairAt, "speakerlink/status", ["speakers": [[String: Any]]()])
+        for _ in 6...9 { await model.refresh() }
+        #expect(model.linkQuality == "DOWN")
+    }
+
+    // — a value that reached one speaker of the pair ————————————————————————————
+
+    private static func playing(bass: Int) -> [String: Any] {
+        Speakers.playing.merging(["soundSettings": ["adjustments": ["bass": bass]]]) { $1 }
+    }
+
+    /// The secondary misses a bass setting. The slider keeps the value the primary took, and Retry sends it to both.
+    @Test func retrySendsAToneSettingThatMissedTheSecondary() async {
+        let fake = Speakers()
+        fake.pair(Self.pairAt, "Living Room", secondary: "12345678")
+        let secondary = Self.pairAt + "/proxy/12345678"
+        let (model, _, _) = Self.model(fake, saved: [Self.pairAt])
+        for _ in 1...2 { await model.refresh() }
+        fake.silent = [secondary]
+        await model.refresh()
+        fake.answer(Self.pairAt, "state", Self.playing(bass: 3))
+        model.setBass(3)
+        #expect(!model.canRetry("bass"))
+        await Self.wait { model.pending.bass == nil }
+        #expect(model.apply["bass"] == .failed(Selection.primaryOnly))
+        #expect(model.lead?.bass == 3)
+        #expect(model.canRetry("bass"))
+
+        fake.silent = []
+        fake.answer(secondary, "state", Self.playing(bass: 3))
+        await model.refresh()
+        let before = fake.writes.count
+        model.retry("bass")
+        await Self.wait { Self.applied(model.apply["bass"]) }
+        #expect(Set(fake.writes.dropFirst(before)) == ["PUT \(Self.pairAt) sound/settings/adjustments/bass",
+                                                      "PUT \(secondary) sound/settings/adjustments/bass"])
+        #expect(Self.applied(model.apply["bass"]))
+        #expect(!model.canRetry("bass"))
+    }
+
     // — a secondary's old address ———————————————————————————————————————
 
     /// Both speakers were saved before they paired. The secondary's old address is set aside on the pass that
@@ -422,6 +495,35 @@ import Testing
         await Self.wait(1) { model.apply["mode"] != nil || model.activeModeID != 3 }
         #expect(model.apply["mode"] == nil)
         #expect(model.activeModeID == 3)
+    }
+
+    /// The pair stops answering while its volume is written: the kitchen's controls show neither that volume nor its
+    /// badge, also when the write ends.
+    @Test func aWriteToTheOldLeadIsNotShownForTheNewOne() async {
+        let fake = Speakers()
+        fake.single(Self.kitchen, "Kitchen")
+        fake.pair(Self.pairAt, "Living Room", secondary: "12345678")
+        let (model, _, _) = Self.model(fake, saved: [Self.kitchen, Self.pairAt])
+        for _ in 1...3 { await model.refresh() }
+        fake.silent = [Self.pairAt]                         // the write fails at once, but the model has not run yet
+        model.setVolume(55)
+        #expect(model.pending.volume == 55)
+        await Self.wait { model.pending.volume == nil }
+        #expect(model.apply["volume"] == .failed("no answer"))
+        for _ in 1...2 { await model.refresh() }        // the second miss hands the lead to the kitchen
+        #expect(model.lead?.base == Self.kitchen)
+        #expect(model.apply["volume"] == nil)
+
+        fake.silent = []
+        for _ in 1...4 { await model.refresh() }
+        #expect(model.lead?.base == Self.pairAt)
+        model.setVolume(55)                                 // read back half a second later, as 30: not confirmed yet
+        await Self.wait { fake.writes.count > 1 }
+        fake.silent = [Self.pairAt]
+        for _ in 1...2 { await model.refresh() }
+        #expect(model.lead?.base == Self.kitchen)
+        #expect(model.pending.volume == nil)
+        #expect(model.apply["volume"] == nil)
     }
 
     /// The same, with the pair's confirmation landing during the pass that hands the lead over, while the
